@@ -99,6 +99,17 @@ jobs:
         if: steps.recorder-cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
+          foreach ($dir in @("C:\msys64\mingw64\bin", "C:\ProgramData\mingw64\mingw64\bin", "C:\mingw64\bin")) {
+            if (Test-Path (Join-Path $dir "g++.exe")) {
+              $env:PATH = "$dir;$env:PATH"
+              break
+            }
+          }
+          if (-not (Get-Command g++ -ErrorAction SilentlyContinue)) {
+            throw "MinGW-w64 g++ not found on runner PATH"
+          }
+          g++ --version
+          scons --version
           $tar = ".local/godot-4.8-stable.tar.xz"
           Invoke-WebRequest -Uri "https://github.com/godotengine/godot/releases/download/4.8-stable/godot-4.8-stable.tar.xz" -OutFile $tar
           $pin = Get-Content build/toolchain.json | ConvertFrom-Json

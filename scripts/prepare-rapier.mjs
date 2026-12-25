@@ -75,7 +75,14 @@ export async function initRapier(loadWasm) {
       } else if (ent.name.endsWith('.d.ts')) {
         let txt = fs.readFileSync(full, 'utf8')
         const next = txt
-          .replace(/(from\s+['"])(\.\.?\/[^'"]+?)(?<!\.js)(['"])/g, '$1$2.js$3')
+          .replace(/(from\s+['"])(\.\.?\/[^'"]+?)(?<!\.js)(['"])/g, (_, pre, spec, post) => {
+            const clean = spec.replace(/\/+$/, '')
+            const target = path.resolve(dir, clean)
+            if (fs.existsSync(target) && fs.statSync(target).isDirectory()) {
+              return `${pre}${clean}/index.js${post}`
+            }
+            return `${pre}${clean}.js${post}`
+          })
           .replace(/^\s*\[Symbol\.dispose\]\(\): void;\r?\n/gm, '')
         if (next !== txt) fs.writeFileSync(full, next)
       }
