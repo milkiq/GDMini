@@ -1,0 +1,21 @@
+{
+  "id":"gallery","scope":"project","frames":12,"size":[128,128],
+  "watch":{
+    "open":["Book","opened"],"close":["Book","closed"],"mount":["Book","mounted"],
+    "ready":["Book","mapped"],"same":["Book","same"],"cached":["Book","cached"],
+    "count":["Book","changed"],"presses":["Book","presses"],"releases":["Book","releases"],
+    "down":["Book","seen"],"axis":["Book","axis"],"strength":["Book","strength"],
+    "a":["Gallery/A","position.x"],"b":["Gallery/B","position.x"],"path":["Gallery","valid_path"],
+    "texture":["Gallery","texture_shared"],"age":["Gallery","counter"]
+  },
+  "signals":[["Book","mark",2]],
+  "keys":[{"frame":2,"code":32,"key":"Space","down":true},{"frame":4,"code":32,"key":"Space","down":false},
+          {"frame":5,"code":65,"key":"a","down":true},{"frame":7,"code":65,"key":"a","down":false},
+          {"frame":8,"code":32,"key":"Space","down":true},{"frame":11,"code":32,"key":"Space","down":false}],
+  "capture":[1,2,3,4,5,6,7,8,9,10,11,12],
+  "compare":{"kind":"texture"},
+  "expect":[[1,"mount",8],[1,"ready",true],[1,"texture",true],[1,"same",true],[1,"path",true],[1,"cached",true],
+            [2,"axis",1],[2,"presses",1],[2,"a",40],[4,"b",null],[4,"releases",1],[5,"axis",-1],
+            [6,"age",0],[6,"open",2],[6,"close",1],[6,"mount",8],[6,"count",1],[6,"b",88],
+            [7,"axis",0],[12,"presses",2],[12,"releases",2]]
+}

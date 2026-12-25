@@ -1,0 +1,8 @@
+{
+  "id":"quaternion",
+  "depends":["vector3_values"],
+  "types":{},
+  "builtins":{"Quaternion.from_euler":4053467903},
+  "static_builtins":["Quaternion.from_euler"],
+  "helpers":{"Quaternion.from_euler":"quaternionFromEuler"}
+}

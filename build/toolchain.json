@@ -1,0 +1,64 @@
+{
+  "version": "4.8.stable.custom_build.6b1d9928d",
+  "commit": "6b1d9928daae3867beddb1110a99468b4b09cf34",
+  "options": [
+    "platform=windows",
+    "arch=x86_64",
+    "use_mingw=yes",
+    "winrt=no",
+    "accesskit=no",
+    "disable_path_overrides=no",
+    "target=template_debug",
+    "debug_symbols=no",
+    "optimize=none",
+    "vulkan=no",
+    "opengl3=no",
+    "d3d12=no",
+    "sdl=no",
+    "modules_enabled_by_default=no",
+    "module_text_server_fb_enabled=yes",
+    "module_gdscript_enabled=yes",
+    "module_godot_physics_2d_enabled=yes",
+    "module_godot_physics_3d_enabled=yes",
+    "module_webp_enabled=yes",
+    "module_noise_enabled=yes",
+    "module_mp3_enabled=yes",
+    "module_vorbis_enabled=yes",
+    "module_ogg_enabled=yes",
+    "module_freetype_enabled=yes",
+    "scu_build=yes",
+    "scu_limit=6",
+    "module_tilemap_enabled=yes",
+    "module_navigation_2d_enabled=yes",
+    "module_interactive_music_enabled=yes"
+  ],
+  "recorder_methods": 89,
+  "binaries": {
+    "godot.windows.template_debug.x86_64.console.exe": "77b801ee9bae3a7fe5662c30f39ef494fcffe7d057fa417f4bcaf718b15f3968",
+    "godot.windows.template_debug.x86_64.exe": "7bf4168753db4fa759e7700ef1fedcb3b60d29cd17117087447671bac43cd3e1"
+  },
+  "editor": {
+    "Godot_v4.8-stable_win64.exe": "8c7728414c31641c0ce9411dc0e00f2f06915890d7fbf94e63b6592379ee491c",
+    "Godot_v4.8-stable_win64_console.exe": "ed6b4ff9746751385a42427bc2000307002a220d3672a9aed9c0fea44669527e"
+  },
+  "api_sha256": "c0be5e2f1eaf3243e32acaf7bce04c591bcae6a6cab1246c446db9c6e3e81af5",
+  "releases": {
+    "godot-4.8-stable.tar.xz": {
+      "sha512": "759ffe8910d93e2c06f32019ae88ccaf71992e06cd6da8dbad331b7213533e99e91309a8e4954850a0b56bef052ce74a6758e7ee1fe9ceae02947a77c404938f",
+      "sha256": "c2686fa37cee39830d25424722d9d17a2c942e062efab5792cc0faeae43303d4",
+      "bytes": 56962816
+    },
+    "Godot_v4.8-stable_win64.exe.zip": {
+      "sha512": "77434f7784af1cdec189904028a8ba1fe491c101d95eed480f9fe09d960eb33c06bd1115b03f5ad70a644315973b869296eb1cc9b8be45940b0acce4a0dd9b7a",
+      "sha256": "a7e86c1dcbf8a1846f5f26c3d35a2bdd222459b5fc74c52f13f4422941e38001",
+      "bytes": 70001334
+    }
+  },
+  "release": "4.8-stable",
+  "editor_version": "4.8.stable.official.6b1d9928d",
+  "editor_console": "Godot_v4.8-stable_win64_console.exe",
+  "api_name": "Godot Engine v4.8.stable.official",
+  "protocol": 6,
+  "python_zstandard": "0.25.0",
+  "recorder_dir": "recorders/4.8-p6-v6-accessors"
+}

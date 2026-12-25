@@ -1,0 +1,5 @@
+{
+  "id":"audio2d",
+  "requires_feature":"interactive_music",
+  "types":{"AudioStreamPlayer2D":{"methods":"get_stream_playback"}}
+}

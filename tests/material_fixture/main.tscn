@@ -1,0 +1,145 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://root.gd" id="1"]
+[ext_resource type="CanvasItemMaterial" path="res://shared.tres" id="2"]
+[ext_resource type="Texture2D" path="res://patch.png" id="3"]
+
+[sub_resource type="CanvasItemMaterial" id="Mix"]
+
+[node name="Root" type="Node2D"]
+material = ExtResource("2")
+use_parent_material = true
+script = ExtResource("1")
+
+[node name="Inherit" type="ColorRect" parent="."]
+use_parent_material = true
+offset_left = 16.0
+offset_top = 16.0
+offset_right = 48.0
+offset_bottom = 48.0
+color = Color(0.5,0.25,0.125,0.5)
+
+[node name="Default" type="ColorRect" parent="."]
+offset_left = 56.0
+offset_top = 16.0
+offset_right = 88.0
+offset_bottom = 48.0
+color = Color(0.5,0.25,0.125,0.5)
+
+[node name="Override" type="ColorRect" parent="."]
+material = SubResource("Mix")
+use_parent_material = true
+offset_left = 96.0
+offset_top = 16.0
+offset_right = 128.0
+offset_bottom = 48.0
+color = Color(0.5,0.25,0.125,0.5)
+
+[node name="Explicit" type="ColorRect" parent="."]
+material = ExtResource("2")
+offset_left = 136.0
+offset_top = 16.0
+offset_right = 168.0
+offset_bottom = 48.0
+color = Color(0.5,0.25,0.125,0.5)
+
+[node name="Changing" type="ColorRect" parent="."]
+offset_left = 176.0
+offset_top = 16.0
+offset_right = 208.0
+offset_bottom = 48.0
+color = Color(0.5,0.25,0.125,0.5)
+
+[node name="Saturation" type="ColorRect" parent="."]
+material = ExtResource("2")
+offset_left = 216.0
+offset_top = 16.0
+offset_right = 248.0
+offset_bottom = 48.0
+color = Color(1,0,1,1)
+
+[node name="Zero" type="ColorRect" parent="."]
+material = ExtResource("2")
+offset_left = 256.0
+offset_top = 16.0
+offset_right = 288.0
+offset_bottom = 48.0
+color = Color(1,0,1,0)
+
+[node name="Bridge" type="Node2D" parent="."]
+modulate = Color(0.5,1,1,0.5)
+use_parent_material = true
+
+[node name="Clip" type="Control" parent="Bridge"]
+use_parent_material = true
+clip_contents = true
+offset_left = 16.0
+offset_top = 64.0
+offset_right = 64.0
+offset_bottom = 88.0
+
+[node name="Inside" type="ColorRect" parent="Bridge/Clip"]
+use_parent_material = true
+offset_left = -8.0
+offset_top = -8.0
+offset_right = 64.0
+offset_bottom = 48.0
+color = Color(0.5,0.25,0.125,0.5)
+
+[node name="Patch" type="Sprite2D" parent="Bridge"]
+use_parent_material = true
+texture = ExtResource("3")
+centered = false
+position = Vector2(96,64)
+scale = Vector2(4,2)
+
+[node name="Poly" type="Polygon2D" parent="Bridge"]
+use_parent_material = true
+polygon = PackedVector2Array(192,64,224,64,224,96,192,96)
+color = Color(0.5,0.25,0.125,0.5)
+
+[node name="NoMaterial" type="Node2D" parent="."]
+
+[node name="Stop" type="ColorRect" parent="NoMaterial"]
+material = ExtResource("2")
+use_parent_material = true
+offset_left = 256.0
+offset_top = 64.0
+offset_right = 288.0
+offset_bottom = 96.0
+color = Color(0.5,0.25,0.125,0.5)
+
+[node name="First" type="ColorRect" parent="."]
+material = ExtResource("2")
+offset_left = 16.0
+offset_top = 112.0
+offset_right = 96.0
+offset_bottom = 152.0
+color = Color(0.25,0.5,0.75,0.5)
+
+[node name="Second" type="ColorRect" parent="."]
+material = SubResource("Mix")
+offset_left = 48.0
+offset_top = 112.0
+offset_right = 128.0
+offset_bottom = 152.0
+color = Color(0.5,0.25,0.125,0.5)
+
+[node name="Third" type="ColorRect" parent="."]
+material = ExtResource("2")
+offset_left = 112.0
+offset_top = 112.0
+offset_right = 160.0
+offset_bottom = 152.0
+color = Color(0.25,0.5,0.75,0.5)
+
+[node name="Separator" type="Node" parent="."]
+
+[node name="Detached" type="ColorRect" parent="Separator"]
+material = ExtResource("2")
+use_parent_material = true
+offset_left = 192.0
+offset_top = 112.0
+offset_right = 224.0
+offset_bottom = 152.0
+color = Color(0.5,0.25,0.125,0.5)

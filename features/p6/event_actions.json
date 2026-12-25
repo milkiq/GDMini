@@ -1,0 +1,10 @@
+{
+  "id":"event_actions",
+  "depends":["actions","mouse_input"],
+  "members":{"InputEvent.is_action":"event_actions","InputEvent.is_action_pressed":"event_actions",
+             "InputEvent.is_action_released":"event_actions","InputEvent.is_echo":"event_actions"},
+  "types":{
+    "InputEventKey":{"abstract":true,"readonly":"keycode physical_keycode pressed echo","methods":"get_keycode get_physical_keycode"}
+  },
+  "limits":["Event-local digital key and mouse matches with modifiers and echo. Gamepad state updates are polled, not emitted as InputEvent objects."]
+}

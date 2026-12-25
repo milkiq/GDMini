@@ -1,0 +1,12 @@
+[
+  {"id":"origin","screen":[["down",7,75,170]],"native":[]},
+  {"id":"deadzone","screen":[["move",7,83,170]],"native":[]},
+  {"id":"east","screen":[["move",7,118,170]],"native":[["key",68,true]]},
+  {"id":"diagonal","screen":[["move",7,117,126]],"native":[["key",87,true]]},
+  {"id":"secondary","screen":[["down",5,341,170]],"native":[["button",2,true,341,170]]},
+  {"id":"aim","screen":[["move",5,311,90]],"native":[["motion",311,90]]},
+  {"id":"reverse","screen":[["move",7,20,170]],"native":[["key",68,false],["key",87,false],["key",65,true]]},
+  {"id":"secondary-up","screen":[["up",5,311,90]],"native":[["button",2,false,311,90]]},
+  {"id":"south","screen":[["move",7,75,215]],"native":[["key",65,false],["key",83,true]]},
+  {"id":"stop","screen":[["up",7,75,215]],"native":[["key",83,false]]}
+]

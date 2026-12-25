@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="StoryCardData" format=3]
+
+[ext_resource type="Script" path="res://copy.gd" id="copy"]
+
+[resource]
+script = ExtResource("copy")
+heading = "Atlas"
+entries = {
+"first": {
+"body": "Q[color=#33CC55]z7[/color]\nBÉ",
+"revision": "internal-only"
+}
+}
+audit = "not-for-display"

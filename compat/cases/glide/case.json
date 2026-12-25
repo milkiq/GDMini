@@ -1,0 +1,28 @@
+{
+  "id":"glide",
+  "watch":{"x":["Cursor","position.x"],"y":["Cursor","position.y"],"running":[".","active"],"steps":[".","travel"]},
+  "signals":[[".","started",0],[".","finished",0]],
+  "compare":{"kind":"flat","regions":[[0,0,256,144]]},
+  "behavior":{
+    "duration_ms":420,
+    "reference_hz":60,
+    "inputs":[
+      {"at_ms":40,"down":true,"screen":[48,72],"logical":[48,72]},
+      {"at_ms":340,"down":false,"screen":[48,72],"logical":[48,72]}
+    ],
+    "sequence":[
+      {"id":"press","input":"down","before":true,"fields":{"x":48,"steps":0}},
+      {"id":"moving","signal":".:started","fields":{"running":true},"image":false,"after":"press","budget_ms":48,"drift_ms":32},
+      {"id":"arrive","signal":".:finished","fields":{"x":144,"steps":12,"running":true},"after":"moving","budget_ms":225,"drift_ms":42},
+      {"id":"release","input":"up","fields":{"running":false,"steps":12,"x":144}}
+    ],
+    "invariants":[{"from":"press","until":"arrive","field":"x","monotonic":"up"},{"from":"moving","until":"release","field":"running","equals":true}],
+    "tracks":[{"id":"cursor","from":"press","until":"arrive","starts":"moving","axis_fields":["x","y"],"region":[0,0,256,144],"tolerance_px":0.5}]
+  },
+  "variants":[
+    {"name":"fps30","render_hz":30},
+    {"name":"fps60","render_hz":60,"fault":{"kind":"desync","frame":9,"x":-8,"track":"cursor"}},
+    {"name":"fps120","render_hz":120},
+    {"name":"uneven","cadence_ms":[15,12,18,33,7,22,13,9,26,16,31,8]}
+  ]
+}

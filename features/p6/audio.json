@@ -1,0 +1,5 @@
+{
+  "id":"audio",
+  "requires_feature":"interactive_music",
+  "types":{"AudioStreamPlayer":{"methods":"get_stream_playback"}}
+}

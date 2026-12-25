@@ -1,0 +1,12 @@
+config_version=5
+
+[application]
+run/main_scene="res://panel.tscn"
+[display]
+window/size/viewport_width=144
+window/size/viewport_height=96
+window/stretch/mode="canvas_items"
+window/stretch/aspect="keep"
+[rendering]
+renderer/rendering_method="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.125,0.0625,0.25,1)

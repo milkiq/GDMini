@@ -1,0 +1,14 @@
+{
+  "id": "packages",
+  "depends": ["project"],
+  "types": {},
+  "members": {
+    "ResourceLoader.load_threaded_request": "packages",
+    "ResourceLoader.load_threaded_get_status": "packages",
+    "ResourceLoader.load_threaded_get": "packages"
+  },
+  "limits": [
+    "The project entry, autoloads, serialized dependencies and synchronous loads remain available at startup.",
+    "Threaded calls support CACHE_MODE_REUSE and known resource keys. Only read a resource after THREAD_LOAD_LOADED. Early blocking reads are unavailable on the host event loop."
+  ]
+}

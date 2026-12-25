@@ -1,0 +1,7 @@
+{
+  "id":"visibility",
+  "depends":["canvas"],
+  "types":{},
+  "members":{"CanvasItem.visibility_changed":"visibility","CanvasItem.hidden":"visibility"},
+  "limits":["Visibility changes propagate across visible CanvasItem descendants, including the initially visible mount."]
+}

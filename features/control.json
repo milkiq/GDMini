@@ -1,0 +1,8 @@
+{
+  "id":"control","depends":["canvas"],
+  "types":{"Control":{
+    "properties":"clip_contents layout_mode anchors_preset anchor_left anchor_top anchor_right anchor_bottom offset_left offset_top offset_right offset_bottom grow_horizontal grow_vertical custom_minimum_size position size global_position rotation scale pivot_offset mouse_filter",
+    "methods":"get_rect get_global_rect accept_event","virtuals":"_gui_input","signals":"gui_input"
+  }},
+  "limits":["Left-to-right Control anchors and offsets", "No containers or theme layout", "Screen touches only"]
+}

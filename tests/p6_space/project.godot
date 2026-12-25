@@ -1,0 +1,13 @@
+config_version=5
+
+[application]
+config/name="Navigation and contour probes"
+run/main_scene="res://world.tscn"
+
+[display]
+window/size/viewport_width=320
+window/size/viewport_height=200
+window/stretch/mode="canvas_items"
+
+[rendering]
+renderer/rendering_method="gl_compatibility"

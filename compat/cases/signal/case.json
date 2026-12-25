@@ -1,0 +1,7 @@
+{
+  "id": "signal",
+  "frames": 3,
+  "watch": {"total":[".","total"],"step":[".","step"]},
+  "signals": [[".","mark",1],[".","pulse",1]],
+  "expect": [[1,"total",13],[2,"total",13],[3,"step",3]]
+}

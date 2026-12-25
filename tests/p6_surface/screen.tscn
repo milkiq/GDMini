@@ -1,0 +1,56 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://screen.gd" id="1"]
+
+[sub_resource type="Curve" id="Curve_e"]
+bake_resolution = 9
+_data = [Vector2(0, 0.5), 0.0, 1.1, 0, 0, Vector2(0.3, 0.9), 0.1, -0.7, 0, 0, Vector2(1, 0.15), 0.7, 0.0, 0, 0]
+point_count = 3
+
+[sub_resource type="Gradient" id="Gradient_ink"]
+offsets = PackedFloat32Array(0, 0.25, 1)
+colors = PackedColorArray(1, 0, 0.25, 0.5, 0, 1, 0.2, 1, 0, 0.5, 1, 0)
+
+[sub_resource type="ViewportTexture" id="ViewportTexture_view"]
+viewport_path = NodePath("Source")
+
+[node name="Screen" type="Node2D"]
+script = ExtResource("1")
+envelope = SubResource("Curve_e")
+ink = SubResource("Gradient_ink")
+
+[node name="Sky" type="ColorRect" parent="."]
+offset_right = 192.0
+offset_bottom = 112.0
+color = Color(0.2,0.2,0.6,1)
+
+[node name="Source" type="SubViewport" parent="."]
+transparent_bg = true
+disable_3d = true
+size = Vector2i(64, 48)
+
+[node name="Mark" type="ColorRect" parent="Source"]
+offset_left = 6.0
+offset_top = 7.0
+offset_right = 20.0
+offset_bottom = 25.0
+color = Color(1,0.8,0.2,1)
+
+[node name="Foot" type="ColorRect" parent="Source"]
+offset_left = 10.0
+offset_top = 31.0
+offset_right = 57.0
+offset_bottom = 41.0
+color = Color(0,0.8,0.6,1)
+
+[node name="Preview" type="TextureRect" parent="."]
+offset_left = 12.0
+offset_top = 11.0
+offset_right = 76.0
+offset_bottom = 59.0
+texture = SubResource("ViewportTexture_view")
+
+[node name="Copy" type="Sprite2D" parent="."]
+position = Vector2(140,76)
+texture = SubResource("ViewportTexture_view")
+flip_v = true

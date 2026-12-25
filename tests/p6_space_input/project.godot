@@ -1,0 +1,26 @@
+config_version=5
+
+[application]
+config/name="Pointer and shape probes"
+run/main_scene="res://panel.tscn"
+
+[display]
+window/size/viewport_width=160
+window/size/viewport_height=120
+window/stretch/mode="canvas_items"
+
+[input]
+
+pointer_click={
+"deadzone": 0.5,
+"events": [Object(InputEventMouseButton,"button_index":1)]
+}
+all_clicks={
+"deadzone": 0.5,
+"events": [Object(InputEventMouseButton,"device":-1,"button_index":1)]
+}
+
+[rendering]
+; Desktop CI uses a disposable profile. Avoid driver cache paths beyond MAX_PATH.
+shader_compiler/shader_cache/enabled=false
+renderer/rendering_method="gl_compatibility"

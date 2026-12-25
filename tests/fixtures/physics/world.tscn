@@ -1,0 +1,121 @@
+[gd_scene load_steps=13 format=3]
+
+[ext_resource type="CircleShape2D" path="res://orb.tres" id="orb"]
+[ext_resource type="Script" path="res://actor.gd" id="actor"]
+[ext_resource type="Script" path="res://field.gd" id="lab"]
+
+[sub_resource type="RectangleShape2D" id="box"]
+size = Vector2(10, 10)
+
+[sub_resource type="RectangleShape2D" id="foot"]
+size = Vector2(6, 6)
+
+[sub_resource type="RectangleShape2D" id="floor"]
+size = Vector2(160, 12)
+
+[sub_resource type="RectangleShape2D" id="wall"]
+size = Vector2(4, 124)
+
+[sub_resource type="RectangleShape2D" id="ceiling"]
+size = Vector2(160, 8)
+
+[sub_resource type="CircleShape2D" id="peg"]
+radius = 8.0
+
+[sub_resource type="RectangleShape2D" id="ramp"]
+size = Vector2(50, 4)
+
+[sub_resource type="RectangleShape2D" id="sensor"]
+size = Vector2(22, 32)
+
+[node name="Room" type="Node2D"]
+script = ExtResource("lab")
+
+[node name="Actor" type="CharacterBody2D" parent="."]
+position = Vector2(10, 12)
+collision_layer = 8
+script = ExtResource("actor")
+
+[node name="Box" type="CollisionShape2D" parent="Actor"]
+shape = SubResource("box")
+
+[node name="Circle" type="CollisionShape2D" parent="Actor"]
+shape = ExtResource("orb")
+disabled = true
+
+[node name="Foot" type="CollisionShape2D" parent="Actor"]
+position = Vector2(7, -1)
+shape = SubResource("foot")
+disabled = true
+
+[node name="Marker" type="Polygon2D" parent="Actor"]
+color = Color(0, 1, 1, 1)
+polygon = PackedVector2Array(-5, -5, 5, -5, 5, 5, -5, 5)
+
+[node name="Peer" type="CharacterBody2D" parent="."]
+position = Vector2(44, 20)
+collision_layer = 4
+collision_mask = 0
+motion_mode = 1
+
+[node name="Circle" type="CollisionShape2D" parent="Peer"]
+shape = ExtResource("orb")
+
+[node name="Floor" type="StaticBody2D" parent="."]
+position = Vector2(60, 72)
+
+[node name="Surface" type="CollisionShape2D" parent="Floor"]
+shape = SubResource("floor")
+
+[node name="Marker" type="Polygon2D" parent="Floor"]
+color = Color(0.4, 0.7, 0.45, 1)
+polygon = PackedVector2Array(-80, -6, 80, -6, 80, 6, -80, 6)
+
+[node name="Wall" type="StaticBody2D" parent="."]
+position = Vector2(112, 30)
+collision_mask = 0
+
+[node name="Dormant" type="CollisionShape2D" parent="Wall"]
+shape = SubResource("box")
+disabled = true
+
+[node name="Surface" type="CollisionShape2D" parent="Wall"]
+shape = SubResource("wall")
+
+[node name="Marker" type="Polygon2D" parent="Wall"]
+color = Color(1, 0.7, 0.25, 1)
+polygon = PackedVector2Array(-2, -62, 2, -62, 2, 62, -2, 62)
+
+[node name="Ceiling" type="StaticBody2D" parent="."]
+position = Vector2(60, -10)
+
+[node name="Surface" type="CollisionShape2D" parent="Ceiling"]
+shape = SubResource("ceiling")
+
+[node name="Peg" type="StaticBody2D" parent="."]
+position = Vector2(67, 26)
+collision_layer = 2
+
+[node name="Ball" type="CollisionShape2D" parent="Peg"]
+shape = SubResource("peg")
+
+[node name="Slope" type="StaticBody2D" parent="."]
+position = Vector2(70, 44)
+rotation = -0.35
+collision_layer = 16
+
+[node name="Surface" type="CollisionShape2D" parent="Slope"]
+shape = SubResource("ramp")
+
+[node name="Zone" type="Area2D" parent="."]
+position = Vector2(27, 34)
+collision_mask = 8
+
+[node name="Box" type="CollisionShape2D" parent="Zone"]
+shape = SubResource("sensor")
+
+[node name="Middle" type="CollisionShape2D" parent="Zone"]
+shape = ExtResource("orb")
+
+[connection signal="body_entered" from="Zone" to="." method="_entered"]
+[connection signal="body_exited" from="Zone" to="." method="_exited"]

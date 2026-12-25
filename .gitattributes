@@ -1,0 +1,8 @@
+# The conformance contract and compiler records hash raw bytes on all hosts.
+compat/** -text
+tests/fixtures/** -text
+tests/modern/** -text
+tests/*_oracle.gd -text
+tests/*_steps.json -text
+examples/route-lab/** -text
+examples/island-hop/** -text

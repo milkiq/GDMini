@@ -1,0 +1,12 @@
+{
+  "id": "ui",
+  "depends": [
+    "control"
+  ],
+  "types": {
+    "Panel": {}
+  },
+  "limits": [
+    "Static StyleBoxFlat or StyleBoxEmpty with no border or shadow. Round corners use antialiased row coverage."
+  ]
+}

@@ -1,0 +1,4 @@
+{
+  "id":"control",
+  "types":{"Control":{"methods":"get_minimum_size get_combined_minimum_size","properties":"size_flags_horizontal size_flags_vertical size_flags_stretch_ratio"}}
+}

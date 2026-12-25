@@ -1,0 +1,14 @@
+{
+  "id":"picking",
+  "depends":["areas","mouse_input","viewports","scene_timers"],
+  "services":{"picking":"ShapePicking2D"},
+  "members":{
+    "CollisionObject2D.input_event":"picking",
+    "CollisionObject2D.mouse_entered":"picking",
+    "CollisionObject2D.mouse_exited":"picking",
+    "CollisionObject2D.mouse_shape_entered":"picking",
+    "CollisionObject2D.mouse_shape_exited":"picking"
+  },
+  "types":{},
+  "limits":["Viewport point picking in the next physics pass. Collision masks do not affect picking. Unsorted hit order is not portable across broad phases."]
+}

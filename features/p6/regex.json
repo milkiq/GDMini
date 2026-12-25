@@ -1,0 +1,11 @@
+{
+  "id":"regex",
+  "depends":["scripts"],
+  "types":{
+    "RegEx":{"constructible":true,"statics":"create_from_string",
+      "methods":"is_valid clear compile get_group_count get_pattern get_names search search_all"},
+    "RegExMatch":{"abstract":true,"readonly":"subject strings names",
+      "methods":"get_names get_subject get_group_count get_strings get_string get_start get_end"}
+  },
+  "limits":["Only checked literal patterns in the portable PCRE2 subset. Unicode code point positions and named captures require a JavaScript engine with Unicode and RegExp match indices. No runtime pattern generation, duplicate capture names, backreferences or substitutions."]
+}

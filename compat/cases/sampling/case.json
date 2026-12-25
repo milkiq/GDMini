@@ -1,0 +1,52 @@
+{
+  "id": "sampling",
+  "fault": {"kind":"sampler","anchors":["press_mirror","mirror","both","linear","override","inherit"]},
+  "watch": {
+    "h": ["Group/Sample","flip_h"],
+    "v": ["Group/Sample","flip_v"],
+    "filter": ["Group/Sample","texture_filter"],
+    "parent": ["Group","texture_filter"],
+    "x": [".","edge.x"],
+    "y": [".","edge.y"]
+  },
+  "signals": [
+    [".","changed",1]
+  ],
+  "compare": {
+    "kind": "texture"
+  },
+  "behavior": {
+    "duration_ms": 575,
+    "reference_hz": 60,
+    "inputs": [
+      {"at_ms":50,"down":true,"logical":[128,72],"screen":[128,72]},
+      {"at_ms":100,"down":false,"logical":[128,72],"screen":[128,72]},
+      {"at_ms":150,"down":true,"logical":[128,72],"screen":[128,72]},
+      {"at_ms":200,"down":false,"logical":[128,72],"screen":[128,72]},
+      {"at_ms":250,"down":true,"logical":[128,72],"screen":[128,72]},
+      {"at_ms":300,"down":false,"logical":[128,72],"screen":[128,72]},
+      {"at_ms":350,"down":true,"logical":[128,72],"screen":[128,72]},
+      {"at_ms":400,"down":false,"logical":[128,72],"screen":[128,72]},
+      {"at_ms":450,"down":true,"logical":[128,72],"screen":[128,72]},
+      {"at_ms":500,"down":false,"logical":[128,72],"screen":[128,72]}
+    ],
+    "sequence": [
+      {"id":"press_mirror","input":"down","before":true,"fields":{"filter":0,"parent":1,"h":false,"v":false}},
+      {"id":"mirror","signal":".:changed","args":[1],"fields":{"h":true,"v":false,"x":8,"y":8},"after":"press_mirror","budget_ms":45,"drift_ms":30},
+      {"id":"up_mirror","input":"up"},
+      {"id":"press_both","input":"down"},
+      {"id":"both","signal":".:changed","args":[2],"fields":{"h":true,"v":true,"x":10,"y":6},"after":"press_both","budget_ms":45,"drift_ms":30},
+      {"id":"up_both","input":"up"},
+      {"id":"press_linear","input":"down"},
+      {"id":"linear","signal":".:changed","args":[3],"fields":{"parent":2,"filter":0},"after":"press_linear","budget_ms":45,"drift_ms":30},
+      {"id":"up_linear","input":"up"},
+      {"id":"press_override","input":"down"},
+      {"id":"override","signal":".:changed","args":[4],"fields":{"h":false,"v":true,"filter":1},"after":"press_override","budget_ms":45,"drift_ms":30},
+      {"id":"up_override","input":"up"},
+      {"id":"press_inherit","input":"down"},
+      {"id":"inherit","signal":".:changed","args":[5],"fields":{"h":false,"v":false,"filter":0,"parent":2},"after":"press_inherit","budget_ms":45,"drift_ms":30},
+      {"id":"up_inherit","input":"up"}
+    ]
+  },
+  "render_hz": 50
+}

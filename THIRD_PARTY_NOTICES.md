@@ -1,0 +1,33 @@
+# Third-Party Notices
+
+GDMini incorporates or bundles the following third-party open-source components:
+
+## Godot Engine
+- **License**: MIT License
+- **Copyright**: Copyright (c) 2014-present Godot Engine contributors; Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.
+- **Usage**: Runtime behavioral compatibility, GDScript trace recorder patch built against Godot 4.8-stable, and MIT-licensed reference math/geometry algorithms. Full license text is included in `Godot-MIT.txt`.
+
+## Planck.js
+- **License**: MIT License
+- **Website**: https://github.com/piqnt/planck.js
+- **Usage**: Default pure-JavaScript 2D rigid-body physics backend (`--physics planck`).
+
+## Rapier2D (`@dimforge/rapier2d`)
+- **License**: Apache License 2.0
+- **Website**: https://github.com/dimforge/rapier
+- **Usage**: Optional high-performance Rust + WebAssembly 2D physics backend (`--physics rapier`).
+
+## esbuild
+- **License**: MIT License
+- **Website**: https://github.com/evanw/esbuild
+- **Usage**: JavaScript/ESM bundler and dead-code tree-shaker used during mini-game export.
+
+## TypeScript
+- **License**: Apache License 2.0
+- **Website**: https://github.com/microsoft/TypeScript
+- **Usage**: Development-time type checking and compilation of `@gdmini/engine2d`.
+
+## Embedded Algorithms & Fonts
+- **FastNoiseLite** (MIT License): 2D procedural noise implementation in `engine/noise.ts`.
+- **OkColor** (MIT License): Perceptual color space helpers in `engine/color.ts`.
+- **Open Sans** (SIL Open Font License 1.1): Default fallback bitmap/glyph rendering asset where applicable.

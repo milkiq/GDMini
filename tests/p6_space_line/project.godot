@@ -1,0 +1,16 @@
+config_version=5
+
+[application]
+config/name="Polyline probes"
+run/main_scene="res://lines.tscn"
+
+[display]
+window/size/viewport_width=256
+window/size/viewport_height=192
+window/stretch/mode="canvas_items"
+
+[rendering]
+; Desktop CI uses a disposable profile. Avoid driver cache paths beyond MAX_PATH.
+shader_compiler/shader_cache/enabled=false
+environment/defaults/default_clear_color=Color(0,0,0,1)
+renderer/rendering_method="gl_compatibility"

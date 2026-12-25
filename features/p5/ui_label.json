@@ -1,0 +1,16 @@
+{
+  "id": "ui_label",
+  "depends": [
+    "control",
+    "fonts"
+  ],
+  "types": {
+    "Label": {
+      "properties": "text horizontal_alignment vertical_alignment",
+      "methods": "set_text get_text set_horizontal_alignment get_horizontal_alignment set_vertical_alignment get_vertical_alignment get_rendered_font_size get_line_height get_line_count"
+    }
+  },
+  "limits": [
+    "Left-to-right lines with explicit newlines and alignment. No autowrap, overflow, markup or dynamic theme."
+  ]
+}

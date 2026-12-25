@@ -1,0 +1,7 @@
+{
+  "id":"resources",
+  "types":{
+    "ResourceLoader":{"methods":"load_threaded_request load_threaded_get_status load_threaded_get"},
+    "Resource":{"methods":"duplicate"}
+  }
+}

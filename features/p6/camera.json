@@ -1,0 +1,8 @@
+{
+  "id":"camera",
+  "types":{"Camera2D":{
+    "properties":"process_callback editor_draw_limits position_smoothing_enabled position_smoothing_speed rotation_smoothing_enabled rotation_smoothing_speed limit_smoothed",
+    "methods":"set_process_callback get_process_callback set_limit get_limit set_limit_drawing_enabled is_limit_drawing_enabled set_limit_enabled is_limit_enabled set_limit_smoothing_enabled is_limit_smoothing_enabled set_position_smoothing_enabled is_position_smoothing_enabled set_position_smoothing_speed get_position_smoothing_speed set_rotation_smoothing_enabled is_rotation_smoothing_enabled set_rotation_smoothing_speed get_rotation_smoothing_speed set_zoom get_zoom set_offset get_offset set_anchor_mode get_anchor_mode set_ignore_rotation is_ignoring_rotation set_enabled is_enabled get_target_position get_screen_rotation reset_smoothing align"
+  }},
+  "limits":["P6 adds physics and idle sampling, transform interpolation and smoothing. Drag margins and custom viewport references remain unsupported."]
+}

@@ -1,0 +1,11 @@
+{
+  "id":"canvas",
+  "types":{
+    "CanvasItem":{"virtuals":"_draw","properties":"top_level y_sort_enabled clip_children","methods":"queue_redraw draw_rect set_clip_children_mode get_clip_children_mode set_y_sort_enabled is_y_sort_enabled set_as_top_level is_set_as_top_level get_transform get_global_transform get_canvas_transform get_global_transform_with_canvas","signals":"draw visibility_changed hidden"},
+    "Node2D":{
+      "constructible":true,
+      "properties":"transform global_transform global_scale global_rotation global_rotation_degrees skew global_skew",
+      "methods":"set_transform set_global_transform get_global_position set_global_position get_global_rotation set_global_rotation get_global_rotation_degrees set_global_rotation_degrees get_global_scale set_global_scale get_global_skew set_global_skew get_skew set_skew get_position set_position get_rotation set_rotation get_rotation_degrees set_rotation_degrees get_scale set_scale"
+    }
+  }
+}

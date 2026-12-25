@@ -1,0 +1,8 @@
+{
+  "id":"audio_pcm16",
+  "depends":["audio"],
+  "types":{},
+  "limits":[
+    "24-bit and 32-bit integer PCM WAV are converted at export to the high 16 bits per sample used by the Godot WAV importer. Channel count and sample rate are preserved."
+  ]
+}

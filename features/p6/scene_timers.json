@@ -1,0 +1,23 @@
+{
+  "id":"scene_timers",
+  "depends":["core"],
+  "members":{
+    "Node.process_mode":"scene_timers",
+    "Node.set_process_mode":"scene_timers",
+    "Node.get_process_mode":"scene_timers",
+    "Node.can_process":"scene_timers",
+    "SceneTree.create_timer":"scene_timers",
+    "SceneTree.paused":"scene_timers",
+    "SceneTree.set_pause":"scene_timers",
+    "SceneTree.is_paused":"scene_timers",
+    "Tween.set_pause_mode":"scene_timers",
+    "Tween.set_ignore_time_scale":"scene_timers"
+  },
+  "types":{
+    "SceneTreeTimer":{"abstract":true,"signals":"timeout","properties":"time_left","methods":"set_time_left get_time_left"}
+  },
+  "limits":[
+    "Per-tree timers, one timeout after idle or physics node processing. Process modes use the default main thread group.",
+    "Unscaled timers use the presentation step captured before fixed-step limiting. No Engine.time_scale mutation."
+  ]
+}

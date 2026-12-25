@@ -1,0 +1,28 @@
+{
+  "buttons": {
+    "Up": [652, 135], "Down": [652, 255], "Left": [574, 195],
+    "Right": [730, 195], "Auto": [652, 322], "Reset": [652, 380]
+  },
+  "steps": [
+    ["spawn", "", "idle", 1, 1],
+    ["wall", "Up", "wall", 1, 1],
+    ["east", "Right", "idle", 2, 1],
+    ["block-inside", "Down", "wall", 2, 1],
+    ["west", "Left", "idle", 1, 1],
+    ["south", "Down", "idle", 1, 2],
+    ["north", "Up", "idle", 1, 1],
+    ["depart", "Right", "moving", 1, 1],
+    ["interrupt", "Reset", "idle", 1, 1],
+    ["auto-start", "Auto", "moving", 1, 1],
+    ["pause", "Auto", "idle", 1, 2],
+    ["collect", "Auto", "charged", 5, 6],
+    ["delivery", "", "done", 10, 1],
+    ["done-locked", "Left", "done", 10, 1],
+    ["replay", "Reset", "idle", 1, 1]
+  ],
+  "photos": [
+    ["spawn", "", 1], ["wall", "Up", 1], ["east", "Right", 8],
+    ["block-inside", "Down", 1], ["interrupt", "Reset", 1],
+    ["delivery", "Auto", 100], ["replay", "Reset", 1]
+  ]
+}

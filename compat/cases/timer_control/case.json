@@ -1,0 +1,15 @@
+{
+  "id": "timer_control",
+  "frames": 14,
+  "watch": {
+    "n": [".","n"],
+    "hits": [".","hits"],
+    "stopped": [".","stopped"],
+    "pause": ["Clock","paused"],
+    "period": ["Clock","wait_time"], "auto": ["Clock","autostart"], "single": ["Clock","one_shot"], "mode": ["Clock","process_callback"],
+    "time": ["Clock","time_left"]
+  },
+  "signals": [["Clock","timeout",0]],
+  "epsilon": {"time":1e-9},
+  "expect": [[2,"hits",1],[2,"stopped",true],[4,"pause",true],[5,"time",0.048],[7,"hits",1],[10,"hits",1],[12,"hits",1],[13,"hits",2]]
+}

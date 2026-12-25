@@ -1,0 +1,35 @@
+{
+  "id": "navigation",
+  "depends": ["canvas", "resources"],
+  "types": {
+    "NavigationPolygon": {
+      "abstract": true,
+      "readonly": "vertices",
+      "methods": "get_vertices get_polygon_count get_polygon get_outline_count get_outline"
+    },
+    "NavigationRegion2D": {
+      "properties": "navigation_polygon enabled navigation_layers use_edge_connections",
+      "signals": "navigation_polygon_changed bake_finished",
+      "methods": "get_navigation_map set_navigation_polygon get_navigation_polygon set_enabled is_enabled set_navigation_layers get_navigation_layers set_navigation_layer_value get_navigation_layer_value set_use_edge_connections get_use_edge_connections bake_navigation_polygon is_baking"
+    },
+    "NavigationServer2D": {
+      "abstract": true,
+      "methods": "map_get_path map_get_closest_point map_get_iteration_id"
+    }
+  },
+  "builtins": {
+    "RID.is_valid": 3918633141,
+    "PackedVector2Array.size": 3173160232,
+    "PackedVector2Array.is_empty": 3918633141
+  },
+  "helpers": {
+    "RID.is_valid": "ridValid",
+    "PackedVector2Array.size": "arraySize",
+    "PackedVector2Array.is_empty": "arrayEmpty"
+  },
+  "limits": [
+    "Per-tree world map. Baked convex cells, shared portals, layer masks, closest-point queries and A* corridors.",
+    "No navigation agents, avoidance, links, custom maps, non-default costs or arbitrary live geometry rebaking.",
+    "Rebake is available only for the validated static source snapshot baked by the pinned editor."
+  ]
+}

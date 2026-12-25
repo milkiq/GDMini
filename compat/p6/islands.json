@@ -1,0 +1,14 @@
+{
+  "size": [768, 432],
+  "events": [
+    {"name":"port-ready","scene":"Port"},
+    {"name":"first-input","scene":"Port","tap":[504,383]},
+    {"name":"second-hop","scene":"Port","tap":[504,383]},
+    {"name":"port-beacon","scene":"Port","tap":[504,383]},
+    {"name":"reef-arrival","scene":"Lagoon","tap":[662,383]},
+    {"name":"reef-hop","scene":"Lagoon","tap":[504,383]},
+    {"name":"reef-second","scene":"Lagoon","tap":[504,383]},
+    {"name":"reef-beacon","scene":"Lagoon","tap":[504,383]},
+    {"name":"home-again","scene":"Port","tap":[662,383]}
+  ]
+}

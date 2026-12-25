@@ -1,0 +1,10 @@
+{
+  "id": "fonts",
+  "depends": [
+    "tint"
+  ],
+  "types": {},
+  "limits": [
+    "Godot 4.8 stock TextServer shapes source strings and opt-in vocabulary at export. No system fonts, runtime shaping, MSDF, color emoji or bidi layout."
+  ]
+}

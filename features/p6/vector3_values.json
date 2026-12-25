@@ -1,0 +1,6 @@
+{
+  "id":"vector3_values",
+  "depends":["core"],
+  "types":{},
+  "limits":["Three scalar components, construction, copy, field access and equality for data used by 2D scripts. No 3D scene or rendering APIs."]
+}

@@ -1,0 +1,11 @@
+{
+  "id":"ui_rich_text",
+  "depends":["control","fonts"],
+  "types":{
+    "RichTextLabel":{
+      "properties":"text bbcode_enabled fit_content scroll_active autowrap_mode horizontal_alignment vertical_alignment visible_characters visible_ratio visible_characters_behavior shortcut_keys_enabled meta_underlined hint_underlined deselect_on_focus_loss_enabled",
+      "methods":"set_text get_text append_text clear get_parsed_text get_total_character_count get_line_count get_content_height get_content_width set_use_bbcode is_using_bbcode set_fit_content is_fit_content_enabled set_scroll_active is_scroll_active set_autowrap_mode get_autowrap_mode set_horizontal_alignment get_horizontal_alignment set_vertical_alignment get_vertical_alignment get_visible_characters set_visible_characters get_visible_ratio set_visible_ratio set_visible_characters_behavior get_visible_characters_behavior"
+    }
+  },
+  "limits":["Left-to-right static text, explicit newlines and color BBCode. No selection, active scrolling, effects, embedded objects, URL metadata, bidi or arbitrary markup."]
+}

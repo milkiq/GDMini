@@ -1,0 +1,6 @@
+{
+  "id":"file_access",
+  "depends":["resources"],
+  "types":{"FileAccess":{"abstract":true,"statics":"file_exists"}},
+  "limits":["Only existence queries within the exported data scope, without host filesystem access."]
+}

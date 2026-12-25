@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+[sub_resource type="RectangleShape2D" id="rect"]
+size = Vector2(15,20)
+[node name="Body" type="CharacterBody2D"]
+[node name="Shape" type="CollisionShape2D" parent="."]
+shape = SubResource("rect")

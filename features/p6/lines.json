@@ -1,0 +1,12 @@
+{
+  "id":"lines",
+  "depends":["canvas"],
+  "types":{
+    "Line2D":{
+      "constructible":true,
+      "properties":"points closed width width_curve default_color gradient texture texture_mode joint_mode begin_cap_mode end_cap_mode sharp_limit round_precision",
+      "methods":"set_points get_points set_point_position get_point_position get_point_count add_point remove_point clear_points set_closed is_closed set_width get_width set_curve get_curve set_default_color get_default_color set_gradient get_gradient set_texture get_texture set_texture_mode get_texture_mode set_joint_mode get_joint_mode set_begin_cap_mode get_begin_cap_mode set_end_cap_mode get_end_cap_mode set_sharp_limit get_sharp_limit set_round_precision get_round_precision"
+    }
+  },
+  "limits":["No smoothed edges or atlas regions. CanvasTexture supports explicit repeat or clamp. The Canvas2D fallback requires a readable offscreen 2D context."]
+}

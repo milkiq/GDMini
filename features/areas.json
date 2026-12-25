@@ -1,0 +1,20 @@
+{
+  "id":"areas","depends":["canvas"],
+  "types":{
+    "CollisionObject2D":{
+      "abstract":true,
+      "properties":"collision_layer collision_mask",
+      "methods":"set_collision_layer_value get_collision_layer_value set_collision_mask_value get_collision_mask_value"
+    },
+    "Area2D":{
+      "properties":"monitoring monitorable",
+      "signals":"area_entered area_exited",
+      "methods":"overlaps_area has_overlapping_areas get_overlapping_areas"
+    },
+    "CollisionShape2D":{"properties":"shape disabled"},
+    "RectangleShape2D":{"abstract":true,"properties":"size"}
+  },
+  "limits":["Discrete Area2D vs Area2D sensors, direct child rectangles only",
+            "No rigid or character contacts, shape index signals or continuous sweeps",
+            "Rectangle resources are shared per game, never local to scene or scripted"]
+}

@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GDMini · P4 交互复核</title>
+<style>
+:root{color-scheme:light dark;--ink:var(--foreground,light-dark(#152335,#e5ecf4));--line:var(--border,light-dark(#d5dce6,#364252));--sub:var(--muted-foreground,light-dark(#586678,#a5b2c5));--panel:var(--card,light-dark(#fff,#1c222b));--wash:var(--secondary,light-dark(#ecf1f5,#2b3542));--good:var(--success,light-dark(#006949,#69e3c1));--bad:var(--warning,light-dark(#a14d04,#ffc185));--r:var(--radius,10px);--numeric:var(--font-mono,ui-monospace,Consolas,monospace)}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.5 var(--font-sans,system-ui,"Microsoft YaHei",sans-serif);color:var(--ink);font-variant-numeric:tabular-nums}
+/*SHELL*/
+header,.line,figcaption,.toggle,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:14px;margin-bottom:14px}
+h1{font-size:17px;margin:0;letter-spacing:.025em}small,label,footer,.meta{font-size:12px;color:var(--sub)}small{font-family:var(--numeric)}
+b{font-weight:620}
+nav{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:15px}
+button,select{font:inherit;color:inherit;cursor:pointer;border:1px solid transparent;border-radius:calc(var(--r)*.78);background:transparent;padding:6px 9px;line-height:1.5;min-height:34px}
+button:hover,button:focus-visible,select:focus-visible,.toggle button[aria-pressed=true]{background:var(--wash)}
+button:focus-visible,select:focus-visible{outline:2px solid var(--ring,#297dbf);outline-offset:2px}
+nav button{color:var(--sub);font-size:13px;font-weight:540}
+nav button[aria-pressed=true]{background:var(--wash);color:var(--ink);font-weight:670}
+nav button[data-fault=true]{color:var(--bad)}
+.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;justify-content:space-between}
+select{display:block;background:var(--panel);border-color:var(--line);color:var(--ink);font-size:14px;margin-top:4px;max-width:100%}
+select:disabled{opacity:1;cursor:default}
+#event{min-width:152px}
+.line{align-items:flex-end;flex-wrap:wrap}
+.toggle{border:1px solid var(--line);border-radius:var(--r);padding:3px;gap:1px}
+.toggle button{font-size:12px;min-height:27px;padding:3px 9px}
+.toggle button[aria-pressed=true]{font-weight:650}
+[hidden]{display:none!important}
+.images{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:16px}
+figure{margin:0;min-width:0}figcaption{justify-content:space-between;margin-bottom:7px;gap:4px;font-size:13px}
+img{width:100%;display:block;image-rendering:pixelated;border-radius:var(--r);background:#101820}
+.meta{margin:7px 0 0;font-variant-numeric:tabular-nums}
+.result{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin:15px 0 12px}
+#status{font-weight:680;color:var(--good)}
+#status.warn,.changed td:last-child{color:var(--bad);font-weight:630}
+#note{font-size:13px;flex:1 1 420px;margin:0;color:var(--sub)}
+table{border-collapse:collapse;width:100%;text-align:right;font-size:13px}
+td,th{padding:6px 8px;border-bottom:1px solid var(--line)}
+th{text-align:right;color:var(--sub);font-size:12px;font-weight:520}
+td:first-child,th:first-child{text-align:left;padding-left:0}td:last-child,th:last-child{padding-right:0}
+td:not(:first-child){font-family:var(--numeric)}
+footer{margin-top:14px;justify-content:space-between}
+.lens{position:relative;overflow:hidden;border-radius:var(--r)}
+.lens.zoom{aspect-ratio:2.1}
+.lens.zoom img{position:absolute;left:50%;top:50%;width:var(--enlarge);max-width:none;transform:translate(var(--x),var(--y))}
+.lens.pixel::after{content:'';position:absolute;inset:0 50% 0 auto;border-right:1px dashed #fff;opacity:.85}
+#zoom{border:1px solid var(--line);font-size:12px;padding:5px 10px}
+#zoom[aria-pressed=true]{background:var(--wash)}
+nav button[aria-pressed=true]{box-shadow:inset 0 -2px currentColor}
+@media (max-width:540px){.images{gap:7px}.meta,small{font-size:11px}.toggle button{font-size:12px}nav button{font-size:12px;padding:5px 7px}td,th{font-size:12px;padding:5px 3px}figcaption{font-size:12px}.line{gap:8px}body{font-size:13px}#event{min-width:120px}}
+</style>
+</head>
+<body>
+<header id="head"><h1>GDMini　交互复核</h1><small id="signature"></small></header>
+<nav id="pages" aria-label="比对场景"></nav>
+<main>
+<div class="controls">
+<div class="line">
+<label>JS 显示频率<select id="rate"></select></label>
+<label>行为事件<select id="event"></select></label>
+</div>
+<div class="line"><button id="zoom">放大接触区</button><div class="toggle" id="offsets" role="group" aria-label="相邻画面">
+<button data-step="-1">前一张</button><button data-step="0">事件时</button><button data-step="1">后一张</button>
+</div></div>
+</div>
+<div class="images">
+<figure><figcaption><b id="a-label"></b><small id="a-time"></small></figcaption><div class="lens"><img id="a-photo" alt="参考画面"></div><p class="meta" id="a-meta"></p></figure>
+<figure><figcaption><b id="b-label"></b><small id="b-time"></small></figcaption><div class="lens"><img id="b-photo" alt="待测画面"></div><p class="meta" id="b-meta"></p></figure>
+</div>
+<div class="result" aria-live="polite"><span id="status"></span><p id="note"></p></div>
+<table><thead><tr><th>观察值</th><th id="a-title"></th><th id="b-title"></th></tr></thead><tbody id="rows"></tbody></table>
+<footer><span>步数取自画面采集时刻。数值最多显示 5 位小数。</span><span id="number"></span></footer>
+</main>
+<script>
+'use strict'
+const evidence=/*DATA*/
+const node=id=>document.getElementById(id)
+const names={logicX:'区内逻辑 X · px',visibleX:'区内画面 X · px',x:'位置 X',y:'位置 Y',dx:'方向 X',dy:'方向 Y',speed:'速度',left:'左板 Y',right:'右板 Y',stage:'行程',entries:'进入次数',exits:'退出次数',inside:'处于触发区',lit:'指示灯',center:'中灯',steps:'完成次数',won:'通关',banner:'确认条可见',busy:'正在飞行',focus:'选择位置 X'}
+let page,profile,mark,step=0,zoomed=false
+const put=(id,val)=>node(id).textContent=val
+function format(v){return typeof v==='boolean'?(v?'是':'否'):String(Number(v.toFixed(5)))}
+function select(id,items,current){
+  const n=node(id)
+  n.replaceChildren(...items.map(([title,value])=>new Option(title,value)))
+  n.value=current;n.disabled=items.length===1
+}
+function openPage(i){
+  page=evidence.pages[i]
+  zoomed=page.start==='shift'||page.start==='racket'
+  for(const [j,b] of [...node('pages').children].entries())b.setAttribute('aria-pressed',i===j)
+  select('rate',page.profiles.map((r,j)=>[r.label,j]),0)
+  mark=page.start
+  openProfile(0)
+}
+function openProfile(i){
+  profile=page.profiles[i]
+  select('event',profile.events.map(e=>[e.name,e.id]),mark)
+  step=0;render()
+}
+function render(){
+  const e=profile.events.find(x=>x.id===mark)
+  const v=e.views.find(view=>view.delta===step)
+  const [a,b]=v.sides
+  node('offsets').hidden=e.views.length===1
+  for(const button of node('offsets').children)button.setAttribute('aria-pressed',Number(button.dataset.step)===step)
+  for(const [prefix,side] of [['a',a],['b',b]]){
+    put(prefix+'-label',side.label)
+    put(prefix+'-title',side.label)
+    put(prefix+'-time',side.ms+' ms')
+    put(prefix+'-meta','显示 '+side.frame+'　已走 '+side.tick+' 步　'+side.w+' × '+side.h)
+    const img=node(prefix+'-photo')
+    img.src='data:image/png;base64,'+evidence.images[side.image]
+    img.alt=side.label+'，'+e.name+'，本端第 '+side.frame+' 张画面'
+    const box=img.parentNode
+    box.classList.toggle('zoom',zoomed)
+    box.classList.toggle('pixel',mark==='shift'&&zoomed)
+    const mag=mark==='shift'?8:page.start==='racket'||page.start==='out'?5:3
+    const focus=key=>Math.max(.5/mag,Math.min(1-.5/mag,a.values[key]/(key==='x'?a.w:a.h)))
+    box.style.setProperty('--enlarge',mag*100+'%')
+    box.style.setProperty('--x',-100*focus('x')+'%')
+    box.style.setProperty('--y',-100*focus('y')+'%')
+  }
+  node('zoom').hidden=page.start==='win'
+  node('zoom').setAttribute('aria-pressed',zoomed)
+  put('zoom',zoomed?'显示全图':'放大接触区')
+  node('status').classList.toggle('warn',page.warning)
+  put('status',page.warning?'已检出预设故障':a.image===b.image?'RGBA 完全一致':'重心偏差 '+v.centroid.toFixed(3)+' px')
+  put('note',page.note)
+  put('number',mark==='shift'&&zoomed?'局部放大 8 倍':(profile.events.indexOf(e)+1)+' / '+profile.events.length)
+  const rows=node('rows')
+  rows.replaceChildren()
+  for(const k of page.fields){
+    const row=rows.insertRow()
+    const label=typeof a.values[k]==='boolean'&&['left','right'].includes(k)?k==='left'?'左灯':'右灯':names[k]
+    const left=format(a.values[k]),right=format(b.values[k])
+    if(left!==right&&page.warning)row.className='changed'
+    for(const value of [label,left,right])row.insertCell().textContent=value
+  }
+}
+node('head').hidden=evidence.inline
+put('signature','P4 · SDK '+evidence.sdk)
+evidence.pages.forEach((p,i)=>{
+  const b=document.createElement('button')
+  b.textContent=p.label;b.dataset.fault=p.warning;b.onclick=()=>openPage(i)
+  node('pages').append(b)
+})
+node('zoom').onclick=()=>{zoomed=!zoomed;render()}
+node('rate').onchange=e=>openProfile(Number(e.target.value))
+node('event').onchange=e=>{mark=e.target.value;step=0;render()}
+for(const b of node('offsets').children)b.onclick=()=>{step=Number(b.dataset.step);render()}
+openPage(0)
+</script>
+</body>
+</html>

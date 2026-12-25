@@ -1,0 +1,8 @@
+{
+  "id":"vector_angle",
+  "depends":["core"],
+  "types":{},
+  "builtins":{"Vector2.from_angle":889263119},
+  "static_builtins":["Vector2.from_angle"],
+  "helpers":{"Vector2.from_angle":"vectorFromAngle"}
+}

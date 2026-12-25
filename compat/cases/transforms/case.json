@@ -1,0 +1,23 @@
+{
+  "id": "transforms",
+  "frames": 6,
+  "watch": {
+    "x": ["Anchor/Leaf","global_position.x"],
+    "y": ["Anchor/Leaf","global_position.y"],
+    "local": ["Anchor/Leaf","position.y"],
+    "shown": ["Anchor","visible"],
+    "own": ["Anchor/Leaf","visible"]
+  },
+  "epsilon": {"x":0.0001,"y":0.0001,"local":0.0001},
+  "capture": [1,2,3,4,5,6],
+  "compare": {"kind":"flat","regions":[[0,0,180,144],[180,0,256,144]]},
+  "expect": [
+    [1,"x",116],
+    [2,"x",80],
+    [2,"y",106],
+    [3,"shown",false],
+    [4,"local",8],
+    [5,"own",false],
+    [6,"x",78]
+  ]
+}

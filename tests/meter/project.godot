@@ -1,0 +1,6 @@
+config_version=5
+[application]
+config/name="meter"
+run/main_scene="res://count.tscn"
+[rendering]
+renderer/rendering_method="gl_compatibility"

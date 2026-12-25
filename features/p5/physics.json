@@ -1,0 +1,22 @@
+{
+  "id": "physics",
+  "depends": ["areas"],
+  "services": {"motion":"PhysicsSpace2D"},
+  "types": {
+    "PhysicsBody2D": {"abstract":true, "methods":"move_and_collide"},
+    "StaticBody2D": {},
+    "CircleShape2D": {"abstract":true, "properties":"radius", "methods":"get_radius set_radius"},
+    "KinematicCollision2D": {
+      "abstract":true,
+      "methods":"get_angle get_position get_normal get_depth get_travel get_remainder get_local_shape get_collider get_collider_shape get_collider_shape_index get_collider_velocity"
+    }
+  },
+  "callPhases": {
+    "PhysicsBody2D.move_and_collide":["physics"],
+    "CharacterBody2D.apply_floor_snap":["physics"]
+  },
+  "limits": [
+    "Fixed physics phase. Stationary StaticBody2D, character contacts, TileMapLayer solid rectangles and discrete Area2D sensors.",
+    "Nonzero orthogonal boxes and uniformly scaled circles. No one-way contacts, moving platforms, rigid-body impulses or custom priorities."
+  ]
+}

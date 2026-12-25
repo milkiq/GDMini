@@ -1,0 +1,88 @@
+[gd_scene format=3]
+
+[sub_resource type="CircleShape2D" id="disk"]
+radius = 24.0
+
+[sub_resource type="CircleShape2D" id="small"]
+radius = 14.0
+
+[sub_resource type="RectangleShape2D" id="bar"]
+size = Vector2(22,48)
+
+[sub_resource type="CapsuleShape2D" id="capsule"]
+radius = 8.75
+height = 44.5
+
+[node name="Room" type="Node2D"]
+
+[node name="North" type="StaticBody2D" parent="."]
+position = Vector2(80,39)
+
+[node name="Circle" type="CollisionShape2D" parent="North"]
+shape = SubResource("disk")
+
+[node name="East" type="StaticBody2D" parent="."]
+position = Vector2(104,73)
+
+[node name="Box" type="CollisionShape2D" parent="East"]
+shape = SubResource("bar")
+
+[node name="West" type="StaticBody2D" parent="."]
+position = Vector2(53,73)
+
+[node name="Circle" type="CollisionShape2D" parent="West"]
+shape = SubResource("disk")
+
+[node name="Near" type="Area2D" parent="."]
+position = Vector2(70,66)
+
+[node name="Circle" type="CollisionShape2D" parent="Near"]
+shape = SubResource("small")
+
+[node name="Probe" type="CharacterBody2D" parent="."]
+position = Vector2(80,64)
+
+[node name="Circle" type="CollisionShape2D" parent="Probe"]
+shape = SubResource("disk")
+
+[node name="First" type="CharacterBody2D" parent="."]
+position = Vector2(65,89)
+
+[node name="Circle" type="CollisionShape2D" parent="First"]
+shape = SubResource("small")
+
+[node name="Second" type="CharacterBody2D" parent="."]
+position = Vector2(98,91)
+
+[node name="Circle" type="CollisionShape2D" parent="Second"]
+shape = SubResource("small")
+
+[node name="Slope" type="StaticBody2D" parent="."]
+position = Vector2(613,220)
+
+[node name="Incline" type="CollisionPolygon2D" parent="Slope"]
+polygon = PackedVector2Array(-2,-170,42,-170,42,160,3,160)
+
+[node name="Spinner" type="CharacterBody2D" parent="."]
+position = Vector2(422,235)
+
+[node name="Arm" type="CollisionShape2D" parent="Spinner"]
+position = Vector2(23,12)
+rotation = 0.98
+shape = SubResource("capsule")
+
+[node name="Anchor" type="StaticBody2D" parent="."]
+position = Vector2(14,2104)
+rotation = -1.31
+
+[node name="Offset" type="CollisionShape2D" parent="Anchor"]
+position = Vector2(12,-2)
+shape = SubResource("disk")
+
+[node name="Sweep" type="CharacterBody2D" parent="."]
+position = Vector2(-22,2010)
+rotation = -1.0471975511965976
+
+[node name="Offset" type="CollisionShape2D" parent="Sweep"]
+position = Vector2(14,3)
+shape = SubResource("small")

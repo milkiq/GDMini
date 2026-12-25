@@ -1,0 +1,8 @@
+{
+  "id":"color_hsv",
+  "depends":["core"],
+  "types":{},
+  "builtins":{"Color.from_hsv":1573799446},
+  "static_builtins":["Color.from_hsv"],
+  "helpers":{"Color.from_hsv":"color_from_hsv"}
+}

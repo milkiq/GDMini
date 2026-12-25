@@ -1,0 +1,7 @@
+config_version=5
+[application]
+config/name="Tokenizer"
+run/main_scene="res://parser.tscn"
+
+[rendering]
+renderer/rendering_method="gl_compatibility"

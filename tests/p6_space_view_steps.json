@@ -1,0 +1,18 @@
+[
+  {"id":"rest"},
+  {"id":"follow","actor":[72,50],"marker":[24,0],"raw":[4,-16],"camera":[124,80]},
+  {"id":"next","actor":[80,50],"marker":[28,0],"raw":[8,-16],"camera":[128,80]},
+  {"id":"turn","rotation":90},
+  {"id":"reflect","scale":[1,-1]},
+  {"id":"teleport","rotation":0,"scale":[1,1],"camera":[100,80],"reset":[52,78]},
+  {"id":"stop-local","mode":2,"actor":[68,78],"marker":[12,0],"camera":[104,80]},
+  {"id":"resume-local","mode":0,"actor":[84,78],"marker":[16,0],"camera":[108,80]},
+  {"id":"pause","pause":true},
+  {"id":"paused"},
+  {"id":"resume","pause":false,"actor":[100,78],"camera":[116,80]},
+  {"id":"lens","camera":[120,80],"zoom":[1.5,1.5]},
+  {"id":"restore","zoom":[1,1],"camera":[124,80]},
+  {"id":"limit","camera":[144,80],"right":248},
+  {"id":"align","camera":[120,80],"reset":[76,50]},
+  {"id":"settled"}
+]

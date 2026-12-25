@@ -1,0 +1,32 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://book.gd" id="book"]
+[ext_resource type="Resource" path="res://copy.tres" id="copy"]
+
+[node name="Book" type="RichTextLabel" node_paths=PackedStringArray("example")]
+offset_right = 280.0
+offset_bottom = 135.0
+theme_override_font_sizes/normal_font_size = 22
+bbcode_enabled = true
+autowrap_mode = 0
+fit_content = true
+scroll_active = false
+visible_characters_behavior = 1
+script = ExtResource("book")
+payload = ExtResource("copy")
+example = NodePath("Example")
+
+[node name="Heading" type="RichTextLabel" parent="."]
+unique_name_in_owner = true
+offset_top = 76.0
+offset_right = 300.0
+offset_bottom = 126.0
+theme_override_font_sizes/normal_font_size = 24
+
+[node name="Counter" type="Label" parent="."]
+theme_override_font_sizes/font_size = 14
+text = "1"
+
+[node name="Example" type="Button" parent="."]
+theme_override_font_sizes/font_size = 20
+visible = false

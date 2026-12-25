@@ -1,0 +1,24 @@
+{
+  "id":"audio",
+  "depends":["resources"],
+  "types":{
+    "AudioStream":{
+      "abstract":true,
+      "methods":"get_length is_monophonic"
+    },
+    "AudioStreamWAV":{
+      "abstract":true,
+      "readonly":"format loop_mode loop_begin loop_end mix_rate stereo",
+      "methods":"get_format get_loop_mode get_loop_begin get_loop_end get_mix_rate is_stereo"
+    },
+    "AudioStreamPlayer":{
+      "properties":"stream volume_db volume_linear pitch_scale playing autoplay stream_paused max_polyphony bus",
+      "methods":"set_stream get_stream set_volume_db get_volume_db set_volume_linear get_volume_linear set_pitch_scale get_pitch_scale play seek stop is_playing get_playback_position set_bus get_bus set_autoplay is_autoplay_enabled set_playing set_stream_paused get_stream_paused set_max_polyphony get_max_polyphony has_stream_playback",
+      "signals":"finished"
+    }
+  },
+  "limits":[
+    "Preloaded PCM WAV, mono or stereo, 8/16-bit. Original file bytes are preserved. Only full forward loops and the unmodified Master bus.",
+    "Nondefault playback rate requires AudioBufferSourceNode.playbackRate. Browser audio requires HTTP(S) and may await user activation."
+  ]
+}

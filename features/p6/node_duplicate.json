@@ -1,0 +1,11 @@
+{
+  "id":"node_duplicate",
+  "depends":["node_groups","scripts","scene_bindings","collections"],
+  "members":{"Node.duplicate":"node_duplicate"},
+  "types":{},
+  "limits":[
+    "Linked scene templates only. Duplicate with flags 7 or 15. Native storage is bounded to declared profiles.",
+    "Copy storage and metadata, rebind direct Node references and live persistent method connections.",
+    "No internal nodes, editor-only flags, unregistered dynamic constructors or deleted authored children in recreated scenes."
+  ]
+}

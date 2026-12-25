@@ -1,0 +1,15 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://ink.gd" id="1"]
+
+[sub_resource type="Curve2D" id="Path"]
+bake_interval = 3.5
+_data = {
+"points": PackedVector2Array(0,0,15,-18,3,17, -12,-11,0,0,48,24, 0,0,0,0,48,49, 0,0,0,0,6,49)
+}
+point_count = 4
+
+[node name="Ink" type="Node2D"]
+position = Vector2(18, 14)
+script = ExtResource("1")
+road = SubResource("Path")

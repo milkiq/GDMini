@@ -1,0 +1,14 @@
+{
+  "id": "sprite",
+  "requires_feature": "sprite_sheet",
+  "types": {
+    "Sprite2D": {
+      "properties": "hframes vframes frame frame_coords region_enabled region_rect region_filter_clip_enabled",
+      "methods": "set_texture get_texture set_centered is_centered set_offset get_offset set_flip_h is_flipped_h set_flip_v is_flipped_v set_frame get_frame set_frame_coords get_frame_coords set_hframes get_hframes set_vframes get_vframes set_region_enabled is_region_enabled set_region_rect get_region_rect set_region_filter_clip_enabled is_region_filter_clip_enabled",
+      "signals": "frame_changed texture_changed"
+    }
+  },
+  "limits": [
+    "Non-repeating in-bounds regions. Frame coordinates use integer x and y."
+  ]
+}

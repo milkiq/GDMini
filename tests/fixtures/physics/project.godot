@@ -1,0 +1,15 @@
+config_version=5
+
+[application]
+config/name="Contact lab"
+run/main_scene="res://world.tscn"
+
+[display]
+window/size/viewport_width=144
+window/size/viewport_height=84
+window/stretch/mode="canvas_items"
+window/stretch/aspect="keep"
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.125,0.0625,0.25,1)

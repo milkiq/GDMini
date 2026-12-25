@@ -1,0 +1,9 @@
+{
+  "id":"timeline_events",
+  "depends":["timeline"],
+  "types":{},
+  "limits":[
+    "P6 adds Bezier, method, audio and animation tracks. Shared textures, audio resources, nil and strings are discrete. Dynamic key editing and arbitrary Variant arguments are unsupported.",
+    "Events are dispatched on crossing, or on exact keys during initial play and explicit seek. No audio blending or weighted method dispatch."
+  ]
+}

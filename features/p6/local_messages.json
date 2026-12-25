@@ -1,0 +1,8 @@
+{
+  "id":"local_messages",
+  "depends":["resources"],
+  "types":{
+    "Translation":{"abstract":true,"readonly":"locale","methods":"get_locale get_message get_message_count get_message_list"}
+  },
+  "limits":["Explicit, standalone .po resources. Singular messages and context are preserved. Global language changes, remaps and plural lookup are not linked."]
+}

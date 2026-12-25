@@ -1,0 +1,19 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="PackedScene" path="res://main.tscn" id="board"]
+[ext_resource type="Script" path="res://actor.gd" id="actor"]
+
+[sub_resource type="RectangleShape2D" id="box"]
+size = Vector2(2, 2)
+
+[node name="Room" type="Node2D"]
+
+[node name="Board" parent="." instance=ExtResource("board")]
+
+[node name="Actor" type="CharacterBody2D" parent="."]
+position = Vector2(18, 23)
+collision_mask = 8
+script = ExtResource("actor")
+
+[node name="Box" type="CollisionShape2D" parent="Actor"]
+shape = SubResource("box")

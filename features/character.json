@@ -1,0 +1,22 @@
+{
+  "id": "character",
+  "depends": [
+    "canvas",
+    "space.empty"
+  ],
+  "types": {
+    "CharacterBody2D": {
+      "methods": "move_and_slide get_position_delta get_last_motion",
+      "properties": "velocity"
+    }
+  },
+  "limits": [
+    "no contact shapes",
+    "movement in physics steps"
+  ],
+  "callPhases": {
+    "CharacterBody2D.move_and_slide": [
+      "physics"
+    ]
+  }
+}

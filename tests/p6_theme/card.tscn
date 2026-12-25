@@ -1,0 +1,10 @@
+[gd_scene format=3]
+
+[node name="Card" type="Control"]
+
+[node name="Info" type="RichTextLabel" parent="."]
+offset_right = 140.0
+offset_bottom = 24.0
+fit_content = true
+text = "Initial"
+autowrap_mode = 0

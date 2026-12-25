@@ -1,0 +1,59 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://targets.gd" id="1"]
+
+[sub_resource type="RectangleShape2D" id="box"]
+size = Vector2(20,16)
+
+[sub_resource type="CapsuleShape2D" id="capsule"]
+radius = 4.0
+height = 14.0
+
+[sub_resource type="CircleShape2D" id="dot"]
+radius = 5.0
+
+[node name="Targets" type="Node2D"]
+script = ExtResource("1")
+
+[node name="Camera" type="Camera2D" parent="."]
+position = Vector2(96,80)
+
+[node name="Strip" type="Area2D" parent="."]
+position = Vector2(64,60)
+collision_layer = 4
+collision_mask = 0
+
+[node name="Hidden" type="CollisionShape2D" parent="Strip"]
+shape = SubResource("dot")
+disabled = true
+
+[node name="Box" type="CollisionShape2D" parent="Strip"]
+shape = SubResource("box")
+
+[node name="Capsule" type="CollisionShape2D" parent="Strip"]
+position = Vector2(24,0)
+shape = SubResource("capsule")
+
+[node name="Diamond" type="CollisionPolygon2D" parent="Strip"]
+position = Vector2(46,0)
+polygon = PackedVector2Array(0,-10,10,0,0,10,-10,0)
+
+[node name="Orb" type="StaticBody2D" parent="."]
+position = Vector2(132,60)
+input_pickable = true
+collision_layer = 8
+collision_mask = 0
+
+[node name="Dot" type="CollisionShape2D" parent="Orb"]
+shape = SubResource("dot")
+
+[node name="UI" type="CanvasLayer" parent="."]
+
+[node name="Block" type="Control" parent="UI"]
+offset_left = 36.0
+offset_right = 60.0
+offset_top = 28.0
+offset_bottom = 54.0
+visible = false
+
+[connection signal="input_event" from="Strip" to="." method="_on_hit"]

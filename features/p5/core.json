@@ -1,0 +1,5 @@
+{
+  "id":"core",
+  "requires_feature":"tween",
+  "types":{"Node":{"methods":"create_tween"}}
+}

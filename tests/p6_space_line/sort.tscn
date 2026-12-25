@@ -1,0 +1,53 @@
+[gd_scene format=3]
+
+[node name="Sort" type="Line2D"]
+y_sort_enabled = true
+position = Vector2(20,152)
+scale = Vector2(1,-1)
+width = 12.0
+points = PackedVector2Array(0,0,44,0)
+default_color = Color(1,1,0,1)
+
+[node name="Late" type="Line2D" parent="."]
+position = Vector2(0,4)
+show_behind_parent = true
+width = 12.0
+points = PackedVector2Array(0,-4,44,-4)
+default_color = Color(1,0,0,1)
+
+[node name="Early" type="Line2D" parent="."]
+position = Vector2(0,-4)
+width = 12.0
+points = PackedVector2Array(0,4,22,4)
+default_color = Color(0,1,0,1)
+
+[node name="Nested" type="Node2D" parent="."]
+position = Vector2(0,-5)
+y_sort_enabled = true
+
+[node name="Bridge" type="Line2D" parent="Nested"]
+position = Vector2(0,12)
+width = 12.0
+points = PackedVector2Array(22,-7,34,-7)
+default_color = Color(0,0,1,1)
+
+[node name="Group" type="Node2D" parent="."]
+position = Vector2(0,-4)
+
+[node name="Badge" type="Line2D" parent="Group"]
+position = Vector2(0,20)
+width = 12.0
+points = PackedVector2Array(12,-16,38,-16)
+default_color = Color(0,1,1,1)
+
+[node name="Tie" type="Line2D" parent="."]
+position = Vector2(0,4)
+width = 12.0
+points = PackedVector2Array(0,-4,10,-4)
+default_color = Color(1,0,1,1)
+
+[node name="Priority" type="Line2D" parent="."]
+position = Vector2(0,-7)
+z_index = 1
+width = 12.0
+points = PackedVector2Array(40,7,44,7)

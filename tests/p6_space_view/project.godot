@@ -1,0 +1,20 @@
+config_version=5
+
+[application]
+config/name="Fixed motion and camera probes"
+run/main_scene="res://view.tscn"
+
+[display]
+window/size/viewport_width=240
+window/size/viewport_height=160
+window/stretch/mode="canvas_items"
+
+[physics]
+common/physics_ticks_per_second=12
+common/physics_interpolation=true
+
+[rendering]
+; Desktop CI uses a disposable profile. Avoid driver cache paths beyond MAX_PATH.
+shader_compiler/shader_cache/enabled=false
+renderer/rendering_method="gl_compatibility"
+environment/defaults/default_clear_color=Color(0,0,0,1)

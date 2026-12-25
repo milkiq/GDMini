@@ -1,0 +1,6 @@
+{
+  "id":"gradient_texture",
+  "depends":["curves"],
+  "types":{"GradientTexture2D":{"properties":"gradient","methods":"set_gradient get_gradient"}},
+  "limits":["Stock LDR raster stays external and is used until gradient data changes. Linear, radial, square and conic fill modes. Geometry and dimensions are authored at import time."]
+}

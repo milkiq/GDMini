@@ -1,0 +1,145 @@
+{
+  "id": "filters",
+  "frames": 20,
+  "watch": {
+    "count": [".","count"],
+    "tick": [
+      ".",
+      "tick"
+    ],
+    "hits": [
+      ".",
+      "hits"
+    ],
+    "exits": [
+      ".",
+      "left"
+    ],
+    "inside": [
+      ".",
+      "overlap"
+    ],
+    "reverse": [
+      ".",
+      "reverse"
+    ],
+    "last": [
+      ".",
+      "last_name"
+    ],
+    "flags": [
+      ".",
+      "flags"
+    ],
+    "shown": [
+      "Badge",
+      "visible"
+    ]
+  },
+  "signals": [
+    [
+      "Gate",
+      "area_entered",
+      1
+    ],
+    [
+      "Gate",
+      "area_exited",
+      1
+    ],
+    [
+      "Visitor",
+      "area_entered",
+      1
+    ]
+  ],
+  "capture": [
+    1,
+    3,
+    5,
+    7,
+    9,
+    11,
+    13,
+    14,
+    17,
+    18,
+    20
+  ],
+  "compare": {
+    "kind": "pixel"
+  },
+  "expect": [
+    [3,"count",1],[7,"count",0],[19,"count",0],
+    [
+      1,
+      "hits",
+      0
+    ],
+    [
+      3,
+      "hits",
+      1
+    ],
+    [
+      3,
+      "last",
+      "Visitor"
+    ],
+    [
+      5,
+      "inside",
+      true
+    ],
+    [
+      7,
+      "exits",
+      1
+    ],
+    [
+      9,
+      "hits",
+      2
+    ],
+    [
+      11,
+      "inside",
+      false
+    ],
+    [
+      13,
+      "flags",
+      true
+    ],
+    [
+      13,
+      "hits",
+      3
+    ],
+    [
+      14,
+      "exits",
+      3
+    ],
+    [
+      17,
+      "hits",
+      4
+    ],
+    [
+      18,
+      "exits",
+      4
+    ],
+    [
+      20,
+      "reverse",
+      0
+    ],
+    [
+      20,
+      "shown",
+      false
+    ]
+  ]
+}

@@ -1,0 +1,23 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://part.gd" id="1"]
+[ext_resource type="Resource" path="res://rules.tres" id="2"]
+[ext_resource type="Script" path="res://follow.gd" id="3"]
+
+[node name="Part" type="Node"]
+
+[node name="Nested" type="Node2D" parent="."]
+position = Vector2(3, 2)
+
+[node name="Marker" type="Node2D" parent="Nested" groups=["pieces"]]
+unique_name_in_owner = true
+position = Vector2(7, 11)
+script = ExtResource("1")
+steps = [1, 2, 3]
+attributes = {"count": 4}
+rules = ExtResource("2")
+metadata/label = "static data"
+
+[node name="Follower" type="Node" parent="." node_paths=PackedStringArray("anchor")]
+script = ExtResource("3")
+anchor = NodePath("../Nested/Marker")

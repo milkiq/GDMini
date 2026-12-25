@@ -1,0 +1,6 @@
+{
+  "id":"ui_margin_container",
+  "depends":["ui_box"],
+  "types":{"MarginContainer":{}},
+  "limits":["Theme margins and local integer overrides. Child minimum size, shrink and fill flags use the inset area."]
+}

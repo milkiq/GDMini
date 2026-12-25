@@ -1,0 +1,225 @@
+[gd_scene load_steps=11 format=4]
+
+[ext_resource type="Script" path="res://main.gd" id="1"]
+[ext_resource type="TileSet" path="res://tiles.tres" id="2"]
+[ext_resource type="SpriteFrames" path="res://courier.tres" id="3"]
+[ext_resource type="Texture2D" path="res://route.png" id="4"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_bot"]
+size = Vector2(30, 30)
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_console"]
+bg_color = Color(0.086275, 0.164706, 0.239216, 1)
+content_margin_left = 4.0
+content_margin_top = 4.0
+content_margin_right = 4.0
+content_margin_bottom = 4.0
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_keys"]
+bg_color = Color(0.180392, 0.294118, 0.384314, 1)
+content_margin_left = 4.0
+content_margin_top = 4.0
+content_margin_right = 4.0
+content_margin_bottom = 4.0
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_active"]
+bg_color = Color(0.474510, 0.400000, 0.741176, 1)
+content_margin_left = 4.0
+content_margin_top = 4.0
+content_margin_right = 4.0
+content_margin_bottom = 4.0
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_mint"]
+bg_color = Color(0.470588, 0.921569, 0.800000, 1)
+content_margin_left = 4.0
+content_margin_top = 4.0
+content_margin_right = 4.0
+content_margin_bottom = 4.0
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_reset"]
+bg_color = Color(0.137255, 0.227451, 0.313725, 1)
+content_margin_left = 4.0
+content_margin_top = 4.0
+content_margin_right = 4.0
+content_margin_bottom = 4.0
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[node name="RouteLab" type="Node2D"]
+script = ExtResource("1")
+
+[node name="Board" type="Node2D" parent="."]
+position = Vector2(24, 96)
+
+[node name="Tiles" type="TileMapLayer" parent="Board"]
+tile_map_data = PackedByteArray("AAAAAAAAAAABAAAAAAABAAAAAAABAAAAAAACAAAAAAABAAAAAAADAAAAAAABAAAAAAAEAAAAAAABAAAAAAAFAAAAAAABAAAAAAAGAAAAAAABAAAAAAAHAAAAAAABAAAAAAAIAAAAAAABAAAAAAAJAAAAAAABAAAAAAAKAAAAAAABAAAAAAALAAAAAAABAAAAAAAAAAEAAAABAAAAAAABAAEAAAAAAAAAAAACAAEAAAAAAAAAAAADAAEAAAAAAAAAAAAEAAEAAAABAAAAAAAFAAEAAAAAAAAAAAAGAAEAAAAAAAAAAAAHAAEAAAAAAAAAAAAIAAEAAAABAAAAAAAJAAEAAAAAAAAAAAAKAAEAAAAAAAAAAAALAAEAAAABAAAAAAAAAAIAAAABAAAAAAABAAIAAAAAAAAAAAACAAIAAAABAAAAAAADAAIAAAAAAAAAAAAEAAIAAAABAAAAAAAFAAIAAAAAAAAAAAAGAAIAAAABAAAAAAAHAAIAAAAAAAAAAAAIAAIAAAABAAAAAAAJAAIAAAAAAAAAAAAKAAIAAAAAAAAAAAALAAIAAAABAAAAAAAAAAMAAAABAAAAAAABAAMAAAAAAAAAAAACAAMAAAABAAAAAAADAAMAAAAAAAAAAAAEAAMAAAAAAAAAAAAFAAMAAAAAAAAAAAAGAAMAAAABAAAAAAAHAAMAAAAAAAAAAAAIAAMAAAAAAAAAAAAJAAMAAAAAAAAAAAAKAAMAAAAAAAAAAAALAAMAAAABAAAAAAAAAAQAAAABAAAAAAABAAQAAAAAAAAAAAACAAQAAAABAAAAAAADAAQAAAABAAAAAAAEAAQAAAABAAAAAAAFAAQAAAAAAAAAAAAGAAQAAAABAAAAAAAHAAQAAAABAAAAAAAIAAQAAAABAAAAAAAJAAQAAAABAAAAAAAKAAQAAAAAAAAAAAALAAQAAAABAAAAAAAAAAUAAAABAAAAAAABAAUAAAAAAAAAAAACAAUAAAAAAAAAAAADAAUAAAAAAAAAAAAEAAUAAAABAAAAAAAFAAUAAAAAAAAAAAAGAAUAAAAAAAAAAAAHAAUAAAAAAAAAAAAIAAUAAAAAAAAAAAAJAAUAAAABAAAAAAAKAAUAAAAAAAAAAAALAAUAAAABAAAAAAAAAAYAAAABAAAAAAABAAYAAAAAAAAAAAACAAYAAAABAAAAAAADAAYAAAAAAAAAAAAEAAYAAAAAAAAAAAAFAAYAAAAAAAAAAAAGAAYAAAAAAAAAAAAHAAYAAAABAAAAAAAIAAYAAAAAAAAAAAAJAAYAAAAAAAAAAAAKAAYAAAAAAAAAAAALAAYAAAABAAAAAAAAAAcAAAABAAAAAAABAAcAAAABAAAAAAACAAcAAAABAAAAAAADAAcAAAABAAAAAAAEAAcAAAABAAAAAAAFAAcAAAABAAAAAAAGAAcAAAABAAAAAAAHAAcAAAABAAAAAAAIAAcAAAABAAAAAAAJAAcAAAABAAAAAAAKAAcAAAABAAAAAAALAAcAAAABAAAAAAA=")
+tile_set = ExtResource("2")
+
+[node name="Dock" type="Sprite2D" parent="Board"]
+position = Vector2(420, 60)
+texture = ExtResource("4")
+hframes = 8
+frame = 3
+
+[node name="Battery" type="Sprite2D" parent="Board"]
+position = Vector2(220, 260)
+texture = ExtResource("4")
+hframes = 8
+frame = 2
+
+[node name="Bot" type="CharacterBody2D" parent="Board"]
+position = Vector2(60, 60)
+collision_layer = 2
+collision_mask = 1
+motion_mode = 1
+
+[node name="Shape" type="CollisionShape2D" parent="Board/Bot"]
+shape = SubResource("RectangleShape2D_bot")
+
+[node name="Art" type="AnimatedSprite2D" parent="Board/Bot"]
+sprite_frames = ExtResource("3")
+animation = &"hover"
+autoplay = "hover"
+
+[node name="Title" type="Label" parent="."]
+offset_left = 24.0
+offset_top = 20.0
+offset_right = 219.0
+offset_bottom = 76.0
+theme_override_colors/font_color = Color(0.568627, 0.984314, 0.878431, 1)
+theme_override_font_sizes/font_size = 32
+text = "Route Lab"
+horizontal_alignment = 0
+vertical_alignment = 1
+
+[node name="Status" type="Label" parent="."]
+offset_left = 198.0
+offset_top = 20.0
+offset_right = 506.0
+offset_bottom = 76.0
+theme_override_colors/font_color = Color(1.000000, 0.862745, 0.549020, 1)
+theme_override_font_sizes/font_size = 18
+text = "1 / 2    Pick up the gold cell"
+horizontal_alignment = 2
+vertical_alignment = 1
+
+[node name="Legend" type="Label" parent="."]
+offset_left = 528.0
+offset_top = 20.0
+offset_right = 776.0
+offset_bottom = 76.0
+theme_override_colors/font_color = Color(0.564706, 0.709804, 0.796078, 1)
+theme_override_font_sizes/font_size = 16
+text = "COURIER    /    01"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Console" type="Panel" parent="."]
+offset_left = 528.0
+offset_top = 96.0
+offset_right = 776.0
+offset_bottom = 416.0
+theme_override_styles/panel = SubResource("StyleBoxFlat_console")
+
+[node name="Badge" type="Sprite2D" parent="Console"]
+position = Vector2(124, 99)
+texture = ExtResource("4")
+hframes = 8
+frame = 4
+
+[node name="Up" type="Button" parent="Console"]
+offset_left = 88.0
+offset_top = 12.0
+offset_right = 160.0
+offset_bottom = 66.0
+theme_override_styles/normal = SubResource("StyleBoxFlat_keys")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_active")
+theme_override_colors/font_color = Color(0.886275, 0.937255, 0.972549, 1)
+theme_override_colors/font_pressed_color = Color(1.000000, 1.000000, 1.000000, 1)
+theme_override_font_sizes/font_size = 17
+text = "Up"
+
+[node name="Left" type="Button" parent="Console"]
+offset_left = 10.0
+offset_top = 72.0
+offset_right = 82.0
+offset_bottom = 126.0
+theme_override_styles/normal = SubResource("StyleBoxFlat_keys")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_active")
+theme_override_colors/font_color = Color(0.886275, 0.937255, 0.972549, 1)
+theme_override_colors/font_pressed_color = Color(1.000000, 1.000000, 1.000000, 1)
+theme_override_font_sizes/font_size = 17
+text = "Left"
+
+[node name="Right" type="Button" parent="Console"]
+offset_left = 166.0
+offset_top = 72.0
+offset_right = 238.0
+offset_bottom = 126.0
+theme_override_styles/normal = SubResource("StyleBoxFlat_keys")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_active")
+theme_override_colors/font_color = Color(0.886275, 0.937255, 0.972549, 1)
+theme_override_colors/font_pressed_color = Color(1.000000, 1.000000, 1.000000, 1)
+theme_override_font_sizes/font_size = 17
+text = "Right"
+
+[node name="Down" type="Button" parent="Console"]
+offset_left = 88.0
+offset_top = 132.0
+offset_right = 160.0
+offset_bottom = 186.0
+theme_override_styles/normal = SubResource("StyleBoxFlat_keys")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_active")
+theme_override_colors/font_color = Color(0.886275, 0.937255, 0.972549, 1)
+theme_override_colors/font_pressed_color = Color(1.000000, 1.000000, 1.000000, 1)
+theme_override_font_sizes/font_size = 17
+text = "Down"
+
+[node name="Auto" type="Button" parent="Console"]
+offset_left = 10.0
+offset_top = 200.0
+offset_right = 238.0
+offset_bottom = 252.0
+theme_override_styles/normal = SubResource("StyleBoxFlat_mint")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_active")
+theme_override_colors/font_color = Color(0.043137, 0.156863, 0.200000, 1)
+theme_override_colors/font_pressed_color = Color(1.000000, 1.000000, 1.000000, 1)
+theme_override_font_sizes/font_size = 17
+text = "Auto route"
+
+[node name="Reset" type="Button" parent="Console"]
+offset_left = 10.0
+offset_top = 258.0
+offset_right = 238.0
+offset_bottom = 310.0
+theme_override_styles/normal = SubResource("StyleBoxFlat_reset")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_active")
+theme_override_colors/font_color = Color(0.886275, 0.937255, 0.972549, 1)
+theme_override_colors/font_pressed_color = Color(1.000000, 1.000000, 1.000000, 1)
+theme_override_font_sizes/font_size = 17
+text = "Reset"
+
+[connection signal="pressed" from="Console/Up" to="." method="up"]
+[connection signal="pressed" from="Console/Left" to="." method="left"]
+[connection signal="pressed" from="Console/Right" to="." method="right"]
+[connection signal="pressed" from="Console/Down" to="." method="down"]
+[connection signal="pressed" from="Console/Auto" to="." method="toggle_route"]
+[connection signal="pressed" from="Console/Reset" to="." method="reset"]

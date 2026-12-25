@@ -1,0 +1,15 @@
+{
+  "id": "pathfinding",
+  "depends": ["core"],
+  "types": {
+    "AStarGrid2D": {
+      "constructible": true,
+      "properties": "region offset cell_size cell_shape diagonal_mode default_compute_heuristic default_estimate_heuristic",
+      "methods": "set_region get_region set_offset get_offset set_cell_size get_cell_size set_cell_shape get_cell_shape is_in_bounds is_in_boundsv is_dirty update set_diagonal_mode get_diagonal_mode set_default_compute_heuristic get_default_compute_heuristic set_default_estimate_heuristic get_default_estimate_heuristic set_point_solid is_point_solid set_point_weight_scale get_point_weight_scale fill_solid_region fill_weight_scale_region clear get_point_position get_point_path get_id_path"
+    }
+  },
+  "limits": [
+    "Godot 4.8 rectangular AStarGrid2D with built-in costs and square or isometric positions.",
+    "No jump point search, script cost overrides, legacy size property, per-point dictionaries or navigation server."
+  ]
+}

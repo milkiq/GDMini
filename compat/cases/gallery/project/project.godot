@@ -1,0 +1,20 @@
+config_version=5
+[application]
+config/name="Gallery"
+run/main_scene="uid://cp7njr3kkvbe"
+[autoload]
+Book="*res://book.tscn"
+[display]
+window/size/viewport_width=128
+window/size/viewport_height=128
+[input]
+expose={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"physical_keycode":32,"pressed":false)]
+}
+previous={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"keycode":65,"pressed":false)]
+}
+[rendering]
+renderer/rendering_method="gl_compatibility"

@@ -1,0 +1,385 @@
+{
+  "id": "pong",
+  "source": "compat/fixtures/godot-demo-projects/2d/pong",
+  "size": [
+    640,
+    400
+  ],
+  "seed": 101,
+  "watch": {
+    "x": [
+      "Ball",
+      "position.x"
+    ],
+    "y": [
+      "Ball",
+      "position.y"
+    ],
+    "dx": [
+      "Ball",
+      "direction.x"
+    ],
+    "dy": [
+      "Ball",
+      "direction.y"
+    ],
+    "speed": [
+      "Ball",
+      "_speed"
+    ],
+    "left": [
+      "Left",
+      "position.y"
+    ],
+    "right": [
+      "Right",
+      "position.y"
+    ]
+  },
+  "seeded": true,
+  "aspect": "expand",
+  "signals": [
+    [
+      "Ball",
+      "area_entered",
+      1
+    ],
+    [
+      "Ball",
+      "area_exited",
+      1
+    ]
+  ],
+  "compare": {
+    "kind": "pixel"
+  },
+  "epsilon": {
+    "x": 1e-05,
+    "y": 1e-05,
+    "dx": 1e-07,
+    "dy": 1e-07,
+    "speed": 1e-09,
+    "left": 1e-05,
+    "right": 1e-05
+  },
+  "behavior": {
+    "snapshots": "events",
+    "reference_hz": 60,
+    "duration_ms": 11660,
+    "keys": [
+      {
+        "at_ms": 50,
+        "down": true,
+        "code": 87,
+        "key": "w"
+      },
+      {
+        "at_ms": 100,
+        "down": false,
+        "code": 87,
+        "key": "w"
+      },
+      {
+        "at_ms": 166,
+        "down": true,
+        "code": 83,
+        "key": "s"
+      },
+      {
+        "at_ms": 216,
+        "down": false,
+        "code": 83,
+        "key": "s"
+      },
+      {
+        "at_ms": 333,
+        "down": true,
+        "code": 4194320,
+        "key": "ArrowUp"
+      },
+      {
+        "at_ms": 550,
+        "down": false,
+        "code": 4194320,
+        "key": "ArrowUp"
+      }
+    ],
+    "inputs": [],
+    "sequence": [
+      {
+        "id": "raise",
+        "input": "down",
+        "args": [
+          87
+        ],
+        "fields": {
+          "dx": -1.0,
+          "dy": 0.0,
+          "left": 190.9273223876953,
+          "right": 188.91900634765625,
+          "speed": 100.13333333333333,
+          "x": 313.8277587890625,
+          "y": 191.12399291992188
+        }
+      },
+      {
+        "id": "hold",
+        "input": "up",
+        "args": [
+          87
+        ],
+        "fields": {
+          "dx": -1.0,
+          "dy": 0.0,
+          "left": 187.59397888183594,
+          "right": 188.91900634765625,
+          "speed": 100.23333333333332,
+          "x": 308.8177490234375,
+          "y": 191.12399291992188
+        }
+      },
+      {
+        "id": "lower",
+        "input": "down",
+        "args": [
+          83
+        ],
+        "fields": {
+          "dx": -1.0,
+          "dy": 0.0,
+          "left": 189.26065063476562,
+          "right": 188.91900634765625,
+          "speed": 100.36666666666665,
+          "x": 302.1299743652344,
+          "y": 191.12399291992188
+        }
+      },
+      {
+        "id": "neutral",
+        "input": "up",
+        "args": [
+          83
+        ],
+        "fields": {
+          "dx": -1.0,
+          "dy": 0.0,
+          "left": 192.593994140625,
+          "right": 188.91900634765625,
+          "speed": 100.46666666666664,
+          "x": 297.1083068847656,
+          "y": 191.12399291992188
+        }
+      },
+      {
+        "id": "opponent",
+        "input": "down",
+        "args": [
+          4194320
+        ],
+        "fields": {
+          "dx": -1.0,
+          "dy": 0.0,
+          "left": 192.593994140625,
+          "right": 187.25233459472656,
+          "speed": 100.69999999999996,
+          "x": 285.37164306640625,
+          "y": 191.12399291992188
+        }
+      },
+      {
+        "id": "stop",
+        "input": "up",
+        "args": [
+          4194320
+        ],
+        "fields": {
+          "dx": -1.0,
+          "dy": 0.0,
+          "left": 192.593994140625,
+          "right": 167.2522735595703,
+          "speed": 101.13333333333327,
+          "x": 263.5027770996094,
+          "y": 191.12399291992188
+        }
+      },
+      {
+        "id": "racket",
+        "signal": "Ball:area_entered",
+        "args": [
+          "@Left"
+        ],
+        "fields": {
+          "dx": 0.7169426679611206,
+          "dy": -0.6971321105957031,
+          "left": 192.593994140625,
+          "right": 167.2522735595703,
+          "speed": 104.86666666666639,
+          "x": 74.20584106445312,
+          "y": 189.9055633544922
+        },
+        "after": "stop",
+        "budget_ms": 1950,
+        "drift_ms": 8
+      },
+      {
+        "id": "clear",
+        "signal": "Ball:area_exited",
+        "args": [
+          "@Left"
+        ],
+        "fields": {
+          "dx": 0.7169426679611206,
+          "dy": -0.6971321105957031,
+          "left": 192.593994140625,
+          "right": 167.2522735595703,
+          "speed": 104.99999999999972,
+          "x": 79.2220458984375,
+          "y": 185.0279541015625
+        },
+        "after": "racket",
+        "budget_ms": 100,
+        "drift_ms": 8
+      },
+      {
+        "id": "reflect",
+        "signal": "Ball:area_entered",
+        "args": [
+          "@Ceiling"
+        ],
+        "fields": {
+          "dx": 0.9211764335632324,
+          "dy": 0.389145165681839,
+          "left": 192.593994140625,
+          "right": 167.2522735595703,
+          "speed": 109.93333333333277,
+          "x": 269.6761474609375,
+          "y": 2.19073486328125
+        },
+        "after": "clear",
+        "budget_ms": 2510,
+        "drift_ms": 8
+      },
+      {
+        "id": "fall",
+        "signal": "Ball:area_exited",
+        "args": [
+          "@Ceiling"
+        ],
+        "fields": {
+          "dx": 0.9211764335632324,
+          "dy": 0.389145165681839,
+          "left": 192.593994140625,
+          "right": 167.2522735595703,
+          "speed": 110.09999999999943,
+          "x": 278.1228332519531,
+          "y": 5.758979797363281
+        },
+        "after": "reflect",
+        "budget_ms": 118,
+        "drift_ms": 8
+      },
+      {
+        "id": "score",
+        "signal": "Ball:area_entered",
+        "args": [
+          "@RightWall"
+        ],
+        "fields": {
+          "dx": -1.0,
+          "dy": 0.0,
+          "left": 192.593994140625,
+          "right": 167.2522735595703,
+          "speed": 100.03333333333333,
+          "x": 318.832763671875,
+          "y": 191.12399291992188
+        },
+        "after": "fall",
+        "budget_ms": 3500,
+        "drift_ms": 8
+      },
+      {
+        "id": "reset",
+        "signal": "Ball:area_exited",
+        "args": [
+          "@RightWall"
+        ],
+        "fields": {
+          "dx": -1.0,
+          "dy": 0.0,
+          "left": 192.593994140625,
+          "right": 167.2522735595703,
+          "speed": 100.06666666666666,
+          "x": 317.16497802734375,
+          "y": 191.12399291992188
+        },
+        "after": "score",
+        "budget_ms": 35,
+        "drift_ms": 8
+      },
+      {
+        "id": "second",
+        "signal": "Ball:area_entered",
+        "args": [
+          "@Left"
+        ],
+        "fields": {
+          "dx": 0.9179124236106873,
+          "dy": -0.3967829942703247,
+          "left": 192.593994140625,
+          "right": 167.2522735595703,
+          "speed": 104.86666666666639,
+          "x": 74.55709075927734,
+          "y": 190.43051147460938
+        },
+        "after": "reset",
+        "budget_ms": 2440,
+        "drift_ms": 8
+      },
+      {
+        "id": "depart",
+        "signal": "Ball:area_exited",
+        "args": [
+          "@Left"
+        ],
+        "fields": {
+          "dx": 0.9179124236106873,
+          "dy": -0.3967829942703247,
+          "left": 192.593994140625,
+          "right": 167.2522735595703,
+          "speed": 104.96666666666638,
+          "x": 79.3730697631836,
+          "y": 188.34872436523438
+        },
+        "after": "second",
+        "budget_ms": 86,
+        "drift_ms": 8
+      }
+    ],
+    "invariants": [
+      {
+        "from": "raise",
+        "until": "racket",
+        "field": "dx",
+        "equals": -1
+      },
+      {
+        "from": "clear",
+        "until": "fall",
+        "field": "x",
+        "monotonic": "up"
+      },
+      {
+        "from": "fall",
+        "until": "score",
+        "field": "dy",
+        "equals": 0.389145165681839
+      },
+      {
+        "from": "reset",
+        "until": "second",
+        "field": "dx",
+        "equals": -1
+      }
+    ]
+  }
+}

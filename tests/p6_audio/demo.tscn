@@ -1,0 +1,33 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="AudioStream" path="res://intro.ogg" id="1"]
+[ext_resource type="AudioStream" path="res://cue.mp3" id="2"]
+[ext_resource type="Script" path="res://demo.gd" id="3"]
+
+[sub_resource type="AudioStreamInteractive" id="Track"]
+clip_count = 2
+clip_0/name = &"Intro"
+clip_0/stream = ExtResource("1")
+clip_0/auto_advance = 0
+clip_1/name = &"Cue"
+clip_1/stream = ExtResource("2")
+clip_1/auto_advance = 1
+clip_1/next_clip = 0
+_transitions = {
+Vector2i(0, 1): {
+"fade_beats": 0.0625,
+"fade_mode": 3,
+"from_time": 0,
+"to_time": 1
+}
+}
+
+[node name="Stage" type="Node2D"]
+script = ExtResource("3")
+
+[node name="Music" type="AudioStreamPlayer" parent="."]
+stream = SubResource("Track")
+volume_db = -6.0
+
+[node name="Speaker" type="AudioStreamPlayer2D" parent="."]
+stream = SubResource("Track")

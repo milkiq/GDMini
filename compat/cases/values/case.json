@@ -1,0 +1,15 @@
+{
+  "id": "values",
+  "frames": 4,
+  "watch": {
+    "a": [".","original.x"],
+    "b": [".","copy.x"],
+    "c": [".","original.y"],
+    "d": [".","copy.y"],
+    "py": [".","position.y"],
+    "init": [".","initialized"],
+    "ready": [".","ready_sum"],
+    "q": [".","quotient"]
+  },
+  "expect": [[1,"a",1],[1,"b",5],[4,"c",6],[4,"d",2],[1,"py",8],[1,"init",9],[1,"ready",21],[1,"q",-2]]
+}

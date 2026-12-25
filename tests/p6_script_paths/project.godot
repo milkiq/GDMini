@@ -1,0 +1,9 @@
+config_version=5
+[application]
+run/main_scene="res://entry.tscn"
+[scenarios]
+start="res://level.tscn"
+hidden="res://entry.tscn"
+note="not a resource"
+[rendering]
+renderer/rendering_method="gl_compatibility"

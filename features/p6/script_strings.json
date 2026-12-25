@@ -1,0 +1,42 @@
+{
+  "id": "script_strings",
+  "depends": [
+    "core"
+  ],
+  "types": {},
+  "builtins": {
+    "String.substr": 787537301,
+    "String.find": 1760645412,
+    "String.format": 3212199029,
+    "String.insert": 248737229,
+    "String.split": 1252735785,
+    "String.join": 3595973238,
+    "String.to_upper": 3942272618,
+    "String.to_snake_case": 3942272618,
+    "String.left": 2162347432,
+    "String.right": 2162347432,
+    "String.get_extension": 3942272618,
+    "String.to_float": 466405837,
+    "String.to_int": 3173160232,
+    "String.pad_decimals": 2162347432
+  },
+  "helpers": {
+    "String.substr": "stringSubstr",
+    "String.find": "stringFind",
+    "String.format": "stringFormat",
+    "String.insert": "stringInsert",
+    "String.split": "stringSplit",
+    "String.join": "stringJoin",
+    "String.to_upper": "stringUpper",
+    "String.to_snake_case": "stringSnake",
+    "String.left": "stringLeft",
+    "String.right": "stringRight",
+    "String.get_extension": "stringExtension",
+    "String.to_float": "stringToFloat",
+    "String.to_int": "stringToInt",
+    "String.pad_decimals": "stringPadDecimals"
+  },
+  "limits": [
+    "Code-point offsets. Finite numbers for to_float. format accepts arrays and dictionaries of scalar string, bool, null and exact integer values. Uppercase uses one-to-one host Unicode mappings."
+  ]
+}

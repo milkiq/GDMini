@@ -1,0 +1,10 @@
+[gd_scene format=3]
+[ext_resource type="Script" path="res://mount.gd" id="1"]
+
+[node name="Arena" type="Node"]
+
+[node name="Rail" type="Sprite2D" parent="."]
+
+[node name="Mount" type="Node" parent="Rail"]
+script = ExtResource("1")
+authored = 17

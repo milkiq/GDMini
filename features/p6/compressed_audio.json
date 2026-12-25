@@ -1,0 +1,20 @@
+{
+  "id":"compressed_audio",
+  "depends":["audio"],
+  "types":{
+    "AudioStreamOggVorbis":{
+      "abstract":true,
+      "readonly":"loop loop_offset bpm beat_count bar_beats",
+      "methods":"has_loop get_loop_offset get_bpm get_beat_count get_bar_beats"
+    },
+    "AudioStreamMP3":{
+      "abstract":true,
+      "readonly":"loop loop_offset bpm beat_count bar_beats",
+      "methods":"has_loop get_loop_offset get_bpm get_beat_count get_bar_beats"
+    }
+  },
+  "limits":[
+    "Project-local mono or stereo Ogg Vorbis and MP3 stay compressed in the payload. The host must decode that format. No fallback to embedded PCM.",
+    "Nonzero loop offsets require a Web Audio loopStart property. Beat-trimmed loops are not supported."
+  ]
+}

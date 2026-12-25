@@ -1,0 +1,8 @@
+{
+  "id":"color_string",
+  "depends":["core"],
+  "types":{},
+  "builtins":{"Color.from_string":3755044230},
+  "static_builtins":["Color.from_string"],
+  "helpers":{"Color.from_string":"color_from_string"}
+}

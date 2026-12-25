@@ -1,0 +1,10 @@
+[gd_scene format=3]
+[ext_resource type="Script" path="res://order.gd" id="1"]
+[ext_resource type="Script" path="res://part.gd" id="2"]
+[node name="Scope" type="Node"]
+script = ExtResource("1")
+[node name="Part" type="Node" parent="."]
+script = ExtResource("2")
+[connection signal="changed" from="Part" to="." method="receive"]
+[connection signal="changed" from="Part" to="." method="later" flags=3]
+[connection signal="changed" from="Part" to="." method="only_once" flags=6]

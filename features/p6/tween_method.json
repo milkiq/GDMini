@@ -1,0 +1,7 @@
+{
+  "id":"tween_method",
+  "depends":["tween"],
+  "members":{"Tween.tween_method":"tween_method"},
+  "types":{"MethodTweener":{"abstract":true,"methods":"set_delay set_trans set_ease"}},
+  "limits":["One-argument callable, numeric, Vector2 and Color endpoints, built-in tween transitions."]
+}

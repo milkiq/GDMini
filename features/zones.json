@@ -1,0 +1,4 @@
+{
+  "id":"zones","depends":["actions"],"types":{},
+  "limits":["Opt-in digital action rectangles in normalized surface coordinates. Raw touch events stay independent."]
+}

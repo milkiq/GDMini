@@ -1,0 +1,5 @@
+{
+  "id":"timeline",
+  "requires_feature":"timeline_events",
+  "types":{"AnimationMixer":{"properties":"callback_mode_method","methods":"get_callback_mode_method set_callback_mode_method"}}
+}

@@ -1,0 +1,7 @@
+{
+  "id":"display_server",
+  "depends":["canvas"],
+  "types":{"DisplayServer":{"abstract":true,"methods":"window_get_size window_get_position mouse_get_position"}},
+  "members":{"DisplayServer.mouse_get_position":"mouse_input"},
+  "limits":["The main window is the host canvas. A single screen origin (0,0) and backing pixels are used. Additional OS windows are unavailable."]
+}

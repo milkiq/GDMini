@@ -1,0 +1,8 @@
+{
+  "id":"camera","depends":["canvas"],
+  "types":{"Camera2D":{
+    "properties":"enabled anchor_mode zoom offset ignore_rotation limit_enabled limit_left limit_top limit_right limit_bottom",
+    "methods":"make_current is_current force_update_scroll get_screen_center_position"
+  }},
+  "limits":["Single logical viewport","Direct tracking without smoothing or drag margins"]
+}

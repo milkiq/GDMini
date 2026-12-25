@@ -1,0 +1,18 @@
+{
+  "id": "animated", "depends": ["canvas","resources"],
+  "types": {
+    "AnimatedSprite2D": {
+      "properties": "sprite_frames animation autoplay frame frame_progress speed_scale centered offset flip_h flip_v",
+      "methods": "play play_backwards pause stop is_playing set_frame_and_progress get_playing_speed set_sprite_frames get_sprite_frames set_animation get_animation set_autoplay get_autoplay set_frame get_frame set_frame_progress get_frame_progress set_speed_scale get_speed_scale set_centered is_centered set_offset get_offset set_flip_h is_flipped_h set_flip_v is_flipped_v",
+      "signals": "sprite_frames_changed animation_changed frame_changed animation_looped animation_finished"
+    },
+    "SpriteFrames": {
+      "abstract": true,
+      "methods": "add_animation has_animation duplicate_animation remove_animation rename_animation get_animation_names set_animation_speed get_animation_speed set_animation_loop get_animation_loop set_animation_loop_mode get_animation_loop_mode add_frame set_frame remove_frame get_frame_count get_frame_texture get_frame_duration clear clear_all"
+    }
+  },
+  "limits": [
+    "Frame animation uses idle time and Godot 4.8 loop modes. Only PNG, AtlasTexture or blank frames.",
+    "Project resources use shared identity per game, no scripts or resource_local_to_scene."
+  ]
+}

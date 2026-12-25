@@ -1,0 +1,16 @@
+config_version=5
+
+[application]
+config/name="Bilinear atlas sampling"
+run/main_scene="res://main.tscn"
+
+[display]
+window/size/viewport_width=112
+window/size/viewport_height=140
+window/stretch/mode="canvas_items"
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+shader_compiler/shader_cache/enabled=false
+textures/canvas_textures/default_texture_filter=1
+environment/defaults/default_clear_color=Color(0,0,0,1)

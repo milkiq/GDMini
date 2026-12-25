@@ -1,0 +1,7 @@
+{
+  "name": "gdmini-compatibility",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Development-only browser test driver, never linked into the runtime.",
+  "devDependencies": { "playwright-core": "1.56.1" }
+}

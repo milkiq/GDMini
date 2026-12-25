@@ -1,0 +1,5 @@
+{
+  "id":"actions",
+  "types":{"Input":{"methods":"is_physical_key_pressed is_key_pressed is_mouse_button_pressed"}},
+  "limits":["Physical keyboard state uses host key codes. Built-in UI action defaults are loaded for static action names."]
+}

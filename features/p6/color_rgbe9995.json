@@ -1,0 +1,8 @@
+{
+  "id":"color_rgbe9995",
+  "depends":["core"],
+  "types":{},
+  "builtins":{"Color.from_rgbe9995":351421375},
+  "static_builtins":["Color.from_rgbe9995"],
+  "helpers":{"Color.from_rgbe9995":"color_from_rgbe9995"}
+}

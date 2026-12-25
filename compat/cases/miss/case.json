@@ -1,0 +1,168 @@
+{
+  "id": "miss",
+  "source": "compat/fixtures/godot-demo-projects/2d/pong",
+  "size": [
+    640,
+    400
+  ],
+  "seed": 101,
+  "watch": {
+    "x": [
+      "Ball",
+      "position.x"
+    ],
+    "y": [
+      "Ball",
+      "position.y"
+    ],
+    "dx": [
+      "Ball",
+      "direction.x"
+    ],
+    "dy": [
+      "Ball",
+      "direction.y"
+    ],
+    "speed": [
+      "Ball",
+      "_speed"
+    ],
+    "left": [
+      "Left",
+      "position.y"
+    ],
+    "right": [
+      "Right",
+      "position.y"
+    ]
+  },
+  "seeded": true,
+  "aspect": "expand",
+  "signals": [
+    [
+      "Ball",
+      "area_entered",
+      1
+    ],
+    [
+      "Ball",
+      "area_exited",
+      1
+    ]
+  ],
+  "compare": {
+    "kind": "pixel"
+  },
+  "epsilon": {
+    "x": 1e-05,
+    "y": 1e-05,
+    "dx": 1e-07,
+    "dy": 1e-07,
+    "speed": 1e-09,
+    "left": 1e-05,
+    "right": 1e-05
+  },
+  "behavior": {
+    "snapshots": "events",
+    "reference_hz": 60,
+    "duration_ms": 3700,
+    "keys": [
+      {
+        "at_ms": 50,
+        "key": "w",
+        "code": 87,
+        "down": true
+      },
+      {
+        "at_ms": 100,
+        "key": "ArrowDown",
+        "code": 4194322,
+        "down": true
+      },
+      {
+        "at_ms": 2250,
+        "key": "w",
+        "code": 87,
+        "down": false
+      },
+      {
+        "at_ms": 2300,
+        "key": "ArrowDown",
+        "code": 4194322,
+        "down": false
+      }
+    ],
+    "inputs": [],
+    "sequence": [
+      {
+        "id": "lift",
+        "input": "down",
+        "args": [
+          87
+        ],
+        "fields": {
+          "left": 190.9273223876953
+        }
+      },
+      {
+        "id": "down",
+        "input": "down",
+        "args": [
+          4194322
+        ]
+      },
+      {
+        "id": "stop",
+        "input": "up",
+        "args": [
+          87
+        ],
+        "fields": {
+          "left": 16,
+          "right": 384
+        }
+      },
+      {
+        "id": "stop_other",
+        "input": "up",
+        "args": [
+          4194322
+        ]
+      },
+      {
+        "id": "out",
+        "signal": "Ball:area_entered",
+        "args": [
+          "@LeftWall"
+        ],
+        "fields": {
+          "x": 318.832763671875,
+          "y": 191.12399291992188,
+          "dx": -1,
+          "dy": 0,
+          "speed": 100.03333333333333
+        },
+        "after": "stop_other",
+        "budget_ms": 1000,
+        "drift_ms": 8
+      },
+      {
+        "id": "restart",
+        "signal": "Ball:area_exited",
+        "args": [
+          "@LeftWall"
+        ],
+        "fields": {
+          "x": 317.16497802734375,
+          "y": 191.12399291992188,
+          "dx": -1,
+          "dy": 0
+        },
+        "after": "out",
+        "budget_ms": 35,
+        "drift_ms": 8
+      }
+    ],
+    "invariants": []
+  }
+}

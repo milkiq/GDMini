@@ -1,0 +1,8 @@
+config_version=5
+[application]
+run/main_scene="res://view.tscn"
+[display]
+window/size/viewport_width=256
+window/size/viewport_height=144
+[rendering]
+renderer/rendering_method="gl_compatibility"

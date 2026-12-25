@@ -1,0 +1,7 @@
+{
+  "id":"variants","depends":["core"],"types":{},
+  "builtins":{"String.to_lower":3942272618,"Vector2.normalized":2428350749,"Array.size":3173160232},
+  "helpers":{"String.to_lower":"stringLower","Array.size":"arraySize"},
+  "utilities":{"clamp":3389874542},
+  "limits":["StringName to String, simple lowercase, Array size and numeric clamp"]
+}

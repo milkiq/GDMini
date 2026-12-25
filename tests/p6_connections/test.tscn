@@ -1,0 +1,9 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://subject.gd" id="1"]
+
+[node name="Subject" type="Node"]
+script = ExtResource("1")
+
+[connection signal="pulse" from="." to="." method="retired" flags=6]
+[connection signal="pulse" from="." to="." method="active"]

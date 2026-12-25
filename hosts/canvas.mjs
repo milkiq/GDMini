@@ -1,0 +1,141 @@
+import {tintCache,filterCache} from './tint.mjs'
+import {createWebGL} from './webgl.mjs'
+import {Canvas2DRenderer,ViewportMapping} from '@gdmini/engine2d'
+
+// A host owns its surface, image I/O and presentation clock. Geometry is
+// derived from the actual backing store, including fractional DPR rounding.
+function createCanvas2D(canvas,lookup,clear,createSurface){
+  const ctx=canvas.getContext('2d')
+  if(!ctx)throw Error('Canvas2D unavailable')
+  const shade=(typeof GDMINI_TINT==='undefined'||GDMINI_TINT)&&tintCache(createSurface)
+  const filter=(typeof GDMINI_FILTER==='undefined'||GDMINI_FILTER)&&createSurface?
+    filterCache(createSurface):undefined
+  const offscreen=typeof GDMINI_SUBVIEWPORTS==='undefined'||GDMINI_SUBVIEWPORTS
+  const surfaces=offscreen?new Map():null
+  const live=typeof GDMINI_GRADIENT_TEXTURE==='undefined'||GDMINI_GRADIENT_TEXTURE
+  const dynamic=live?new Map():null
+  const resolve=(key,color,pixels)=>{
+    if(live&&pixels){
+      const {id,width,height,data}=pixels
+      let state=dynamic.get(id)
+      if(state?.pixels!==pixels){
+        if(!createSurface)throw Error('A dynamic gradient requires an offscreen surface')
+        const image=state?.image??createSurface()
+        image.width=width;image.height=height
+        const ctx=image.getContext('2d')
+        if(!ctx?.putImageData)throw Error('A dynamic gradient requires Canvas2D pixel access')
+        const frame=ctx.createImageData?.(width,height)??ctx.getImageData(0,0,width,height)
+        frame.data.set(data)
+        ctx.putImageData(frame,0,0)
+        state={pixels,image,key}
+        dynamic.set(id,state)
+        shade?.release?.(id)
+        filter?.clear?.()
+      }
+      return shade&&color?shade(id,state.image,color):state.image
+    }
+    const image=offscreen&&surfaces.has(key)?surfaces.get(key).canvas:lookup(key)
+    return shade&&color?shade(key,image,color):image
+  }
+  const renderer=new Canvas2DRenderer(ctx,resolve,clear,filter,createSurface)
+  if(offscreen){
+    const draw=renderer.present.bind(renderer)
+    renderer.present=(view,items)=>{
+      const used=new Set()
+      for(const pass of items.passes??[]){
+        if(pass.samples!==1)throw Error('SubViewport MSAA requires WebGL2')
+        let entry=surfaces.get(pass.asset)
+        if(!entry||entry.canvas.width!==pass.width||entry.canvas.height!==pass.height){
+          const surface=createSurface()
+          surface.width=pass.width
+          surface.height=pass.height
+          entry={canvas:surface,view:new ViewportMapping(pass.width,pass.height,pass.width,pass.height),
+            renderer:new Canvas2DRenderer(surface.getContext('2d'),resolve,clear,filter,createSurface)}
+          surfaces.set(pass.asset,entry)
+        }
+        used.add(pass.asset)
+        // A viewport is mutable even when its resource identity is stable.
+        shade?.release?.(pass.asset)
+        filter?.clear?.()
+        entry.renderer.present(entry.view,pass.items,pass.transparent)
+      }
+      for(const key of surfaces.keys())if(!used.has(key)){
+        shade?.release?.(key)
+        surfaces.delete(key)
+      }
+      return draw(view,items)
+    }
+  }
+  if(typeof GDMINI_PACKAGES==='undefined'||GDMINI_PACKAGES){
+    renderer.releaseTexture=key=>{
+      shade?.release?.(key);filter?.clear?.()
+      if(live)for(const [id,entry] of dynamic){
+        if(entry.key===key){dynamic.delete(id);shade?.release?.(id)}
+      }
+    }
+  }
+  return renderer
+}
+export function canvasTarget(canvas,createImage,config,createSurface,images,locale){
+  const cache=new Map()
+  function lookup(key){
+    const entry=cache.get(key)
+    if(!entry)throw Error('Texture not loaded: '+key)
+    return entry.image
+  }
+  const renderer=typeof GDMINI_WEBGL2!=='undefined'&&GDMINI_WEBGL2
+    ? createWebGL(canvas,lookup,config.background.v)
+    : createCanvas2D(canvas,lookup,config.background.v,createSurface)
+  let current
+  function mapping(){
+    if(!current||current.pixelWidth!==canvas.width||current.pixelHeight!==canvas.height){
+      current=new ViewportMapping(config.width,config.height,canvas.width,canvas.height,config.aspect,config.stretch_rounding==='integer')
+      if(typeof GDMINI_TRANSLATION!=='undefined'&&GDMINI_TRANSLATION)current.locale=locale
+    }
+    return current
+  }
+  function point(u,v){
+    const p=mapping().fromClient(u,v,{left:0,top:0,width:1,height:1})
+    return [p.x,p.y]
+  }
+  function loadImage(key,source){
+    const prior=cache.get(key)
+    if(prior)return prior.ready
+    const image=createImage()
+    const ready=new Promise((resolve,reject)=>{
+      image.onload=()=>resolve()
+      image.onerror=()=>reject(Error('Texture not loaded: '+key))
+      image.src=typeof source==='string'?source:images?.[key]??key
+    }).then(()=>renderer.preloadTexture?.(key),err=>{if(cache.get(key)?.image===image)cache.delete(key);throw err})
+    cache.set(key,{image,ready})
+    return ready
+  }
+  return {point,mapping,loadImage,present:items=>renderer.present(mapping(),items),
+    releaseImage:typeof GDMINI_PACKAGES==='undefined'||GDMINI_PACKAGES?
+      key=>{cache.delete(key);renderer.releaseTexture?.(key)}:undefined,
+    dispose:()=>{renderer.dispose?.();cache.clear()}}
+}
+// Recover an exact integral refresh rate only when timestamp subtraction is
+// indistinguishable from it at the precision of the *original* milliseconds.
+// Multiplying a 59.94 Hz or genuinely jittery interval by a guessed rate drifts.
+export function intervalSeconds(previous,now){
+  if(previous===undefined||now<=previous)return 0
+  const ms=now-previous
+  const hz=Math.round(1000/ms)
+  const error=4*Number.EPSILON*Math.max(1,Math.abs(now),Math.abs(previous))
+  if(hz>0&&hz<=1000&&Math.abs(1000/hz-ms)<=error)return 1/hz
+  return ms/1000
+}
+export function clock(schedule,frame){
+  let prev,paused=false
+  function step(now){
+    if(!paused){
+      const t=Number.isFinite(now)?now:Date.now()
+      frame(intervalSeconds(prev,t))
+      prev=t
+    }
+    schedule(step)
+  }
+  schedule(step)
+  return value=>{prev=undefined;paused=value}
+}

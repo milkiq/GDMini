@@ -1,0 +1,6 @@
+{
+  "id":"random","depends":["core"],"types":{},
+  "utilities":{"randf":2086227845,"seed":382931173},
+  "utilityOwner":"RandomStream",
+  "limits":["One global stream per game, integer seeds within exact JS range"]
+}

@@ -1,0 +1,540 @@
+extends SceneTree
+# Build-only. The engine loads autoloads for --script. Never mount the game's main scene.
+var scenes = {}
+var scripts = {}
+var problems = []
+var warnings = []
+var assets = {}
+var resources = {}
+var aliases = {}
+var request = {}
+var autoloads = []
+var actions = {}
+var additional = []
+var shapes = {}
+var rectangles = {}
+var catalog = {}
+var ui_default_font = {}
+var codecs = []
+
+func resource_codec(v):
+    for codec in codecs:
+        if codec.has_method("accepts") and codec.accepts(v):
+            return codec
+    return null
+
+func custom_property(item,key,v,loc):
+    for codec in codecs:
+        if codec.has_method("property") and codec.property(self,item,key,v,loc):
+            return true
+    return false
+
+# Sparse SceneState overrides keep an empty type. Resolve the nearest scene
+# instance and walk back to its authored class without instantiating a script
+# or changing the sparse representation consumed by the linker.
+func effective_node_type(item,loc):
+    if not item.type.is_empty():
+        return item.type
+    var scene=item.get("instance",loc.trim_suffix("#"+item.path))
+    var relative="." if item.has("instance") else item.path
+    var visited={}
+    while scenes.has(scene) and not visited.has(scene):
+        visited[scene]=true
+        var source=null
+        for candidate in scenes[scene].nodes:
+            if relative==candidate.path and not candidate.type.is_empty():
+                return candidate.type
+            if not candidate.has("instance"):
+                continue
+            if relative==candidate.path or relative.begins_with(candidate.path+"/"):
+                if source==null or source.path.length()<candidate.path.length():
+                    source=candidate
+        if source==null:
+            break
+        relative="."+relative.substr(source.path.length())
+        scene=source.instance
+    return ""
+
+func resolve_key(path):
+    if path.begins_with("uid://"):
+        var id = ResourceUID.text_to_id(path)
+        if not ResourceUID.has_id(id):
+            problem(path, "unresolved UID")
+            return ""
+        var dest = ResourceUID.get_id_path(id)
+        aliases[path] = dest
+        return dest
+    if not path.is_empty() and path.is_relative_path() and not path.contains("://"):
+        path = "res://" + path
+    if not path.begins_with("res://") or path.contains("::") or ".." in path.split("/") or path.contains("\\"):
+        problem(path, "resource must be project local")
+        return ""
+    return path.simplify_path()
+
+func identity(path):
+    # UIDs assigned only in a disposable import are intentionally not exported.
+    if path.ends_with(".tscn") or request.persistent.has(path):
+        var id = ResourceLoader.get_resource_uid(path)
+        if id != ResourceUID.INVALID_ID:
+            var key = ResourceUID.id_to_text(id)
+            if aliases.has(key) and aliases[key] != path:
+                problem(path, "duplicate UID " + key)
+            aliases[key] = path
+
+func read_ref(key, where):
+    var path = resolve_key(key)
+    if path.is_empty():return ""
+    if not ResourceLoader.exists(path):
+        problem(where, "missing resource " + key)
+        return ""
+    var obj = load(path)
+    if obj is PackedScene:
+        read_scene(obj)
+    elif obj is GDScript and path.ends_with(".gd"):
+        read_script(obj, where)
+    elif obj is Texture2D or obj is RectangleShape2D or obj is SpriteFrames or resource_codec(obj)!=null or (obj is Resource and obj.get_script() is GDScript):
+        value(obj, where)
+    else:
+        problem(where, "unsupported resource " + key)
+    return path
+func problem(location, feature):
+    problems.append({"where":str(location),"feature":str(feature)})
+
+# Load the original resources through Godot, retaining identity of embedded
+# subresources. Do not infer texture regions or frame timing from filenames.
+func sprite_resource(v, loc):
+    var path = v.resource_path
+    var kind = v.get_class()
+    if v.resource_local_to_scene or v.get_script() != null:
+        problem(loc, "scripted or local " + kind)
+        return null
+    if not path.begins_with("res://") or (not path.contains("::") and not path.ends_with(".tres")):
+        problem(loc, "expected a project-local .tres or embedded " + kind)
+        return null
+    var ref = {"k":kind,"path":path}
+    if catalog.has(path):
+        return ref
+    if not path.contains("::"):
+        identity(path)
+    var item = {"kind":kind,"dependencies":[]}
+    catalog[path] = item
+    if v is AtlasTexture:
+        var texture = value(v.atlas, loc + ".atlas")
+        if texture == null:
+            problem(loc, "AtlasTexture requires an atlas")
+            return null
+        item.atlas = texture.path
+        item.dependencies.append(texture.path)
+        item.region = value(v.region, loc).v
+        item.margin = value(v.margin, loc).v
+        item.filterClip = v.filter_clip
+    elif v is SpriteFrames:
+        item.animations = []
+        # Godot sorts get_animation_names(). Its implicit initial clip instead
+        # follows insertion order, which may differ in hand-authored .tres files.
+        var probe = AnimatedSprite2D.new()
+        probe.sprite_frames = v
+        item.initial = str(probe.animation)
+        probe.free()
+        for clip in v.get_animation_names():
+            var animation = {"name":str(clip),"speed":v.get_animation_speed(clip),"loop":v.get_animation_loop_mode(clip),"frames":[]}
+            for i in v.get_frame_count(clip):
+                var texture = value(v.get_frame_texture(clip,i), loc + "." + clip + "[" + str(i) + "]")
+                if texture != null and not item.dependencies.has(texture.path):
+                    item.dependencies.append(texture.path)
+                animation.frames.append([texture.path if texture != null else null,v.get_frame_duration(clip,i)])
+            item.animations.append(animation)
+        item.dependencies.sort()
+    return ref
+
+func referenced_paths(v, paths):
+    if not v is Dictionary:return
+    if v.has("path"):
+        if not paths.has(v.path):paths.append(v.path)
+    elif v.get("k","") == "Array":
+        for child in v.v:referenced_paths(child,paths)
+    elif v.get("k","") == "Dictionary":
+        for pair in v.v:referenced_paths(pair[1],paths)
+
+func scripted_resource(v,loc):
+    var path = v.resource_path
+    var imported = request.get("runtime_tools",false) and FileAccess.file_exists(path+".import")
+    if v.resource_local_to_scene or not path.begins_with("res://") or not (imported or path.ends_with(".tres") or path.ends_with(".res") or path.contains("::")):
+        problem(loc,"expected a shared scripted .tres or embedded resource")
+        return null
+    var ref = {"k":"Resource","path":path}
+    if catalog.has(path):return ref
+    var script = read_script(v.get_script(),loc)
+    if script.is_empty():return null
+    if scripts[script].base != "Resource":
+        problem(loc,"scripted resource requires a direct or inherited Resource base")
+        return null
+    if not path.contains("::"):identity(path)
+    resources[path]=v
+    var spec={"kind":"Resource","script":script,"props":[],"dependencies":[script]}
+    catalog[path]=spec
+    for key in scripts[script].exports:
+        var encoded=value(v.get(key),path+"."+str(key))
+        referenced_paths(encoded,spec.dependencies)
+        spec.props.append([str(key),encoded])
+    spec.dependencies.sort()
+    return ref
+
+func value(v, loc, depth=0):
+    if depth>32:
+        problem(loc,"collection nesting exceeds 32 levels or includes a cycle")
+        return null
+    match typeof(v):
+        TYPE_BOOL, TYPE_STRING, TYPE_NIL:
+            return v
+        TYPE_STRING_NAME:
+            return str(v)
+        TYPE_VECTOR2I:
+            return {"k":"Vector2i","v":[v.x,v.y]}
+        TYPE_RECT2:
+            return {"k":"Rect2","v":[v.position.x,v.position.y,v.size.x,v.size.y]}
+        TYPE_RECT2I:
+            return {"k":"Rect2i","v":[v.position.x,v.position.y,v.size.x,v.size.y]}
+        TYPE_NODE_PATH:
+            return str(v)
+        TYPE_INT:
+            if abs(v)>9007199254740991:
+                problem(loc,"int64 range")
+                return null
+            return v
+        TYPE_FLOAT:
+            if not is_finite(v): problem(loc,"nonfinite")
+            return v
+        TYPE_VECTOR2:
+            return {"k":"Vector2","v":[v.x,v.y]}
+        TYPE_COLOR:
+            return {"k":"Color","v":[v.r,v.g,v.b,v.a]}
+        TYPE_ARRAY, TYPE_PACKED_STRING_ARRAY, TYPE_PACKED_INT32_ARRAY, TYPE_PACKED_FLOAT32_ARRAY:
+            var values=[]
+            for i in v.size():values.append(value(v[i],loc+"["+str(i)+"]",depth+1))
+            return {"k":"Array","v":values}
+        TYPE_DICTIONARY:
+            var pairs=[]
+            for key in v:
+                if typeof(key) not in [TYPE_STRING,TYPE_STRING_NAME,TYPE_BOOL,TYPE_INT]:
+                    problem(loc,"Dictionary key must be a string, bool or safe integer")
+                    continue
+                pairs.append([value(key,loc,depth+1),value(v[key],loc+"["+str(key)+"]",depth+1)])
+            return {"k":"Dictionary","v":pairs}
+        TYPE_PACKED_VECTOR2_ARRAY:
+            var a = []
+            for x in v: a.append(value(x,loc))
+            return {"k":"Vector2[]","v":a}
+        TYPE_OBJECT:
+            if v == null:
+                return null
+            if v is Resource and v.get_script() is GDScript:
+                return scripted_resource(v,loc)
+            var codec=resource_codec(v)
+            if codec!=null:
+                return codec.encode(self,v,loc)
+            if v is AtlasTexture or v is SpriteFrames:
+                return sprite_resource(v,loc)
+            if v is RectangleShape2D:
+                if v.resource_local_to_scene or v.get_script() != null:
+                    problem(loc,"scripted or local Shape2D")
+                    return null
+                # Stable first-use IDs preserve Resource identity even for built-ins.
+                if not shapes.has(v):shapes[v]=shapes.size()
+                var rectangle = {"k":"RectangleShape2D","id":shapes[v],"v":value(v.size,loc),"resourcePath":v.resource_path}
+                if not v.resource_path.is_empty() and not v.resource_path.contains("::"):
+                    var path = v.resource_path
+                    if not path.begins_with("res://") or not path.ends_with(".tres"):
+                        problem(loc,"only project-local RectangleShape2D .tres")
+                        return null
+                    identity(path)
+                    rectangle.path = path
+                    rectangles[path] = rectangle
+                return rectangle
+            if v is Texture2D and v.resource_path.get_extension().to_lower() in ["png","jpg","jpeg"] and v.resource_path.begins_with("res://"):
+                var path = v.resource_path
+                identity(path)
+                assets[path] = {"width":v.get_width(),"height":v.get_height()}
+                return {"k":"Texture2D","path":path}
+            if v is PackedScene:
+                read_scene(v)
+                return {"k":"PackedScene","path":v.resource_path}
+            problem(loc,"resource "+str(v.get_class() if v else "null"))
+        _:
+            problem(loc,"Variant "+type_string(typeof(v)))
+    return null
+
+func read_script(s, loc):
+    if not (s is GDScript) or not s.can_instantiate() or (s.is_tool() and not request.get("runtime_tools",false)) or s.resource_path.contains("::") or not s.resource_path.begins_with("res://"):
+        problem(loc,"embedded, tool or non-GDScript")
+        return ""
+    var path = s.resource_path
+    if not scripts.has(path):
+        var item = {"base":s.get_instance_base_type(),"exports":[], "fields":[], "methods":[], "signals":[], "signal_arity":{}, "field_types":{}}
+        if not str(s.get_global_name()).is_empty():
+            item.global_name = str(s.get_global_name())
+        scripts[path]=item
+        resources[path]=s
+        if s.get_base_script()!=null:
+            item.parent=read_script(s.get_base_script(),path)
+        item.preloads = []
+        for c in s.get_script_constant_map().values():
+            if c is PackedScene or c is Texture2D or c is RectangleShape2D or c is SpriteFrames or (c is Resource and resource_codec(c)!=null):
+                var ref = value(c,path)
+                if ref != null and ref.has('path') and not item.preloads.has(ref.path):item.preloads.append(ref.path)
+        item.preloads.sort()
+        var reflected_fields = request.get("metadata_fields", [])
+        if reflected_fields is Dictionary:reflected_fields=reflected_fields.get(path,[])
+        for prop in s.get_script_property_list():
+            if prop.usage & PROPERTY_USAGE_SCRIPT_VARIABLE:
+                item.fields.append(prop.name)
+                if prop.name in reflected_fields:
+                    if not item.has("property_metadata"):item.property_metadata=[]
+                    item.property_metadata.append(prop)
+                item.field_types[prop.name] = str(prop.class_name) if prop.type==TYPE_OBJECT else type_string(prop.type)
+                # Exported Array[Node] uses TYPE_STRING metadata on the
+                # container and a node hint on its elements. Array[NodePath]
+                # and ordinary string arrays must remain values.
+                if prop.type == TYPE_ARRAY and prop.hint == PROPERTY_HINT_TYPE_STRING:
+                    var prefix = "%d/%d:" % [TYPE_OBJECT, PROPERTY_HINT_NODE_TYPE]
+                    if prop.hint_string.begins_with(prefix):
+                        if not item.has("node_arrays"):item.node_arrays={}
+                        item.node_arrays[prop.name]=prop.hint_string.trim_prefix(prefix)
+                # @export_tool_button is a presentation hint in the editor;
+                # templates preserve the untyped field and its initializer.
+                if prop.hint == PROPERTY_HINT_TOOL_BUTTON and not (prop.usage & PROPERTY_USAGE_STORAGE):
+                    item.field_types[prop.name] = type_string(TYPE_NIL)
+                if prop.usage & PROPERTY_USAGE_STORAGE:
+                    item.exports.append(prop.name)
+        for method in s.get_script_method_list():
+            item.methods.append(method.name)
+            if method.name in request.get("metadata_methods", []):
+                if not item.has("method_metadata"):item.method_metadata=[]
+                # Object defaults or containers can expose editor identities.
+                # Only scalar defaults have a lossless JSON representation.
+                for arg in method.default_args:
+                    if typeof(arg) not in [TYPE_NIL,TYPE_BOOL,TYPE_INT,TYPE_FLOAT,TYPE_STRING,TYPE_STRING_NAME]:
+                        problem(path,"unsupported reflected default in "+str(method.name))
+                item.method_metadata.append(method)
+            if method.flags & METHOD_FLAG_STATIC:
+                if not item.has("statics"):item.statics=[]
+                item.statics.append(method.name)
+            if not method.default_args.is_empty():
+                if not item.has("optional"):item.optional={}
+                item.optional[method.name]=method.default_args.size()
+        if item.has("statics"):item.statics.sort()
+        for signal_data in s.get_script_signal_list():
+            item.signals.append(signal_data.name)
+            item.signal_arity[signal_data.name] = signal_data.args.size()
+    return path
+
+func read_scene(packed):
+    var path = packed.resource_path
+    if scenes.has(path):return
+    if not path.begins_with("res://") or path.contains("::") or not path.ends_with(".tscn"):
+        problem(path, "only external tscn scenes are supported")
+        return
+    identity(path)
+    var state = packed.get_state()
+    var nodes = []
+    var connections = []
+    scenes[path]={"nodes":nodes,"connections":connections}
+    resources[path]=packed
+    for i in state.get_node_count():
+        var item = {"name":str(state.get_node_name(i)), "type":str(state.get_node_type(i)), "path":str(state.get_node_path(i)), "props":[]}
+        var loc=path+"#"+item.path
+        var groups = state.get_node_groups(i)
+        if not groups.is_empty():item.groups = Array(groups)
+        var owner_path = str(state.get_node_owner_path(i))
+        if not owner_path.is_empty() and i != 0:item.owner=owner_path
+        if state.is_node_instance_placeholder(i):
+            problem(loc,"placeholder")
+        else:
+            var instance=state.get_node_instance(i)
+            if instance:
+                item.instance=instance.resource_path
+                read_scene(instance)
+        for j in state.get_node_property_count(i):
+            var key = str(state.get_node_property_name(i,j))
+            var v = state.get_node_property_value(i,j)
+            if key == "script" and v != null:
+                item.script=read_script(v,loc)
+            elif key == "unique_name_in_owner":
+                item.unique_name_in_owner = v
+            elif not custom_property(item,key,v,loc):
+                item.props.append([key,value(v,loc+"."+key)])
+        nodes.append(item)
+    for i in state.get_connection_count():
+        var c={"from":str(state.get_connection_source(i)),"to":str(state.get_connection_target(i)),"signal":str(state.get_connection_signal(i)),"method":str(state.get_connection_method(i))}
+        var flags = state.get_connection_flags(i)
+        if flags != CONNECT_PERSIST:
+            c.flags = flags
+        if (flags & ~(CONNECT_DEFERRED | CONNECT_PERSIST | CONNECT_ONE_SHOT)) or state.get_connection_unbinds(i) or not state.get_connection_binds(i).is_empty():
+            problem(path+"#"+c.from,"connection flags or binds")
+        connections.append(c)
+func read_inputs():
+    var project_file = ConfigFile.new()
+    if project_file.load("res://project.godot") != OK:
+        problem("project.godot","unable to read actions")
+        return
+    var names = project_file.get_section_keys("input") if project_file.has_section("input") else PackedStringArray()
+    for action in request.get("input_defaults",[]):
+        if not names.has(action) and ProjectSettings.has_setting("input/"+action):
+            names.append(action)
+    for name in names:
+        var data = ProjectSettings.get_setting("input/"+name)
+        var events = []
+        for e in data.events:
+            var mods = {}
+            if e is InputEventWithModifiers:
+                mods = {"ctrl":e.ctrl_pressed,"meta":e.meta_pressed,"shift":e.shift_pressed,"alt":e.alt_pressed}
+                if e.command_or_control_autoremap:
+                    events.append({"unsupported":"command_or_control_autoremap"})
+                    continue
+            if e is InputEventKey and not e.key_label and not e.location:
+                events.append({"kind":"key","logical":int(e.keycode),"physical":int(e.physical_keycode),"modifiers":mods})
+                # InputMap normalizes legacy device 0 to the keyboard or
+                # mouse. Preserve explicit device filters including ALL (-1).
+                if e.device not in [0,16]:
+                    events.back().device=e.device
+            elif e is InputEventJoypadButton:
+                events.append({"kind":"pad","device":e.device,"button":int(e.button_index)})
+            elif e is InputEventJoypadMotion:
+                events.append({"kind":"axis","device":e.device,"axis":int(e.axis),"direction":signf(e.axis_value)})
+            elif e is InputEventMouseButton and not e.double_click:
+                events.append({"kind":"mouse","button":int(e.button_index),"modifiers":mods})
+                if e.device not in [0,32]:
+                    events.back().device=e.device
+            else:
+                events.append({"unsupported":e.get_class() if e else "null"})
+        actions[name] = {"deadzone":float(data.deadzone),"events":events}
+
+func _initialize():
+    request = JSON.parse_string(FileAccess.get_file_as_string("res://.godot/gdmini-request.json"))
+    for codec_path in request.get("codecs",[]):
+        var code=load(codec_path)
+        if code==null or not code.can_instantiate():
+            problem(codec_path,"invalid SDK resource reader")
+        else:
+            codecs.append(code.new())
+    for cfg in ProjectSettings.get_property_list():
+        var setting = str(cfg.name)
+        if not setting.begins_with("autoload/"):continue
+        var raw = str(ProjectSettings.get_setting(setting))
+        var name = setting.trim_prefix("autoload/")
+        var key = resolve_key(raw.trim_prefix("*"))
+        if key.is_empty():continue
+        var obj = load(key)
+        var item = {"name":name,"path":key,"singleton":raw.begins_with("*")}
+        if obj is GDScript:
+            item.script = read_script(obj,setting)
+        elif obj is PackedScene:
+            read_scene(obj)
+        else:
+            problem(setting,"autoload must be a Node script or PackedScene")
+        autoloads.append(item)
+
+    var path = read_ref(ProjectSettings.get_setting("application/run/main_scene",""),"project.godot")
+    if not scenes.has(path):problem("project.godot","main_scene must resolve to a PackedScene")
+    for extra in request.extra:read_ref(extra,extra)
+    for key in request.get("resource_scope",[]):
+        var scope_path = resolve_key(key)
+        if scope_path.is_empty():continue
+        if not scope_path.begins_with("res://") or scope_path.get_extension().to_lower() not in ["tscn","scn","tres","res","png","webp","jpg","jpeg","svg","wav","ogg","mp3","po"]:
+            problem(key,"declared path must resolve to a project data resource")
+            continue
+        read_ref(key,"gdmini.resources.json")
+    var optional = ProjectSettings.get_setting("gdmini/lazy_resources",[])
+    if typeof(optional) not in [TYPE_ARRAY,TYPE_PACKED_STRING_ARRAY]:
+        problem("project.godot","gdmini/lazy_resources must be a list of paths")
+    else:
+        for entry in optional:
+            if typeof(entry)!=TYPE_STRING:problem("project.godot","invalid lazy path")
+            else:additional.append(read_ref(entry,"gdmini/lazy_resources"))
+    for codec in codecs:
+        if codec.has_method("finish_read"):
+            codec.finish_read(self)
+    read_inputs()
+    var cfg = {"entry":path,"fps":Engine.physics_ticks_per_second,
+        "width":ProjectSettings.get_setting("display/window/size/viewport_width"),
+        "height":ProjectSettings.get_setting("display/window/size/viewport_height"),
+        "background":value(ProjectSettings.get_setting("rendering/environment/defaults/default_clear_color"),"clear_color")}
+    cfg.aspect=ProjectSettings.get_setting("display/window/stretch/aspect","keep")
+    cfg.stretch=ProjectSettings.get_setting("display/window/stretch/mode","disabled")
+    cfg.texture_filter=ProjectSettings.get_setting("rendering/textures/canvas_textures/default_texture_filter",1)
+    cfg.snap_transforms=ProjectSettings.get_setting("rendering/2d/snap/snap_2d_transforms_to_pixel",false)
+    cfg.snap_vertices=ProjectSettings.get_setting("rendering/2d/snap/snap_2d_vertices_to_pixel",false)
+    cfg.snap=cfg.snap_transforms or cfg.snap_vertices
+    cfg.stretch_scale=ProjectSettings.get_setting("display/window/stretch/scale",1.0)
+    cfg.stretch_rounding=ProjectSettings.get_setting("display/window/stretch/scale_mode","fractional")
+    cfg.jitter = ProjectSettings.get_setting("physics/common/physics_jitter_fix", 0.5)
+    cfg.max_steps = ProjectSettings.get_setting("physics/common/max_physics_steps_per_frame", 8)
+    if ProjectSettings.get_setting("physics/common/physics_interpolation", false):
+        cfg.physics_interpolation = true
+    var fallback = ProjectSettings.get_setting("internationalization/locale/fallback", "en")
+    if fallback != "en":
+        cfg.locale_fallback = fallback
+    # gettext POT inputs alone do not install runtime translations.
+    if not ProjectSettings.get_setting("internationalization/locale/translations", PackedStringArray()).is_empty() or not ProjectSettings.get_setting("internationalization/locale/translation_remaps", {}).is_empty():
+        cfg.translation_catalog = true
+    if not ProjectSettings.get_setting("input_devices/pointing/emulate_mouse_from_touch", true):
+        cfg.emulate_mouse_from_touch = false
+    if ProjectSettings.get_setting("input_devices/pointing/emulate_touch_from_mouse", false):
+        cfg.emulate_touch_from_mouse = true
+    var result={"schema":2,"project":cfg,"scenes":scenes,"scripts":scripts,"issues":problems,"textures":assets,"rectangles":rectangles,
+        "aliases":aliases,"autoloads":autoloads,"actions":actions,"optional":additional}
+    # Only linked literal queries can expose a resource setting. Never
+    # serialize arbitrary project values, non-resource strings or filenames.
+    var linked_paths = {}
+    var missing_paths = []
+    for property_name in request.get("resource_settings",[]):
+        if not ProjectSettings.has_setting(property_name):
+            missing_paths.append(property_name)
+            continue
+        var setting_value = ProjectSettings.get_setting(property_name)
+        if not setting_value is String:continue
+        if not (setting_value.begins_with("res://") or setting_value.begins_with("uid://")):continue
+        var asset_path = setting_value
+        if setting_value.begins_with("uid://"):
+            var asset_id = ResourceUID.text_to_id(setting_value)
+            if not ResourceUID.has_id(asset_id):continue
+            asset_path = ResourceUID.get_id_path(asset_id)
+        if not asset_path.begins_with("res://") or asset_path.get_extension().to_lower() not in ["tscn","scn","tres","res","png","webp","jpg","jpeg","svg","wav","ogg","mp3"]:continue
+        if ResourceLoader.exists(setting_value):
+            linked_paths[property_name]=setting_value
+    if not linked_paths.is_empty():result.resourceSettings=linked_paths
+    if not missing_paths.is_empty():result.missingResourceSettings=missing_paths
+    var native_properties = {}
+    for native_class in request.get("property_types", []):
+        var node: Node
+        match native_class:
+            "Node2D":node = Node2D.new()
+            "Timer":node = Timer.new()
+            "TextureRect":node = TextureRect.new()
+            _:
+                problems.append({"where":"native_properties","feature":str(native_class)})
+                continue
+        native_properties[native_class] = node.get_property_list()
+        node.free()
+    if not native_properties.is_empty():result.nativeProperties=native_properties
+    if not request.get("class_paths", []).is_empty():
+        var classes = []
+        for entry in ProjectSettings.get_global_class_list():
+            if entry.path in request.class_paths:
+                read_ref(entry.path, "gdmini.resources.json")
+                classes.append(entry)
+        result.projectClasses = classes
+    if not ui_default_font.is_empty():result.defaultFont=ui_default_font
+    if not catalog.is_empty():
+        result.catalog = catalog
+    if not warnings.is_empty():result.warnings=warnings
+    var output=FileAccess.open("res://.godot/gdmini-state.json",FileAccess.WRITE)
+    output.store_string(JSON.stringify(result,"",true,true))
+    output.close()
+    # MainLoop._initialize precedes SceneTree's root enter_tree. The packed
+    # autoload scenes have already been recorded with their original flags.
+    # Prevent only the disposable reader's copies from starting the mixer.
+    for player_type in ["AudioStreamPlayer", "AudioStreamPlayer2D"]:
+        for player in root.find_children("*", player_type, true, false):
+            player.autoplay = false
+    quit()

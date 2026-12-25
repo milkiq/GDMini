@@ -1,0 +1,10 @@
+{
+  "id": "space.empty",
+  "depends": [
+    "core"
+  ],
+  "types": {},
+  "services": {
+    "motion": "EmptySpace2D"
+  }
+}

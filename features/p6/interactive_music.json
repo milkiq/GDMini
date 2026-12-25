@@ -1,0 +1,20 @@
+{
+  "id":"interactive_music",
+  "depends":["audio"],
+  "types":{
+    "AudioStreamInteractive":{
+      "abstract":true,
+      "readonly":"clip_count initial_clip",
+      "methods":"get_clip_count get_initial_clip get_clip_name get_clip_stream get_clip_auto_advance get_clip_auto_advance_next_clip has_transition"
+    },
+    "AudioStreamPlayback":{"abstract":true},
+    "AudioStreamPlaybackInteractive":{
+      "abstract":true,
+      "methods":"switch_to_clip switch_to_clip_by_name get_current_clip_index"
+    }
+  },
+  "limits":[
+    "Immutable shared clip tables over WAV, Ogg Vorbis and MP3. Filler clips and nested interactive streams are unsupported.",
+    "The last switch request is consumed at a player processing boundary. Fades are updated per player step."
+  ]
+}

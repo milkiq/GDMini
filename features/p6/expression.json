@@ -1,0 +1,6 @@
+{
+  "id":"expression",
+  "depends":["script_methods","script_reflection"],
+  "types":{"Expression":{"constructible":true,"methods":"parse execute has_execute_failed get_error_text"}},
+  "limits":["Explicit scriptMetadata scope only. A property identifier or named-input method invocation with identifier arguments. No JS compilation, host access, chained properties or arbitrary expression language."]
+}

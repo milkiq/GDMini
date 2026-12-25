@@ -1,0 +1,6 @@
+{
+  "id":"project_settings",
+  "depends":["script_services"],
+  "types":{"ProjectSettings":{"abstract":true,"methods":"get_setting has_setting get_global_class_list"}},
+  "limits":["Global classes are projected from the official editor onto the explicit dynamicClasses list. Only linked zero-argument RefCounted constructors may be invoked."]
+}

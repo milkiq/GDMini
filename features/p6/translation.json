@@ -1,0 +1,7 @@
+{
+  "id":"translation",
+  "depends":["script_services"],
+  "types":{"TranslationServer":{"abstract":true,"methods":"get_locale get_tool_locale get_loaded_locales translate"}},
+  "members":{"Object.tr":"translation","TranslationServer.get_loaded_locales":"packed_strings"},
+  "limits":["Host locale at launch, ISO language and optional script/region. Untranslated source messages only. Runtime catalogs and translation remaps are rejected."]
+}

@@ -1,0 +1,16 @@
+{
+  "id": "modern",
+  "frames": 8,
+  "watch": {
+    "samples": [".","samples"],
+    "x": ["Pointer","position.x"],
+    "y": ["Pointer","position.y"],
+    "angle": ["Pointer","rotation"]
+  },
+  "source": "tests/modern",
+  "size": [360,640],
+  "capture": [1,4,5,8],
+  "compare": {"kind":"flat","regions":[[0,0,360,640]]},
+  "expect": [[1,"x",180],[4,"angle",0.5],[5,"angle",0.25],[8,"samples",24]],
+  "fault": {"kind":"shift","x":1,"images":[1,4,5,8],"state":[],"events":false}
+}

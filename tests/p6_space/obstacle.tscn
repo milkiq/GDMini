@@ -1,0 +1,16 @@
+[gd_scene format=3]
+
+[sub_resource type="CircleShape2D" id="disk"]
+radius = 3.0
+
+[node name="Obstacle" type="Node2D"]
+position = Vector2(-60,-60)
+scale = Vector2(1.5,1.5)
+
+[node name="Shell" type="StaticBody2D" parent="."]
+position = Vector2(1,-2)
+collision_layer = 4
+
+[node name="Post" type="CollisionShape2D" parent="Shell"]
+position = Vector2(-3,0)
+shape = SubResource("disk")

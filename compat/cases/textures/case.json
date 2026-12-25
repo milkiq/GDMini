@@ -1,0 +1,16 @@
+{
+  "id": "textures",
+  "frames": 1,
+  "watch": {
+    "x": ["One","position.x"],
+    "s": ["One","scale.x"],
+    "x2": ["Two","position.x"],
+    "s2": ["Two","scale.x"]
+  },
+  "source": "tests/textures",
+  "size": [128,128],
+  "capture": [1],
+  "compare": {"kind":"texture"},
+  "expect": [[1,"x",36],[1,"s",2],[1,"x2",84],[1,"s2",1]],
+  "fault": {"kind":"seam","clip":[84,64,1,16],"images":[1],"state":[],"events":false}
+}

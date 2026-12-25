@@ -1,0 +1,8 @@
+config_version=5
+
+[application]
+config/name="Parent and field contracts"
+run/main_scene="res://entry.tscn"
+
+[rendering]
+renderer/rendering_method="gl_compatibility"

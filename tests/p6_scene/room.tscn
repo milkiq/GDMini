@@ -1,0 +1,22 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://focus.gd" id="1"]
+
+[node name="Room" type="Node2D" node_paths=PackedStringArray("anchor","neighbour")]
+position = Vector2(7, 20)
+script = ExtResource("1")
+anchor = NodePath("Dock")
+neighbour = NodePath("Manager")
+metadata/zone = "harbor"
+metadata/direction = Vector2(-2,5)
+
+[node name="Dock" type="Marker2D" parent="." node_paths=PackedStringArray("anchor","neighbour")]
+position = Vector2(15, -4)
+script = ExtResource("1")
+anchor = NodePath("..")
+neighbour = NodePath("..")
+
+[node name="Manager" type="Node" parent="." node_paths=PackedStringArray("anchor","neighbour")]
+script = ExtResource("1")
+anchor = NodePath("../Dock")
+neighbour = NodePath("../Dock")

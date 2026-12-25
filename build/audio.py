@@ -1,0 +1,228 @@
+"""Preserve imported sample bytes and encode immutable interactive clip tables."""
+import io
+import math
+import base64
+import struct
+import wave
+from source import check, sha
+
+_EXTENSIONS={'AudioStreamWAV':'.wav','AudioStreamMP3':'.mp3','AudioStreamOggVorbis':'.ogg'}
+
+
+def _ogg_table():
+    # Xiph Ogg framing uses an unreflected page CRC with zero initial value.
+    for value in range(256):
+        crc=value << 24
+        for _ in range(8):
+            crc=((crc << 1) ^ (0x04c11db7 if crc & 0x80000000 else 0)) & 0xffffffff
+        yield crc
+
+
+_OGG_CRC=tuple(_ogg_table())
+
+
+def _ogg(path,data):
+    """Recreate only Ogg framing. Original Vorbis packets and granules survive."""
+    pages=data['pages']
+    check(pages and len(pages)==len(data['granules']),'AUDIO_OGG',path,'invalid granule table')
+    result=bytearray()
+    sequence=0
+    for i,(encoded,granule) in enumerate(zip(pages,data['granules'])):
+        packets=[base64.b64decode(packet,validate=True) for packet in encoded]
+        segments=bytearray()
+        for packet in packets:
+            full,last=divmod(len(packet),255)
+            segments.extend(b'\xff'*full)
+            segments.append(last)
+        payload=b''.join(packets)
+        cursor=0
+        for start in range(0,len(segments),255):
+            lace=segments[start:start+255]
+            complete=start+len(lace)==len(segments)
+            flags=2 if not sequence else 0
+            if start and segments[start-1]==255:
+                flags|=1
+            if complete and i+1==len(pages):
+                flags|=4
+            header=struct.pack('<4sBBqIIIB',b'OggS',0,flags,granule if complete else -1,
+                               1,sequence,0,len(lace))
+            end=cursor+sum(lace)
+            page=header+lace+payload[cursor:end]
+            crc=0
+            for byte in page:
+                crc=((crc<<8)&0xffffffff)^_OGG_CRC[(crc>>24)^byte]
+            result.extend(page[:22]+struct.pack('<I',crc)+page[26:])
+            sequence+=1
+            cursor=end
+    return bytes(result)
+
+
+def _embedded(path,ext,spec):
+    data=spec.pop('embedded')
+    if ext=='.ogg':
+        return _ogg(path,data)
+    samples=base64.b64decode(data['bytes'],validate=True)
+    if ext=='.mp3':
+        return samples
+    width=data['width']
+    if width==1:
+        samples=bytes(value^128 for value in samples)  # Internal 8-bit PCM is signed.
+    result=io.BytesIO()
+    with wave.open(result,'wb') as out:
+        out.setparams((2 if spec['stereo'] else 1,width,spec['rate'],0,'NONE','not compressed'))
+        out.writeframes(samples)
+    return result.getvalue()
+
+
+def _pcm16(samples,width,channels,rate):
+    # Godot 4.8 audio_stream_wav.cpp keeps the high 16 bits of integer PCM.
+    # Interleave the same two bytes without normalizing, resampling or dithering.
+    pcm=bytearray(len(samples)//width*2)
+    pcm[::2]=samples[width-2::width]
+    pcm[1::2]=samples[width-1::width]
+    result=io.BytesIO()
+    with wave.open(result,'wb') as out:
+        out.setparams((channels,2,rate,0,'NONE','not compressed'))
+        out.writeframes(pcm)
+    return result.getvalue()
+
+
+def _shape(path,extension,data):
+    """Read channel/rate metadata only. Godot already validated decoding and length."""
+    if extension=='.ogg':
+        check(data.startswith(b'OggS\x00') and len(data)>=27,'AUDIO_FORMAT',path,'expected an Ogg page')
+        start=27+data[26]
+        packet=data[start:start+16]
+        check(len(packet)==16 and packet.startswith(b'\x01vorbis') and packet[11] in (1,2),
+              'AUDIO_FORMAT',path,'expected mono/stereo Vorbis')
+        return int.from_bytes(packet[12:16],'little'),packet[11]
+    start=0
+    if data.startswith(b'ID3'):
+        check(len(data)>=10 and all(b<128 for b in data[6:10]),'AUDIO_FORMAT',path,'invalid ID3 header')
+        start=10+sum(v<<shift for v,shift in zip(data[6:10],(21,14,7,0)))
+    for i in range(start,min(start+4096,len(data)-3)):
+        if data[i]!=255 or data[i+1]&0xe6!=0xe2:
+            continue
+        version=(data[i+1]>>3)&3
+        rate=(data[i+2]>>2)&3
+        if version==1 or rate==3 or data[i+2]>>4==15:
+            continue
+        hz=(44100,48000,32000)[rate]//(1 if version==3 else 2 if version==2 else 4)
+        return hz,1 if data[i+3]>>6==3 else 2
+    check(False,'AUDIO_FORMAT',path,'expected MPEG Layer III')
+
+
+def prepare(project,raw,reg):
+    files={}
+    for path,spec in raw.get('catalog',{}).items():
+        ext=_EXTENSIONS.get(spec['kind'])
+        if not ext:
+            continue
+        if 'embedded' in spec:
+            data=_embedded(path,ext,spec)
+        else:
+            src=(project/path.removeprefix('res://')).resolve()
+            check(path.startswith('res://') and src.is_relative_to(project.resolve()) and
+                  src.is_file() and src.suffix.lower()==ext,'AUDIO_PATH',path,ext)
+            data=src.read_bytes()
+        if ext!='.wav':
+            rate,channels=_shape(path,ext,data)
+            check(rate>0 and math.isfinite(spec['duration']) and spec['duration']>0,
+                  'AUDIO_FORMAT',path,'invalid audio timing')
+            spec.update(rate=rate,stereo=channels==2,frames=round(rate*spec['duration']),
+                        asset='assets/'+sha(data)+ext)
+            files[spec['asset']]=data
+            continue
+        try:
+            with wave.open(io.BytesIO(data),'rb') as wav:
+                channels,width,rate,frames,codec,_=wav.getparams()
+                check(codec=='NONE' and channels in (1,2) and width in (1,2,3,4) and
+                      rate>0 and frames>0,'AUDIO_FORMAT',path,'expected mono/stereo integer PCM WAV')
+                samples=wav.readframes(frames)
+                check(len(samples)==channels*width*frames,'AUDIO_DATA',path,'truncated WAV')
+        except (EOFError,wave.Error,ValueError) as error:
+            check(False,'AUDIO_FORMAT',path,'unreadable PCM WAV',str(error))
+        check(spec['rate']==rate and spec['stereo']==(channels==2) and
+              math.isclose(spec['duration'],frames/rate,rel_tol=1e-6,abs_tol=1e-7),
+              'AUDIO_IMPORT',path,'imported audio differs from source')
+        spec['frames']=frames
+        if width>2:
+            spec['source']={'bytes':len(data),'sha256':sha(data),'pcm_bits':width*8}
+            data=_pcm16(samples,width,channels,rate)
+            if reg is not None:
+                reg.feature('audio_pcm16',path)
+        spec['asset']='assets/'+sha(data)+'.wav'
+        files[spec['asset']]=data
+    return files
+
+
+def validate(path,spec,raw,reg):
+    check(math.isfinite(spec['panning']) and spec['panning']>=0,
+          'AUDIO_PAN',path,'audio/general/2d_panning_strength')
+    if spec['kind']=='AudioStreamInteractive':
+        clips=spec['clips']
+        check(0<=spec['initial']<len(clips)<=63,'AUDIO_CLIP',path,'invalid initial clip')
+        for clip in clips:
+            check(clip['path'] in spec['dependencies'] and
+                  raw['catalog'][clip['path']]['kind'] in _EXTENSIONS and
+                  clip['advance'] in (0,1,2) and (clip['advance']!=1 or 0<=clip['next']<len(clips)),
+                  'AUDIO_CLIP',path,clip['name'])
+        for t in spec['transitions']:
+            check(-1<=t['from']<len(clips) and -1<=t['to']<len(clips) and
+                  0<=t['when']<4 and 0<=t['seek']<3 and 0<=t['fade']<5 and
+                  math.isfinite(t['beats']) and t['beats']>=0,
+                  'AUDIO_TRANSITION',path,str(t))
+        return
+    if spec['kind']!='AudioStreamWAV':
+        check(not spec['dependencies'] and spec['asset'].endswith(_EXTENSIONS[spec['kind']]),
+              'AUDIO_ASSET',path,'external compressed stream')
+        check(math.isfinite(spec['bpm']) and spec['bpm']>=0 and spec['beats']>=0 and spec['bar']>=0,
+              'AUDIO_TIMING',path,'invalid tempo')
+        check(not spec['loop'] or (0<=spec['offset']<spec['duration'] and not(spec['bpm'] and spec['beats'])),
+              'AUDIO_LOOP',path,'invalid offset or beat-trimmed loop')
+        return
+    check(not spec['dependencies'] and spec.get('asset','').endswith('.wav'),
+          'AUDIO_ASSET',path,'external WAV')
+    check(spec['format'] in (0,1,3),'AUDIO_FORMAT',path,'unsupported Godot WAV encoding')
+    check(spec['loop']==0 or (spec['loop']==1 and spec['begin']==0 and
+          spec['end'] in (spec['frames'],spec['frames']-1)),
+          'AUDIO_LOOP',path,'only disabled or whole-clip forward loops')
+
+
+def validate_node(node,raw):
+    where=node['source']
+    props=dict(node['props'])
+    ref=props.get('stream')
+    if ref is not None:
+        check(isinstance(ref,dict) and ref.get('k') in (*_EXTENSIONS,'AudioStreamInteractive') and
+              raw.get('catalog',{}).get(ref.get('path'),{}).get('kind')==ref['k'],
+              'AUDIO_STREAM',where,'stream')
+    for key in ('autoplay','stream_paused','playing'):
+        check(key not in props or type(props[key]) is bool,'AUDIO_VALUE',where,key)
+    check(not props.get('playing'),'AUDIO_PLAYER',where,'playing','use autoplay for initial playback')
+    check(props.get('bus','Master')=='Master','AUDIO_BUS',where,'non-Master bus')
+    check(type(props.get('max_polyphony',1)) is int and props.get('max_polyphony',1)>0,
+          'AUDIO_VALUE',where,'max_polyphony')
+    for key in ('volume_db','volume_linear','pitch_scale','max_distance','attenuation','panning_strength'):
+        if key not in props:
+            continue
+        value=props[key]
+        valid=type(value) in (int,float) and math.isfinite(value)
+        if valid and key in ('pitch_scale','max_distance'):
+            valid=value>0
+        if valid and key in ('volume_linear','attenuation','panning_strength'):
+            valid=value>=0
+        check(valid,'AUDIO_VALUE',where,key)
+
+
+def factory(path,spec,imp,q):
+    if spec['kind']=='AudioStreamInteractive':
+        clips=','.join('{...'+q({k:v for k,v in c.items() if k!='path'})+
+                       ',stream:resources.load('+q(c['path'])+')}' for c in spec['clips'])
+        info={k:spec[k] for k in ('initial','panning','transitions')}
+        return 'new '+imp(spec['kind'])+'('+q(info)+',['+clips+'],'+q(path)+')'
+    if spec['kind']!='AudioStreamWAV':
+        values={k:spec[k] for k in ('asset','duration','rate','loop','offset','bpm','beats','bar','panning')}
+        return 'new '+imp(spec['kind'])+'('+q(values)+','+q(path)+')'
+    values={k:spec[k] for k in ('asset','duration','rate','stereo','format','loop','begin','end','panning')}
+    return 'new '+imp('AudioStreamWAV')+'('+q(values)+','+q(path)+')'

@@ -1,0 +1,1082 @@
+[
+  {
+    "active": true,
+    "assigned": "move",
+    "current": "move",
+    "events": [
+      [
+        "assigned",
+        "move"
+      ],
+      [
+        "started",
+        "move",
+        true
+      ]
+    ],
+    "label": "ready",
+    "length": 0.5,
+    "position": [
+      0.0,
+      0.0
+    ],
+    "queue": [
+      "pulse"
+    ],
+    "script": [
+      1,
+      0,
+      0
+    ],
+    "speed": 1.0,
+    "time": 0.0,
+    "tint": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "visible": true
+  },
+  {
+    "active": true,
+    "assigned": "move",
+    "current": "move",
+    "events": [],
+    "label": "advance",
+    "length": 0.5,
+    "position": [
+      8.0,
+      24.0
+    ],
+    "queue": [
+      "pulse"
+    ],
+    "script": [
+      1,
+      0,
+      0
+    ],
+    "speed": 1.0,
+    "time": 0.0,
+    "tint": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "visible": true
+  },
+  {
+    "active": true,
+    "assigned": "move",
+    "current": "move",
+    "events": [],
+    "label": "advance",
+    "length": 0.5,
+    "position": [
+      20.0,
+      34.0
+    ],
+    "queue": [
+      "pulse"
+    ],
+    "script": [
+      1,
+      0,
+      0
+    ],
+    "speed": 1.0,
+    "time": 0.0625,
+    "tint": [
+      0.9375,
+      0.90625,
+      1.0,
+      1.0
+    ],
+    "visible": true
+  },
+  {
+    "active": true,
+    "assigned": "move",
+    "current": "move",
+    "events": [],
+    "label": "advance",
+    "length": 0.5,
+    "position": [
+      32.0,
+      44.0
+    ],
+    "queue": [
+      "pulse"
+    ],
+    "script": [
+      1,
+      0,
+      0
+    ],
+    "speed": 1.0,
+    "time": 0.125,
+    "tint": [
+      0.875,
+      0.8125,
+      1.0,
+      1.0
+    ],
+    "visible": false
+  },
+  {
+    "active": true,
+    "assigned": "move",
+    "current": "move",
+    "events": [],
+    "label": "advance",
+    "length": 0.5,
+    "position": [
+      56.0,
+      64.0
+    ],
+    "queue": [
+      "pulse"
+    ],
+    "script": [
+      1,
+      0,
+      0
+    ],
+    "speed": 1.0,
+    "time": 0.25,
+    "tint": [
+      0.75,
+      0.625,
+      1.0,
+      1.0
+    ],
+    "visible": false
+  },
+  {
+    "active": false,
+    "assigned": "move",
+    "current": "",
+    "events": [],
+    "label": "pause",
+    "length": 0.5,
+    "position": [
+      56.0,
+      64.0
+    ],
+    "queue": [],
+    "script": [
+      1,
+      0,
+      0
+    ],
+    "speed": 0.0,
+    "time": 0.25,
+    "tint": [
+      0.75,
+      0.625,
+      1.0,
+      1.0
+    ],
+    "visible": false
+  },
+  {
+    "active": true,
+    "assigned": "move",
+    "current": "move",
+    "events": [
+      [
+        "started",
+        "move",
+        true
+      ]
+    ],
+    "label": "resume",
+    "length": 0.5,
+    "position": [
+      56.0,
+      64.0
+    ],
+    "queue": [],
+    "script": [
+      2,
+      0,
+      0
+    ],
+    "speed": 1.0,
+    "time": 0.25,
+    "tint": [
+      0.75,
+      0.625,
+      1.0,
+      1.0
+    ],
+    "visible": false
+  },
+  {
+    "active": true,
+    "assigned": "move",
+    "current": "move",
+    "events": [],
+    "label": "advance",
+    "length": 0.5,
+    "position": [
+      88.0,
+      44.0
+    ],
+    "queue": [],
+    "script": [
+      2,
+      0,
+      0
+    ],
+    "speed": 1.0,
+    "time": 0.375,
+    "tint": [
+      0.625,
+      0.4375,
+      1.0,
+      1.0
+    ],
+    "visible": true
+  },
+  {
+    "active": false,
+    "assigned": "move",
+    "current": "",
+    "events": [
+      [
+        "finished",
+        "move",
+        false
+      ],
+      [
+        "assigned",
+        ""
+      ]
+    ],
+    "label": "advance",
+    "length": 0.5,
+    "position": [
+      120.0,
+      24.0
+    ],
+    "queue": [],
+    "script": [
+      2,
+      1,
+      0
+    ],
+    "speed": 0.0,
+    "time": 0.5,
+    "tint": [
+      0.5,
+      0.25,
+      1.0,
+      1.0
+    ],
+    "visible": true
+  },
+  {
+    "active": false,
+    "assigned": "move",
+    "current": "",
+    "events": [],
+    "label": "advance",
+    "length": 0.5,
+    "position": [
+      120.0,
+      24.0
+    ],
+    "queue": [],
+    "script": [
+      2,
+      1,
+      0
+    ],
+    "speed": 0.0,
+    "time": 0.5,
+    "tint": [
+      0.5,
+      0.25,
+      1.0,
+      1.0
+    ],
+    "visible": true
+  },
+  {
+    "active": false,
+    "assigned": "move",
+    "current": "",
+    "events": [],
+    "label": "advance",
+    "length": 0.5,
+    "position": [
+      120.0,
+      24.0
+    ],
+    "queue": [],
+    "script": [
+      2,
+      1,
+      0
+    ],
+    "speed": 0.0,
+    "time": 0.5,
+    "tint": [
+      0.5,
+      0.25,
+      1.0,
+      1.0
+    ],
+    "visible": true
+  },
+  {
+    "active": false,
+    "assigned": "move",
+    "current": "",
+    "events": [],
+    "label": "scale",
+    "length": 0.5,
+    "position": [
+      120.0,
+      24.0
+    ],
+    "queue": [],
+    "script": [
+      2,
+      1,
+      0
+    ],
+    "speed": 0.0,
+    "time": 0.5,
+    "tint": [
+      0.5,
+      0.25,
+      1.0,
+      1.0
+    ],
+    "visible": true
+  },
+  {
+    "active": false,
+    "assigned": "move",
+    "current": "",
+    "events": [],
+    "label": "advance",
+    "length": 0.5,
+    "position": [
+      120.0,
+      24.0
+    ],
+    "queue": [],
+    "script": [
+      2,
+      1,
+      0
+    ],
+    "speed": 0.0,
+    "time": 0.5,
+    "tint": [
+      0.5,
+      0.25,
+      1.0,
+      1.0
+    ],
+    "visible": true
+  },
+  {
+    "active": false,
+    "assigned": "move",
+    "current": "",
+    "events": [],
+    "label": "scale",
+    "length": 0.5,
+    "position": [
+      120.0,
+      24.0
+    ],
+    "queue": [],
+    "script": [
+      2,
+      1,
+      0
+    ],
+    "speed": 0.0,
+    "time": 0.5,
+    "tint": [
+      0.5,
+      0.25,
+      1.0,
+      1.0
+    ],
+    "visible": true
+  },
+  {
+    "active": true,
+    "assigned": "move",
+    "current": "move",
+    "events": [
+      [
+        "started",
+        "move",
+        true
+      ]
+    ],
+    "label": "reverse",
+    "length": 0.5,
+    "position": [
+      120.0,
+      24.0
+    ],
+    "queue": [],
+    "script": [
+      3,
+      1,
+      0
+    ],
+    "speed": -1.0,
+    "time": 0.5,
+    "tint": [
+      0.5,
+      0.25,
+      1.0,
+      1.0
+    ],
+    "visible": true
+  },
+  {
+    "active": true,
+    "assigned": "move",
+    "current": "move",
+    "events": [],
+    "label": "advance",
+    "length": 0.5,
+    "position": [
+      120.0,
+      24.0
+    ],
+    "queue": [],
+    "script": [
+      3,
+      1,
+      0
+    ],
+    "speed": -1.0,
+    "time": 0.5,
+    "tint": [
+      0.5,
+      0.25,
+      1.0,
+      1.0
+    ],
+    "visible": true
+  },
+  {
+    "active": true,
+    "assigned": "move",
+    "current": "move",
+    "events": [],
+    "label": "advance",
+    "length": 0.5,
+    "position": [
+      88.0,
+      44.0
+    ],
+    "queue": [],
+    "script": [
+      3,
+      1,
+      0
+    ],
+    "speed": -1.0,
+    "time": 0.375,
+    "tint": [
+      0.625,
+      0.4375,
+      1.0,
+      1.0
+    ],
+    "visible": true
+  },
+  {
+    "active": true,
+    "assigned": "move",
+    "current": "move",
+    "events": [],
+    "label": "advance",
+    "length": 0.5,
+    "position": [
+      72.0,
+      54.0
+    ],
+    "queue": [],
+    "script": [
+      3,
+      1,
+      0
+    ],
+    "speed": -1.0,
+    "time": 0.3125,
+    "tint": [
+      0.6875,
+      0.53125,
+      1.0,
+      1.0
+    ],
+    "visible": true
+  },
+  {
+    "active": true,
+    "assigned": "move",
+    "current": "move",
+    "events": [],
+    "label": "advance",
+    "length": 0.5,
+    "position": [
+      20.0,
+      34.0
+    ],
+    "queue": [],
+    "script": [
+      3,
+      1,
+      0
+    ],
+    "speed": -1.0,
+    "time": 0.0625,
+    "tint": [
+      0.9375,
+      0.90625,
+      1.0,
+      1.0
+    ],
+    "visible": false
+  },
+  {
+    "active": false,
+    "assigned": "move",
+    "current": "",
+    "events": [
+      [
+        "finished",
+        "move",
+        false
+      ],
+      [
+        "assigned",
+        ""
+      ]
+    ],
+    "label": "advance",
+    "length": 0.5,
+    "position": [
+      8.0,
+      24.0
+    ],
+    "queue": [],
+    "script": [
+      3,
+      2,
+      0
+    ],
+    "speed": 0.0,
+    "time": 0.0,
+    "tint": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "visible": true
+  },
+  {
+    "active": true,
+    "assigned": "move",
+    "current": "move",
+    "events": [
+      [
+        "started",
+        "move",
+        true
+      ]
+    ],
+    "label": "play",
+    "length": 0.5,
+    "position": [
+      8.0,
+      24.0
+    ],
+    "queue": [],
+    "script": [
+      4,
+      2,
+      0
+    ],
+    "speed": 1.0,
+    "time": 0.0,
+    "tint": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "visible": true
+  },
+  {
+    "active": true,
+    "assigned": "move",
+    "current": "move",
+    "events": [],
+    "label": "jump",
+    "length": 0.5,
+    "position": [
+      72.0,
+      54.0
+    ],
+    "queue": [],
+    "script": [
+      4,
+      2,
+      0
+    ],
+    "speed": 1.0,
+    "time": 0.3125,
+    "tint": [
+      0.6875,
+      0.53125,
+      1.0,
+      1.0
+    ],
+    "visible": false
+  },
+  {
+    "active": true,
+    "assigned": "move",
+    "current": "move",
+    "events": [],
+    "label": "advance",
+    "length": 0.5,
+    "position": [
+      88.0,
+      44.0
+    ],
+    "queue": [],
+    "script": [
+      4,
+      2,
+      0
+    ],
+    "speed": 1.0,
+    "time": 0.375,
+    "tint": [
+      0.625,
+      0.4375,
+      1.0,
+      1.0
+    ],
+    "visible": true
+  },
+  {
+    "active": false,
+    "assigned": "move",
+    "current": "",
+    "events": [
+      [
+        "assigned",
+        ""
+      ]
+    ],
+    "label": "stop",
+    "length": null,
+    "position": [
+      88.0,
+      44.0
+    ],
+    "queue": [],
+    "script": [
+      4,
+      2,
+      0
+    ],
+    "speed": 0.0,
+    "time": null,
+    "tint": [
+      0.625,
+      0.4375,
+      1.0,
+      1.0
+    ],
+    "visible": true
+  },
+  {
+    "active": true,
+    "assigned": "move",
+    "current": "move",
+    "events": [
+      [
+        "started",
+        "move",
+        true
+      ]
+    ],
+    "label": "play",
+    "length": 0.5,
+    "position": [
+      88.0,
+      44.0
+    ],
+    "queue": [],
+    "script": [
+      5,
+      2,
+      0
+    ],
+    "speed": 1.0,
+    "time": 0.0,
+    "tint": [
+      0.625,
+      0.4375,
+      1.0,
+      1.0
+    ],
+    "visible": true
+  },
+  {
+    "active": true,
+    "assigned": "move",
+    "current": "move",
+    "events": [],
+    "label": "advance",
+    "length": 0.5,
+    "position": [
+      56.0,
+      64.0
+    ],
+    "queue": [],
+    "script": [
+      5,
+      2,
+      0
+    ],
+    "speed": 1.0,
+    "time": 0.25,
+    "tint": [
+      0.75,
+      0.625,
+      1.0,
+      1.0
+    ],
+    "visible": false
+  },
+  {
+    "active": false,
+    "assigned": "move",
+    "current": "",
+    "events": [
+      [
+        "assigned",
+        ""
+      ]
+    ],
+    "label": "stop",
+    "length": null,
+    "position": [
+      8.0,
+      24.0
+    ],
+    "queue": [],
+    "script": [
+      5,
+      2,
+      0
+    ],
+    "speed": 0.0,
+    "time": null,
+    "tint": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "visible": true
+  },
+  {
+    "active": true,
+    "assigned": "move",
+    "current": "move",
+    "events": [
+      [
+        "started",
+        "move",
+        true
+      ]
+    ],
+    "label": "play",
+    "length": 0.5,
+    "position": [
+      8.0,
+      24.0
+    ],
+    "queue": [],
+    "script": [
+      6,
+      2,
+      0
+    ],
+    "speed": 1.0,
+    "time": 0.0,
+    "tint": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "visible": true
+  },
+  {
+    "active": true,
+    "assigned": "move",
+    "current": "move",
+    "events": [],
+    "label": "queue",
+    "length": 0.5,
+    "position": [
+      8.0,
+      24.0
+    ],
+    "queue": [
+      "pulse"
+    ],
+    "script": [
+      6,
+      2,
+      0
+    ],
+    "speed": 1.0,
+    "time": 0.0,
+    "tint": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "visible": true
+  },
+  {
+    "active": true,
+    "assigned": "pulse",
+    "current": "pulse",
+    "events": [
+      [
+        "finished",
+        "move",
+        true
+      ],
+      [
+        "assigned",
+        "pulse"
+      ],
+      [
+        "started",
+        "pulse",
+        true
+      ],
+      [
+        "changed",
+        "move",
+        "pulse"
+      ]
+    ],
+    "label": "advance",
+    "length": 0.25,
+    "position": [
+      120.0,
+      24.0
+    ],
+    "queue": [],
+    "script": [
+      7,
+      3,
+      1
+    ],
+    "speed": 1.0,
+    "time": 0.0,
+    "tint": [
+      0.5,
+      0.25,
+      1.0,
+      1.0
+    ],
+    "visible": true
+  },
+  {
+    "active": true,
+    "assigned": "pulse",
+    "current": "pulse",
+    "events": [],
+    "label": "advance",
+    "length": 0.25,
+    "position": [
+      112.0,
+      24.0
+    ],
+    "queue": [],
+    "script": [
+      7,
+      3,
+      1
+    ],
+    "speed": 1.0,
+    "time": 0.0625,
+    "tint": [
+      0.5,
+      0.25,
+      1.0,
+      1.0
+    ],
+    "visible": true
+  },
+  {
+    "active": true,
+    "assigned": "pulse",
+    "current": "pulse",
+    "events": [],
+    "label": "advance",
+    "length": 0.25,
+    "position": [
+      104.0,
+      24.0
+    ],
+    "queue": [],
+    "script": [
+      7,
+      3,
+      1
+    ],
+    "speed": 1.0,
+    "time": 0.125,
+    "tint": [
+      0.5,
+      0.25,
+      1.0,
+      1.0
+    ],
+    "visible": true
+  },
+  {
+    "active": true,
+    "assigned": "pulse",
+    "current": "pulse",
+    "events": [],
+    "label": "advance",
+    "length": 0.25,
+    "position": [
+      120.0,
+      24.0
+    ],
+    "queue": [],
+    "script": [
+      7,
+      3,
+      1
+    ],
+    "speed": 1.0,
+    "time": 0.0,
+    "tint": [
+      0.5,
+      0.25,
+      1.0,
+      1.0
+    ],
+    "visible": true
+  },
+  {
+    "active": false,
+    "assigned": "pulse",
+    "current": "",
+    "events": [],
+    "label": "pause",
+    "length": 0.25,
+    "position": [
+      120.0,
+      24.0
+    ],
+    "queue": [],
+    "script": [
+      7,
+      3,
+      1
+    ],
+    "speed": 0.0,
+    "time": 0.0,
+    "tint": [
+      0.5,
+      0.25,
+      1.0,
+      1.0
+    ],
+    "visible": true
+  },
+  {
+    "active": true,
+    "assigned": "pulse",
+    "current": "pulse",
+    "events": [
+      [
+        "started",
+        "pulse",
+        true
+      ]
+    ],
+    "label": "resume",
+    "length": 0.25,
+    "position": [
+      120.0,
+      24.0
+    ],
+    "queue": [],
+    "script": [
+      8,
+      3,
+      1
+    ],
+    "speed": 1.0,
+    "time": 0.0,
+    "tint": [
+      0.5,
+      0.25,
+      1.0,
+      1.0
+    ],
+    "visible": true
+  },
+  {
+    "active": true,
+    "assigned": "pulse",
+    "current": "pulse",
+    "events": [],
+    "label": "advance",
+    "length": 0.25,
+    "position": [
+      120.0,
+      24.0
+    ],
+    "queue": [],
+    "script": [
+      8,
+      3,
+      1
+    ],
+    "speed": 1.0,
+    "time": 0.0,
+    "tint": [
+      0.5,
+      0.25,
+      1.0,
+      1.0
+    ],
+    "visible": true
+  }
+]

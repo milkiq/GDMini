@@ -1,0 +1,28 @@
+{
+  "id":"async",
+  "depends":["core"],
+  "types":{},
+  "builtins":{
+    "Callable.call":3643564216,
+    "Callable.callv":413578926,
+    "Callable.call_deferred":3286317445,
+    "Callable.bind":3224143119,
+    "Callable.unbind":755001590,
+    "Callable.is_valid":3918633141,
+    "Callable.get_argument_count":3173160232
+  },
+  "helpers":{
+    "Callable.call":"gdCall",
+    "Callable.callv":"gdCallv",
+    "Callable.call_deferred":"gdCallDeferred",
+    "Callable.bind":"gdBind",
+    "Callable.unbind":"gdUnbind",
+    "Callable.is_valid":"callableValid",
+    "Callable.get_argument_count":"gdCount"
+  },
+  "limits":[
+    "Signal awaits resume during emission. Script coroutines can be nested. Dynamic method names and optional lambda parameters are not supported.",
+    "Lambda captures are positional snapshots. Signal connections and tween callbacks require statically known arity.",
+    "Callable.bind appends known arguments. Callable.unbind requires a nonnegative literal count. Deferred calls require a message queue."
+  ]
+}

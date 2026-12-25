@@ -1,0 +1,13 @@
+{
+  "id": "atlas", "depends": ["resources"],
+  "types": {
+    "AtlasTexture": {
+      "abstract": true,
+      "readonly": "atlas region margin filter_clip",
+      "methods": "get_atlas get_region get_margin has_filter_clip"
+    }
+  },
+  "limits": [
+    "Read-only PNG-backed rectangular atlas cuts, integer texels, no margins or out-of-bounds sampling."
+  ]
+}

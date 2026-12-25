@@ -1,0 +1,12 @@
+[gd_scene format=3]
+[ext_resource type="Texture2D" path="res://checker.png" id="1"]
+[node name="Root" type="Node2D"]
+[node name="Tile" type="Sprite2D" parent="."]
+texture = ExtResource("1")
+position = Vector2(60,40)
+offset = Vector2(7,-4)
+centered = false
+[node name="Right" type="Sprite2D" parent="."]
+texture = ExtResource("1")
+position = Vector2(148,40)
+offset = Vector2(-7,3)

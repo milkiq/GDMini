@@ -1,0 +1,6 @@
+{
+  "id":"particle_motion",
+  "depends":[],
+  "types":{},
+  "limits":["P6 supports point, sphere, sphere surface and rectangle emission. Scripted animation curves and GPU particle shaders remain unsupported."]
+}

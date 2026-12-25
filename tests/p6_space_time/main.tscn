@@ -1,0 +1,20 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="1"]
+[ext_resource type="PackedScene" path="res://branch.tscn" id="2"]
+
+[node name="Runner" type="Node"]
+script = ExtResource("1")
+
+[node name="Group" type="Node" parent="."]
+
+[node name="Nested" parent="Group" instance=ExtResource("2")]
+
+[node name="PauseOnly" type="Node" parent="."]
+process_mode = 2
+[node name="Active" type="Node" parent="."]
+process_mode = 3
+[node name="Never" type="Node" parent="."]
+process_mode = 4
+
+[node name="Lamp" type="Node2D" parent="."]

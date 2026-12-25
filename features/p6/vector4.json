@@ -1,0 +1,6 @@
+{
+  "id":"vector4",
+  "depends":["core"],
+  "types":{},
+  "limits":["Vector4 and Vector4i values support construction, field replacement, copy and equality. No 3D scene dependencies."]
+}

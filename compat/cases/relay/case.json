@@ -1,0 +1,16 @@
+{
+  "id":"relay","scope":"project","frames":12,
+  "watch":{
+    "visits":["Session","visits"],"leaves":["Session","leaves"],"changed":["Session","changes"],
+    "initialized":["Session","initialized"],"score":["Session","score"],"shared":["Session","shared"],
+    "result":["Session","result"],"alive":["Session","alive"],"gap":["Session","no_scene"],
+    "phase":["Play","phase"],"a":["Play/West","position.x"],"b":["Play/East","position.x"],
+    "inherit":["Play/West","weight"],"interval":["Break","time"]
+  },
+  "signals":[["Session","notice",2]],
+  "capture":[1,2,3,4,5,6,7,8,9,12],
+  "compare":{"kind":"flat","regions":[[0,0,256,144]]},
+  "expect":[[1,"initialized",1],[1,"visits",1],[1,"score",10],[1,"shared",true],[1,"a",51],[1,"b",133],
+            [2,"b",null],[4,"phase",null],[4,"changed",1],[4,"gap",true],[4,"alive",true],[5,"alive",false],
+            [7,"changed",2],[7,"visits",2],[7,"score",20],[8,"inherit",5],[12,"initialized",1]]
+}

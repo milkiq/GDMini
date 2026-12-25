@@ -1,0 +1,4 @@
+{
+  "id":"color_rect","depends":["control"],
+  "types":{"ColorRect":{"properties":"color"}}
+}

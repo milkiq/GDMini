@@ -1,0 +1,160 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g. 1.0.0)'
+        required: true
+        default: '1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    name: Verify Engine & Guard Suites
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: npm run build
+      - run: node tests/boundaries.mjs
+      - run: node tests/unit.mjs
+      - run: node --test tests/p5_bench.test.cjs
+      - run: python -X utf8 tests/p5_manifest_guards.py
+
+  release-win64:
+    name: Build Godot Plugin & Publish Release (win64)
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve release version
+        id: meta
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            "v" + ("${{ inputs.version }}" -replace '^v', '')
+          } else {
+            "${{ github.ref_name }}"
+          }
+          $ver = $tag -replace '^v', ''
+          echo "tag=$tag" >> $env:GITHUB_OUTPUT
+          echo "version=$ver" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install JS & Python build dependencies
+        shell: pwsh
+        run: |
+          npm ci
+          npm run build
+          python -m pip install --upgrade pip scons zstandard==0.25.0 pillow
+
+      - name: Download & verify pinned official Godot 4.8-stable (win64)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path .local/godot-4.8 | Out-Null
+          $zip = ".local/Godot_v4.8-stable_win64.exe.zip"
+          Invoke-WebRequest -Uri "https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_win64.exe.zip" -OutFile $zip
+          $pin = Get-Content build/toolchain.json | ConvertFrom-Json
+          $actual = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          if ($actual -ne $pin.releases.'Godot_v4.8-stable_win64.exe.zip'.sha256) {
+            throw "Godot 4.8 zip SHA256 mismatch: $actual"
+          }
+          Expand-Archive -Path $zip -DestinationPath .local/godot-4.8 -Force
+          $console = ".local/godot-4.8/Godot_v4.8-stable_win64_console.exe"
+          Push-Location .local/godot-4.8
+          & $console --headless --dump-extension-api
+          Pop-Location
+          Copy-Item .local/godot-4.8/extension_api.json .local/extension_api.json -Force
+
+      - name: Restore cached custom GDScript Recorder (4.8)
+        id: recorder-cache
+        uses: actions/cache@v4
+        with:
+          path: .local/recorder-out
+          key: gdmini-recorder-win64-${{ hashFiles('build/toolchain.json', 'build/recorder/**') }}
+
+      - name: Build custom GDScript Recorder from Godot 4.8 source (on cache miss)
+        if: steps.recorder-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $tar = ".local/godot-4.8-stable.tar.xz"
+          Invoke-WebRequest -Uri "https://github.com/godotengine/godot/releases/download/4.8-stable/godot-4.8-stable.tar.xz" -OutFile $tar
+          $pin = Get-Content build/toolchain.json | ConvertFrom-Json
+          $actual = (Get-FileHash $tar -Algorithm SHA256).Hash.ToLower()
+          if ($actual -ne $pin.releases.'godot-4.8-stable.tar.xz'.sha256) {
+            throw "Godot 4.8 source SHA256 mismatch: $actual"
+          }
+          New-Item -ItemType Directory -Force -Path .local/src | Out-Null
+          tar -xf $tar -C .local/src
+          $srcRoot = (Get-ChildItem .local/src -Directory | Select-Object -First 1).FullName
+          python -X utf8 build/recorder/build_tool.py $srcRoot .local/recorder-out
+
+      - name: Assemble Godot Plugin packages (slim, full & standalone recorder)
+        shell: pwsh
+        run: |
+          python -X utf8 build/package_plugin.py `
+            --version "${{ steps.meta.outputs.version }}" `
+            --api .local/extension_api.json `
+            --recorder-dir .local/recorder-out `
+            --with-recorder `
+            --out release-dist
+
+      - name: End-to-end smoke test unpacked full plugin on examples/route-lab
+        shell: pwsh
+        run: |
+          Expand-Archive -Path "release-dist/gdmini-godot-plugin-${{ steps.meta.outputs.tag }}-full-win64.zip" -DestinationPath .work/smoke-plugin -Force
+          $cli = ".work/smoke-plugin/addons/gdmini/sdk/build/cli.py"
+          $godot = ".local/godot-4.8/Godot_v4.8-stable_win64_console.exe"
+          python -X utf8 $cli examples/route-lab --godot-exe $godot --target douyin --renderer webgl2 --physics planck --deploy-dir .work/smoke-douyin-planck
+          python -X utf8 $cli examples/route-lab --godot-exe $godot --target wechat --renderer webgl2 --physics rapier --deploy-dir .work/smoke-wechat-rapier
+          python -X utf8 $cli examples/route-lab --godot-exe $godot --target taptap --renderer webgl2 --physics planck --deploy-dir .work/smoke-taptap
+          python -X utf8 $cli examples/route-lab --godot-exe $godot --target browser --renderer webgl2 --physics planck --deploy-dir .work/smoke-browser
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: GDMini ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
+          body: |
+            ## GDMini ${{ steps.meta.outputs.tag }} (Godot 4.8-stable)
+
+            ### 📦 附件说明（Windows x64）
+            - **`gdmini-godot-plugin-${{ steps.meta.outputs.tag }}-full-win64.zip`**（推荐，开箱即用一体包）：解压出 `addons/gdmini/` 放入你的 Godot 4.8 工程根目录，在「项目设置 → 附加组件 → 插件」启用 **GDMini** 即可直接点击顶部工具栏 **GDMini** 打开小游戏构建台，无需配置任何环境变量。
+            - **`gdmini-godot-plugin-${{ steps.meta.outputs.tag }}-win64.zip`**（轻量插件包，~9 MB，适合提交到业务项目 Git 仓库）：不含 81 MB 的自定义 GDScript Recorder；配合下方的独立 Recorder 包在「构建台 → 1. 基础与输出」选一次本地共享目录即可跨项目复用。
+            - **`gdmini-recorder-4.8-win64.zip`**：配套的自定义无头 Godot 4.8 GDScript 字节码记录器。
+            - **`SHA256SUMS.txt`**：各归档文件的 SHA-256 校验值。
+
+            ### 🚀 核心能力
+            - 一键导出 **抖音小游戏 / 微信小游戏 / TapTap 小游戏 / Web H5**，直出可热刷新的开发者工具目录与 `.zip` 归档
+            - 双开源 2D 物理后端导出期切换：**Planck.js**（默认纯 JS 轻量） / **Rapier2D**（Rust + Wasm 高密物理，未选中后端 0 字节剔除）
+            - 可视化平台配置（AppID / Client ID / 屏幕方向 / 基础库版本 / 网络超时 / 编译选项）、分包预算预检与图片/音频交付压缩
+            - 同一份 `res://gdmini.json` 配置同时支持编辑器一键构建与 CI 命令行构建
+          files: |
+            release-dist/gdmini-godot-plugin-${{ steps.meta.outputs.tag }}-win64.zip
+            release-dist/gdmini-godot-plugin-${{ steps.meta.outputs.tag }}-full-win64.zip
+            release-dist/gdmini-recorder-4.8-win64.zip
+            release-dist/SHA256SUMS.txt

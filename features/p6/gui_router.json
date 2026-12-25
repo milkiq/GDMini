@@ -1,0 +1,12 @@
+{
+  "id":"gui_router",
+  "depends":["control"],
+  "types":{},
+  "members":{
+    "Control.mouse_filter":"gui_router",
+    "Control.accept_event":"gui_router",
+    "Control.gui_input":"gui_router",
+    "Control._gui_input":"gui_router"
+  },
+  "limits":["Pure display controls can omit pointer dispatch only in closed builds without any GUI input, touch, focus, picking or viewport observer."]
+}

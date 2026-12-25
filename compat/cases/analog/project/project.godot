@@ -1,0 +1,25 @@
+config_version=5
+[application]
+config/name="Polar controls"
+run/main_scene="res://main.tscn"
+[display]
+window/size/viewport_width=256
+window/size/viewport_height=144
+window/stretch/mode="canvas_items"
+window/stretch/aspect="keep"
+[rendering]
+renderer/rendering_method="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.0627451, 0.0901961, 0.109804, 1)
+[input]
+north={
+"deadzone": 0.2,
+"events": [Object(InputEventJoypadMotion,"device":0,"axis":1,"axis_value":-1.0,"script":null),Object(InputEventJoypadButton,"device":0,"button_index":11,"script":null)]
+}
+south={
+"deadzone": 0.2,
+"events": [Object(InputEventJoypadMotion,"device":0,"axis":1,"axis_value":1.0,"script":null)]
+}
+other={
+"deadzone": 0.4,
+"events": [Object(InputEventJoypadMotion,"device":1,"axis":1,"axis_value":-1.0,"script":null),Object(InputEventJoypadButton,"device":1,"button_index":12,"script":null)]
+}

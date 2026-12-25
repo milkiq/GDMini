@@ -1,0 +1,24 @@
+{
+  "source": "https://github.com/godotengine/godot-demo-projects/tree/64e8cd6dd1495acf1dfa1461d632b9b18abeab0e/2d/pong",
+  "revision": "64e8cd6dd1495acf1dfa1461d632b9b18abeab0e",
+  "files": {
+    "ball.png": "efed0dd8e238732e852aab341533778280e7aead52bb4f88df541454d13effce",
+    "ball.png.import": "e256b960ee96e5daf8e9fd9332701fc7e592fbd4536c3c630ae36bede2283385",
+    "icon.webp": "77ad25739f25e29d991ca9ff675e8bda5dc003c6c42999de503a28d02edfa3b2",
+    "icon.webp.import": "639a12e4b150abd8be7217201b656a12fa2a6d26934e4fed780f21f8cebcc946",
+    "logic/ball.gd": "6815f48538b422961a7547d2d3bce74ecd07dda04419cd212f110170707e387f",
+    "logic/ball.gd.uid": "05d3e1f84a8c4a86b36dfe3aea3daac5ac93d9f05bf499ba079e2c3965bc2c97",
+    "logic/ceiling_floor.gd": "dac87afad82236b87d04283fa9676ad154a9220fc8143811d5b917a72d8356d3",
+    "logic/ceiling_floor.gd.uid": "6f3f083745e2e5608fc1e4d64c7646ba5ce514df95e1d19844ec832335189c35",
+    "logic/paddle.gd": "e7f7914e05276891c646f3b2f39c4e22c37690491fc6369e61d3e49b6ebe4341",
+    "logic/paddle.gd.uid": "a3f53fd852b335c50957e9ce9664917cb30177fd4472134cf9902c2689419f80",
+    "logic/wall.gd": "a847193f770058755a2c283b1ab1b93bd2dce9f719ee32d61852a784f39614bd",
+    "logic/wall.gd.uid": "d69fcb9063eb02d2b71bb746f2ac8890fe6509f26e481dfc62079ec3264dc55b",
+    "paddle.png": "222f254d40614425b3d3e16027056a0a8bee4ea8c2b55de2c513235b080db7bb",
+    "paddle.png.import": "96685572addda1b56bac127ed0fcfe92860f5fd956257919c6452258eef395f4",
+    "pong.tscn": "19797feb58a3ffd182c70df6f8a9c991ee7affbb7d391253c19fbd70fa721877",
+    "project.godot": "f2f3ae7226bef25762b089736353f67b59941e29d32ebccd34b7f637c3dd9731",
+    "separator.png": "b6c1642261de44c1b876e0b74c8e27644282278322ca5eb8041e15e14ffd7d18",
+    "separator.png.import": "ae1a3174060de8a629d00c14e2c43a8510444fb8e5aaa6525df0b2e8f83d77fd"
+  }
+}

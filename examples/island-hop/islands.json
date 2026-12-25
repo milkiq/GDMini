@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "strict": true,
+  "packages": [
+    {"name": "reef", "roots": ["res://reef/lagoon.tscn"]}
+  ]
+}

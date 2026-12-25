@@ -1,0 +1,6 @@
+{
+  "id":"shape_bounds",
+  "depends":["areas"],
+  "types":{"Shape2D":{"abstract":true,"methods":"get_rect"}},
+  "limits":["Local axis-aligned bounds for rectangle, circle, capsule and segment shape resources."]
+}

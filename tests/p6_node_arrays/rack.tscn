@@ -1,0 +1,12 @@
+[gd_scene format=3]
+[ext_resource type="Script" path="res://rack.gd" id="1"]
+[ext_resource type="PackedScene" path="res://lamp.tscn" id="2"]
+[node name="Rack" type="Node" node_paths=PackedStringArray("lamps","members")]
+script = ExtResource("1")
+lamps = [NodePath("Right"), NodePath("Group/Left")]
+members = [NodePath("."), NodePath("Group"),NodePath("Right"),NodePath("Right")]
+paths = Array[NodePath]([NodePath("Right"),NodePath("Group/Left")])
+captions = Array[String](["Right","Group/Left"])
+[node name="Group" type="Node" parent="."]
+[node name="Left" parent="Group" instance=ExtResource("2")]
+[node name="Right" parent="." instance=ExtResource("2")]

@@ -1,0 +1,304 @@
+{
+  "format": 1,
+  "godot": "6b1d9928daae3867beddb1110a99468b4b09cf34",
+  "scope": "P5 sampled event references. Independent of the approved P4 lock. No CI recording.",
+  "suites": {
+    "timeline": {
+      "size": [
+        144,
+        96
+      ],
+      "frames": [
+        {
+          "ordinal": 0,
+          "event": "ready",
+          "reference": "f6324d4a4178281b842719ac33990e82b7d7889ca453e3408d92034cb6deb91c"
+        },
+        {
+          "ordinal": 1,
+          "event": "advance",
+          "reference": "9ae8b28c7df25b93f992756efcca13a38f680a174be695cae04b84907b747f7b"
+        },
+        {
+          "ordinal": 2,
+          "event": "advance",
+          "reference": "27209cccde93432e45e6b436ed13c8317bcb8f7cf155852a19205d5f87650624"
+        },
+        {
+          "ordinal": 3,
+          "event": "advance",
+          "reference": "0ee6937fd2fea66cf6172d9c0bef231b6558b5da4fc7de3bbb9eace4b94cc854"
+        },
+        {
+          "ordinal": 4,
+          "event": "advance",
+          "reference": "b8e4c665b6b5a8eb2dfe8264ddc3c1b189119353ab1413be64b3d72d1812c3c8"
+        },
+        {
+          "ordinal": 5,
+          "event": "pause",
+          "reference": "b8e4c665b6b5a8eb2dfe8264ddc3c1b189119353ab1413be64b3d72d1812c3c8"
+        },
+        {
+          "ordinal": 6,
+          "event": "resume",
+          "reference": "b8e4c665b6b5a8eb2dfe8264ddc3c1b189119353ab1413be64b3d72d1812c3c8"
+        },
+        {
+          "ordinal": 7,
+          "event": "advance",
+          "reference": "190e06376a4d855e68423e9c8ed57d679c82e22ff5127f82c3b17f3b4e01fe00"
+        },
+        {
+          "ordinal": 8,
+          "event": "advance",
+          "reference": "8f5f06a64081480c919121327cd7ef5a9892f8781ae5c6555c27d7238379e510"
+        },
+        {
+          "ordinal": 9,
+          "event": "advance",
+          "reference": "8f5f06a64081480c919121327cd7ef5a9892f8781ae5c6555c27d7238379e510"
+        },
+        {
+          "ordinal": 10,
+          "event": "advance",
+          "reference": "8f5f06a64081480c919121327cd7ef5a9892f8781ae5c6555c27d7238379e510"
+        },
+        {
+          "ordinal": 11,
+          "event": "scale",
+          "reference": "8f5f06a64081480c919121327cd7ef5a9892f8781ae5c6555c27d7238379e510"
+        },
+        {
+          "ordinal": 12,
+          "event": "advance",
+          "reference": "8f5f06a64081480c919121327cd7ef5a9892f8781ae5c6555c27d7238379e510"
+        },
+        {
+          "ordinal": 13,
+          "event": "scale",
+          "reference": "8f5f06a64081480c919121327cd7ef5a9892f8781ae5c6555c27d7238379e510"
+        },
+        {
+          "ordinal": 14,
+          "event": "reverse",
+          "reference": "8f5f06a64081480c919121327cd7ef5a9892f8781ae5c6555c27d7238379e510"
+        },
+        {
+          "ordinal": 15,
+          "event": "advance",
+          "reference": "8f5f06a64081480c919121327cd7ef5a9892f8781ae5c6555c27d7238379e510"
+        },
+        {
+          "ordinal": 16,
+          "event": "advance",
+          "reference": "190e06376a4d855e68423e9c8ed57d679c82e22ff5127f82c3b17f3b4e01fe00"
+        },
+        {
+          "ordinal": 17,
+          "event": "advance",
+          "reference": "74bcc9e16becb377d3ea3346cf6abdee2cdd7f7498938cbf4f1dd2078a637079"
+        },
+        {
+          "ordinal": 18,
+          "event": "advance",
+          "reference": "4141b4cea7abc8bb80e56a9cc622d310c2570c672bd8d81688a94198bd495e93"
+        },
+        {
+          "ordinal": 19,
+          "event": "advance",
+          "reference": "9ae8b28c7df25b93f992756efcca13a38f680a174be695cae04b84907b747f7b"
+        },
+        {
+          "ordinal": 20,
+          "event": "play",
+          "reference": "9ae8b28c7df25b93f992756efcca13a38f680a174be695cae04b84907b747f7b"
+        },
+        {
+          "ordinal": 21,
+          "event": "jump",
+          "reference": "2dd037e3e6e197f309af9e172544430466a8d91a22dcbb149dc28fd3c7ccb579"
+        },
+        {
+          "ordinal": 22,
+          "event": "advance",
+          "reference": "190e06376a4d855e68423e9c8ed57d679c82e22ff5127f82c3b17f3b4e01fe00"
+        },
+        {
+          "ordinal": 23,
+          "event": "stop",
+          "reference": "190e06376a4d855e68423e9c8ed57d679c82e22ff5127f82c3b17f3b4e01fe00"
+        },
+        {
+          "ordinal": 24,
+          "event": "play",
+          "reference": "190e06376a4d855e68423e9c8ed57d679c82e22ff5127f82c3b17f3b4e01fe00"
+        },
+        {
+          "ordinal": 25,
+          "event": "advance",
+          "reference": "b8e4c665b6b5a8eb2dfe8264ddc3c1b189119353ab1413be64b3d72d1812c3c8"
+        },
+        {
+          "ordinal": 26,
+          "event": "stop",
+          "reference": "9ae8b28c7df25b93f992756efcca13a38f680a174be695cae04b84907b747f7b"
+        },
+        {
+          "ordinal": 27,
+          "event": "play",
+          "reference": "9ae8b28c7df25b93f992756efcca13a38f680a174be695cae04b84907b747f7b"
+        },
+        {
+          "ordinal": 28,
+          "event": "queue",
+          "reference": "9ae8b28c7df25b93f992756efcca13a38f680a174be695cae04b84907b747f7b"
+        },
+        {
+          "ordinal": 29,
+          "event": "advance",
+          "reference": "8f5f06a64081480c919121327cd7ef5a9892f8781ae5c6555c27d7238379e510"
+        },
+        {
+          "ordinal": 30,
+          "event": "advance",
+          "reference": "2bf4a17c7e183f4a8858d293b040cfb45a12492740d72636e031ec56befff4ca"
+        },
+        {
+          "ordinal": 31,
+          "event": "advance",
+          "reference": "5f350020f148780aa505cb0b76357e03c7090671d2fafab70609d6147b3267b0"
+        },
+        {
+          "ordinal": 32,
+          "event": "advance",
+          "reference": "8f5f06a64081480c919121327cd7ef5a9892f8781ae5c6555c27d7238379e510"
+        },
+        {
+          "ordinal": 33,
+          "event": "pause",
+          "reference": "8f5f06a64081480c919121327cd7ef5a9892f8781ae5c6555c27d7238379e510"
+        },
+        {
+          "ordinal": 34,
+          "event": "resume",
+          "reference": "8f5f06a64081480c919121327cd7ef5a9892f8781ae5c6555c27d7238379e510"
+        },
+        {
+          "ordinal": 35,
+          "event": "advance",
+          "reference": "8f5f06a64081480c919121327cd7ef5a9892f8781ae5c6555c27d7238379e510"
+        }
+      ],
+      "states_sha256": "2547c59b0739be439a4c5ed798b73e4aa0d46fca9c267f7cc63e7baa1037b9fb",
+      "fixtures": {
+        "tests/fixtures/timeline/panel.gd": "f9eb76bc8063dcd3c17d453156f5805d65bd155c25f823c8fdbb27085d1e1929",
+        "tests/fixtures/timeline/panel.tscn": "8525cab1c947215ded176a9cc248567831112ab0c563d58aedc74eaa422fcff9",
+        "tests/fixtures/timeline/project.godot": "dd0711317873c30293897880c8bc3132f9a00e2a432ed2bb2cfa4b4b277241cf",
+        "tests/timeline_oracle.gd": "f42572e49468bfff46da6796d57d8ec74e1192193c2466aec0f2da3d07b9a888",
+        "tests/timeline_steps.json": "5d6af46dd46b5a14c315bea71bd84cbc81a04c60b082874afacfa17037b6d0fe"
+      }
+    },
+    "tween": {
+      "size": [
+        128,
+        80
+      ],
+      "frames": [
+        {
+          "ordinal": 0,
+          "event": "ready",
+          "reference": "92b8965732b358604ecabcbc965aa08e47fdf1f90b792d68c083aff987b629ac"
+        },
+        {
+          "ordinal": 1,
+          "event": "step",
+          "reference": "92b8965732b358604ecabcbc965aa08e47fdf1f90b792d68c083aff987b629ac"
+        },
+        {
+          "ordinal": 2,
+          "event": "step",
+          "reference": "9dedc0d7cd27f8a0d5e294187162c44fa53fc1f2abc54779db1554519e823a7e"
+        },
+        {
+          "ordinal": 3,
+          "event": "step",
+          "reference": "dea988a34d71094b128582a4f79e3e15529cb474a368ee5c95f1856cd9b1d230"
+        },
+        {
+          "ordinal": 4,
+          "event": "step",
+          "reference": "df4a799670dad6e719bccaa5d220ba169b05a236aa41bb243d8fe8a3c54b3d31"
+        },
+        {
+          "ordinal": 5,
+          "event": "step",
+          "reference": "196da3cc89f14d320da0d01917fd3c3430d5f040be32b229ab7deae31165b361"
+        },
+        {
+          "ordinal": 6,
+          "event": "step",
+          "reference": "12e3cc3358416124a4ad83cec15a25e0ab2e68c1e2a29087fc732ed8b56d0492"
+        },
+        {
+          "ordinal": 7,
+          "event": "step",
+          "reference": "12e3cc3358416124a4ad83cec15a25e0ab2e68c1e2a29087fc732ed8b56d0492"
+        },
+        {
+          "ordinal": 8,
+          "event": "step",
+          "reference": "961ea0d8c7d23ee7fda07e794963f04aba5910c428c3efc729771a9351edb127"
+        },
+        {
+          "ordinal": 9,
+          "event": "step",
+          "reference": "00c3d75d7bc53eaf97cf94ca9b15d8e532292f9aa60417a1555e76a455571208"
+        },
+        {
+          "ordinal": 10,
+          "event": "step",
+          "reference": "a2f8f3f8d71daaf96079f6a150f36fa46821875071d1d770bf34e158347d350f"
+        },
+        {
+          "ordinal": 11,
+          "event": "step",
+          "reference": "df4a799670dad6e719bccaa5d220ba169b05a236aa41bb243d8fe8a3c54b3d31"
+        },
+        {
+          "ordinal": 12,
+          "event": "scale",
+          "reference": "df4a799670dad6e719bccaa5d220ba169b05a236aa41bb243d8fe8a3c54b3d31"
+        },
+        {
+          "ordinal": 13,
+          "event": "step",
+          "reference": "12e3cc3358416124a4ad83cec15a25e0ab2e68c1e2a29087fc732ed8b56d0492"
+        },
+        {
+          "ordinal": 14,
+          "event": "step",
+          "reference": "12e3cc3358416124a4ad83cec15a25e0ab2e68c1e2a29087fc732ed8b56d0492"
+        },
+        {
+          "ordinal": 15,
+          "event": "step",
+          "reference": "3887cda29f9547f27766c6f9d5befbedb0496cd4c0946f48b927e36724704bc0"
+        },
+        {
+          "ordinal": 16,
+          "event": "step",
+          "reference": "a2f8f3f8d71daaf96079f6a150f36fa46821875071d1d770bf34e158347d350f"
+        }
+      ],
+      "states_sha256": "fc225c6de9cefd8ac1a825d801f67fa33542dcdc4ac9f34fe4c2fa7e65b4eb95",
+      "fixtures": {
+        "tests/fixtures/tween/project.godot": "deda5f1d002ba341b87f1e31831216ed2cd22d7c84655f5509d1304c872d63d5",
+        "tests/fixtures/tween/stage.gd": "3ae33a4a9dbf85430fb661eb4470e520f5b08ab45edfe81dc6d8cddf77f9d25f",
+        "tests/fixtures/tween/stage.tscn": "35da71bb1fffd97381a46aca6b4bede59b70e548af039b952a7a18ba6e942a7c",
+        "tests/tween_oracle.gd": "7aec1dc517b7e41ec625d659555677fc90f12d899bbc7cd7714be23e4767c8e7",
+        "tests/tween_steps.json": "26e35cadcd5d08b0a977c8df8de58df5ebc0e7e4fd76072ba5e38b34247146e6"
+      }
+    }
+  }
+}

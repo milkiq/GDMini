@@ -1,0 +1,30 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://view.gd" id="view"]
+[ext_resource type="Script" path="res://item.gd" id="item"]
+
+[node name="View" type="Control" node_paths=PackedStringArray("prototype_view")]
+script = ExtResource("view")
+prototype_view = NodePath("Item")
+offset_right = 256.0
+offset_bottom = 144.0
+
+[node name="Item" type="Control" parent="." node_paths=PackedStringArray("action","external") groups=["authored"]]
+script = ExtResource("item")
+action = NodePath("Confirm")
+external = NodePath("..")
+offset_left = 10.0
+offset_right = 112.0
+offset_bottom = 42.0
+visible = false
+score = 8
+metadata/rank = 3
+
+[node name="Confirm" type="Button" parent="Item" groups=["cta"]]
+unique_name_in_owner = true
+text = "GO"
+offset_right = 95.0
+offset_bottom = 32.0
+
+[connection signal="pressed" from="Item/Confirm" to="Item" method="choose"]
+[connection signal="pressed" from="Item/Confirm" to="." method="accept_choice"]

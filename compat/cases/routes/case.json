@@ -1,0 +1,41 @@
+{
+  "id": "routes",
+  "watch": {
+    "taps": [".","taps"],
+    "front": [".","front_events"],
+    "back": [".","back_events"],
+    "calls": ["Hud/Button","calls"],
+    "visible": ["Hud/Button","visible"]
+  },
+  "signals": [
+    [".","routed",1]
+  ],
+  "compare": {"kind":"pixel"},
+  "behavior": {
+    "duration_ms": 450,
+    "reference_hz": 60,
+    "inputs": [
+      {"at_ms":50,"down":true,"logical":[128,72],"screen":[128,72]},
+      {"at_ms":110,"down":false,"logical":[230,96],"screen":[230,96]},
+      {"at_ms":170,"down":true,"logical":[96,64],"screen":[96,64]},
+      {"at_ms":230,"down":false,"logical":[232,120],"screen":[232,120]},
+      {"at_ms":290,"down":true,"logical":[96,64],"screen":[96,64]},
+      {"at_ms":350,"down":false,"logical":[96,64],"screen":[96,64]}
+    ],
+    "sequence": [
+      {"id":"touch_0","input":"down"},
+      {"id":"consumed","signal":".:routed","args":[1],"fields":{"taps":1,"calls":0,"visible":true,"front":0,"back":0},"after":"touch_0","budget_ms":45,"drift_ms":30},
+      {"id":"touch_1","input":"up"},
+      {"id":"captured","signal":".:routed","args":[1],"fields":{"taps":2,"calls":1,"visible":false,"front":0,"back":0},"after":"touch_1","budget_ms":45,"drift_ms":30},
+      {"id":"touch_2","input":"down"},
+      {"id":"reverse","signal":".:routed","args":[2],"fields":{"taps":2,"calls":1,"visible":false,"front":1,"back":0},"after":"touch_2","budget_ms":45,"drift_ms":30},
+      {"id":"touch_3","input":"up"},
+      {"id":"ignore","signal":".:routed","args":[2],"fields":{"taps":2,"calls":1,"visible":false,"front":2,"back":0},"after":"touch_3","budget_ms":45,"drift_ms":30},
+      {"id":"touch_4","input":"down"},
+      {"id":"exposed","signal":".:routed","args":[3],"fields":{"taps":2,"calls":1,"visible":false,"front":2,"back":1},"after":"touch_4","budget_ms":45,"drift_ms":30},
+      {"id":"touch_5","input":"up"},
+      {"id":"last","signal":".:routed","args":[3],"fields":{"taps":2,"calls":1,"visible":false,"front":2,"back":2},"after":"touch_5","budget_ms":45,"drift_ms":30}
+    ]
+  },
+  "render_hz": 45
+}

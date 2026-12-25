@@ -1,0 +1,11 @@
+{
+  "id":"noise",
+  "depends":["resources"],
+  "types":{
+    "Noise":{"abstract":true,"methods":"get_noise_1d get_noise_2d get_noise_2dv"},
+    "FastNoiseLite":{"constructible":true,
+      "properties":"noise_type seed frequency fractal_type fractal_octaves fractal_gain fractal_lacunarity",
+      "methods":"get_noise_type set_noise_type get_seed set_seed get_frequency set_frequency"}
+  },
+  "limits":["Runtime smooth simplex and Perlin 1D/2D sampling, with no fractal or FBM. No domain warping. Authored static NoiseTexture2D uses stock Godot rasterization."]
+}

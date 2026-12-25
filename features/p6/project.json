@@ -1,0 +1,9 @@
+{
+  "id":"project",
+  "types":{"SceneTree":{
+    "readonly":"root",
+    "signals":"physics_frame process_frame",
+    "properties":"paused physics_interpolation",
+    "methods":"create_timer set_pause is_paused change_scene_to_node unload_current_scene get_nodes_in_group get_first_node_in_group get_node_count_in_group has_group set_physics_interpolation_enabled is_physics_interpolation_enabled get_root"
+  }}
+}

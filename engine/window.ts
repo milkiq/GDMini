@@ -1,0 +1,82 @@
+import {Node,canvasViewport} from './tree.js'
+import {Viewport2D} from './viewport.js'
+import {Vector2i} from './value.js'
+import {Texture2D} from './resources.js'
+import {Signal} from './object.js'
+import {Transform2D} from './affine.js'
+
+// A Viewport is a scene node. Viewport2D remains the small service used by
+// standalone and single-canvas projects, including builds without Window.
+export abstract class Viewport extends Node {
+  readonly [canvasViewport]:Viewport2D
+  readonly size_changed=new Signal(this)
+  readonly gui_focus_changed=new Signal<[Node]>(this)
+  disable_3d=false
+  transparent_bg=false
+  handle_input_locally=true
+  msaa_2d=0
+  constructor(view=new Viewport2D()){
+    super()
+    this[canvasViewport]=view
+    view.resized=()=>this.size_changed.emit()
+    view.guiFocusChanged=node=>this.gui_focus_changed.emit(node as Node)
+  }
+  // An offscreen target has its own local pixels, without window margins.
+  get_final_transform(){return new Transform2D()}
+  get_canvas_transform(){return Transform2D.fromAffine(this[canvasViewport].canvasTransform)}
+  get_visible_rect(){return this[canvasViewport].rect}
+  get_camera_2d(){return this[canvasViewport].camera}
+  gui_get_focus_owner(){return this[canvasViewport].guiOwner?.()??null}
+  gui_release_focus(){this[canvasViewport].guiRelease?.()}
+  get_mouse_position(){return this[canvasViewport].mousePosition}
+  set_input_as_handled(){this[canvasViewport].set_input_as_handled()}
+  is_input_handled(){return this[canvasViewport].is_input_handled()}
+  get physics_object_picking(){return this[canvasViewport].physics_object_picking}
+  set physics_object_picking(value:boolean){this[canvasViewport].physics_object_picking=value}
+  get physics_object_picking_sort(){return this[canvasViewport].physics_object_picking_sort}
+  set physics_object_picking_sort(value:boolean){this[canvasViewport].physics_object_picking_sort=value}
+  get physics_object_picking_first_only(){return this[canvasViewport].physics_object_picking_first_only}
+  set physics_object_picking_first_only(value:boolean){this[canvasViewport].physics_object_picking_first_only=value}
+  get_size(){const {x,y}=this[canvasViewport].size;return new Vector2i(x,y)}
+}
+
+export class Window extends Viewport {
+  override get_final_transform(){
+    // DisplayServer and the draw pass include the letterbox offset. Project
+    // CanvasItems to the same backing pixels before subtracting a pointer.
+    const matrix=this[canvasViewport].display?.matrix
+    return matrix?Transform2D.fromAffine(matrix):super.get_final_transform()
+  }
+  get_size(){
+    const display=this[canvasViewport].display
+    return display?new Vector2i(display.pixelWidth,display.pixelHeight):super.get_size()
+  }
+  get position(){return new Vector2i()}
+  get_position(){return this.position}
+  get size(){return this.get_size()}
+}
+
+let serial=0
+export class ViewportTexture extends Texture2D {
+  constructor(readonly viewport?:SubViewport,readonly viewport_path=''){
+    super('',viewport?'viewport://'+(++serial):'',viewport?.size.x??0,viewport?.size.y??0)
+  }
+}
+
+export class SubViewport extends Viewport {
+  render_target_clear_mode=0
+  render_target_update_mode=2
+  #texture?:ViewportTexture
+  constructor(){
+    super(new Viewport2D(512,512))
+    this.physics_object_picking=false
+  }
+  get size(){return this.get_size()}
+  set size(v:Vector2i){this.set_size(v)}
+  set_size(v:Vector2i){
+    if(!Number.isSafeInteger(v.x)||!Number.isSafeInteger(v.y)||v.x<2||v.y<2)throw RangeError('SubViewport size')
+    this[canvasViewport].resize(v.x,v.y)
+    if(this.#texture)Object.assign(this.#texture,{width:v.x,height:v.y})
+  }
+  get_texture(path=''){return this.#texture??=new ViewportTexture(this,path)}
+}

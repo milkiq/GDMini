@@ -1,0 +1,31 @@
+[gd_scene format=3]
+[ext_resource type="Script" path="res://routes.gd" id="1"]
+[ext_resource type="Script" path="res://button.gd" id="2"]
+[node name="World" type="Node2D"]
+script = ExtResource("1")
+[node name="Hud" type="CanvasLayer" parent="."]
+layer = 3
+offset = Vector2(16,8)
+[node name="Button" type="ColorRect" parent="Hud"]
+offset_left = 96.0
+offset_top = 40.0
+offset_right = 160.0
+offset_bottom = 88.0
+color = Color(0.92,0.58,0.12,1)
+script = ExtResource("2")
+[node name="Back" type="ColorRect" parent="."]
+z_index = 10
+offset_left = 40.0
+offset_top = 24.0
+offset_right = 152.0
+offset_bottom = 120.0
+color = Color(0.17,0.65,0.26,1)
+[node name="Front" type="ColorRect" parent="."]
+offset_left = 64.0
+offset_top = 32.0
+offset_right = 208.0
+offset_bottom = 112.0
+color = Color(0.17,0.38,0.86,1)
+[connection signal="gui_input" from="Hud/Button" to="." method="intercept"]
+[connection signal="gui_input" from="Back" to="." method="on_back"]
+[connection signal="gui_input" from="Front" to="." method="on_front"]

@@ -1,0 +1,14 @@
+msgid ""
+msgstr ""
+"Language: fr\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "save"
+msgstr "Sauvegarder"
+
+msgctxt "noun"
+msgid "save"
+msgstr "Sauvegarde"
+
+msgid "__proto__"
+msgstr "Texte"

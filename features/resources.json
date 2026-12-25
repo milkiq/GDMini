@@ -1,0 +1,11 @@
+{
+  "id":"resources",
+  "depends":["core"],
+  "types":{
+    "PackedScene":{"abstract":true,"methods":"instantiate"},
+    "Resource":{"abstract":true,"readonly":"resource_path"},
+    "Texture2D":{"abstract":true},
+    "ResourceLoader":{"abstract":true,"methods":"load exists has_cached"}
+  },
+  "limits":["External PackedScene, PNG and RectangleShape2D .tres","Synchronous load requires a packaged constant key","Only CACHE_MODE_REUSE and non-editor instantiation"]
+}

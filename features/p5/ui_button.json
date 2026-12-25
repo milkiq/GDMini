@@ -1,0 +1,24 @@
+{
+  "id": "ui_button",
+  "depends": [
+    "control",
+    "touch",
+    "fonts"
+  ],
+  "types": {
+    "BaseButton": {
+      "abstract": true,
+      "properties": "disabled toggle_mode button_pressed action_mode",
+      "methods": "press set_pressed set_pressed_no_signal is_pressed set_toggle_mode is_toggle_mode set_disabled is_disabled set_action_mode get_action_mode get_draw_mode",
+      "virtuals": "_pressed _toggled",
+      "signals": "pressed button_up button_down toggled"
+    },
+    "Button": {
+      "properties": "text flat alignment",
+      "methods": "set_text get_text set_flat is_flat set_text_alignment get_text_alignment"
+    }
+  },
+  "limits": [
+    "Single-line touch buttons, release or press, toggle, cancel and disabled state. No hover, drag, shortcuts, ButtonGroup, icons or focus navigation."
+  ]
+}

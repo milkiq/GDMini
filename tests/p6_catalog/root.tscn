@@ -1,0 +1,24 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://root.gd" id="1"]
+[ext_resource type="Script" path="res://card.gd" id="2"]
+[ext_resource type="Resource" path="res://card.tres" id="3"]
+[ext_resource type="PackedScene" path="res://gate.tscn" id="4"]
+
+[sub_resource type="Resource" id="Resource_spare"]
+script = ExtResource("2")
+amount = 6
+
+[node name="Board" type="Node"]
+script = ExtResource("1")
+stages = Array[PackedScene]([ExtResource("4"), ExtResource("4")])
+selected = ExtResource("3")
+spare = SubResource("Resource_spare")
+cards = Array[ExtResource("2")]([ExtResource("3"), SubResource("Resource_spare")])
+
+[node name="GateInstance" parent="." instance=ExtResource("4")]
+
+[node name="Flag" parent="GateInstance" index="0"]
+process_priority = 8
+
+[editable path="GateInstance"]

@@ -1,0 +1,5 @@
+{
+  "id":"marker",
+  "depends":["canvas"],
+  "types":{"Marker2D":{"properties":"gizmo_extents","methods":"get_gizmo_extents set_gizmo_extents"}}
+}

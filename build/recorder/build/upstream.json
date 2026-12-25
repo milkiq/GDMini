@@ -1,0 +1,17 @@
+{
+  "version": "4.8-stable",
+  "sha": "6b1d9928daae3867beddb1110a99468b4b09cf34",
+  "methods": 89,
+  "files": {
+    "gdscript_codegen.h": "e202f3ed1424a51cc400ec1f0021c1d915c36002102a910f25af45635099a16a",
+    "gdscript_byte_codegen.h": "a9c8d4a7833be57b3b96fc0a1493ae003e8593a2879173cc2fc0eaf633c5e617",
+    "gdscript_compiler.cpp": "211bff1450e09785a59b0db958294e967c0bb4343df315cb813063ec71415d2f",
+    "gdscript_byte_codegen.cpp": "f4429646b2ebf81445aae699645c686a62927d8d5631a739f00b053bbc6330c9",
+    "gdscript_analyzer.cpp": "a48fa30f3db224a46e469923650f2f8a0b9e42c988088ddf3bc59ecf3dd1e8e5",
+    "gdscript_parser.cpp": "9cb6df5db7842553f70dfc81c237506f5f1e7002eb6c7a0d98a7d55b74fdb850",
+    "gdscript.h": "539628b4900b1d0b4be33178f875cc70be491e7def7a0dff1fa26db760ba5c7b",
+    "gdscript_function.h": "5d0f77e9669e2906abe05228c05389a5cf795bf6a29006066e205199c23f77fd",
+    "SCsub": "f1298c11c276c05a988ea6da422778485e7095a087cc872fdf42efbc8bbfd8cf",
+    "config.py": "d4b684b463b0f1faab79da71a8c4ce0aec0ecfdf4717ebe0d7347703e4ae1ec9"
+  }
+}

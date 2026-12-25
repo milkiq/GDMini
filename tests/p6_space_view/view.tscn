@@ -1,0 +1,32 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://rig.gd" id="1"]
+
+[node name="Rig" type="Node2D"]
+script = ExtResource("1")
+
+[node name="Camera" type="Camera2D" parent="."]
+process_callback = 0
+physics_interpolation_mode = 1
+position = Vector2(120,80)
+editor_draw_limits = true
+
+[node name="Actor" type="Node2D" parent="."]
+position = Vector2(64,50)
+
+[node name="Marker" type="Polygon2D" parent="Actor"]
+position = Vector2(20,0)
+color = Color(0,1,0,1)
+polygon = PackedVector2Array(-4,-4,4,-4,4,4,-4,4)
+
+[node name="Raw" type="Polygon2D" parent="Actor"]
+position = Vector2(0,-16)
+physics_interpolation_mode = 2
+color = Color(1,0,0,1)
+polygon = PackedVector2Array(-4,-4,4,-4,4,4,-4,4)
+
+[node name="Free" type="Polygon2D" parent="Actor"]
+position = Vector2(145,112)
+top_level = true
+color = Color(0,0,1,1)
+polygon = PackedVector2Array(-4,-4,4,-4,4,4,-4,4)

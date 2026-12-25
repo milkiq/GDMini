@@ -1,0 +1,157 @@
+[gd_scene format=4]
+
+[ext_resource type="Texture2D" path="res://contrast.png" id="image"]
+
+[sub_resource type="AtlasTexture" id="atlas1"]
+atlas = ExtResource("image")
+region = Rect2(4,4,4,4)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="atlas0"]
+atlas = ExtResource("image")
+region = Rect2(4,4,4,4)
+filter_clip = false
+
+[sub_resource type="TileSetAtlasSource" id="source0"]
+texture = ExtResource("image")
+texture_region_size = Vector2i(4,4)
+use_texture_padding = true
+1:1/0 = 0
+
+[sub_resource type="TileSet" id="set0"]
+tile_size = Vector2i(4,4)
+uv_clipping = false
+sources/0 = SubResource("source0")
+
+[sub_resource type="TileSetAtlasSource" id="source1"]
+texture = ExtResource("image")
+texture_region_size = Vector2i(4,4)
+use_texture_padding = false
+1:1/0 = 0
+
+[sub_resource type="TileSet" id="set1"]
+tile_size = Vector2i(4,4)
+uv_clipping = false
+sources/0 = SubResource("source1")
+
+[sub_resource type="TileSetAtlasSource" id="source2"]
+texture = ExtResource("image")
+texture_region_size = Vector2i(4,4)
+use_texture_padding = false
+1:1/0 = 0
+
+[sub_resource type="TileSet" id="set2"]
+tile_size = Vector2i(4,4)
+uv_clipping = true
+sources/0 = SubResource("source2")
+
+[sub_resource type="TileSetAtlasSource" id="source3"]
+texture = ExtResource("image")
+texture_region_size = Vector2i(4,4)
+use_texture_padding = true
+1:1/0 = 0
+
+[sub_resource type="TileSet" id="set3"]
+tile_size = Vector2i(4,4)
+uv_clipping = true
+sources/0 = SubResource("source3")
+
+[node name="Screen" type="Node2D"]
+
+[node name="Atlas0" type="Sprite2D" parent="."]
+position = Vector2(4,4)
+scale = Vector2(4.25,3.75)
+centered = false
+texture = SubResource("atlas1")
+
+[node name="Atlas1" type="Sprite2D" parent="."]
+position = Vector2(30,4)
+scale = Vector2(4.25,3.75)
+centered = false
+texture = SubResource("atlas0")
+
+[node name="Atlas2" type="Sprite2D" parent="."]
+position = Vector2(56,4)
+scale = Vector2(4.25,3.75)
+centered = false
+texture = SubResource("atlas1")
+flip_h = true
+flip_v = true
+modulate = Color(0.5,0.75,0.25,1)
+
+[node name="Atlas3" type="Sprite2D" parent="."]
+position = Vector2(82,4)
+scale = Vector2(4.25,3.75)
+centered = false
+texture = SubResource("atlas0")
+flip_h = true
+flip_v = true
+modulate = Color(0.5,0.75,0.25,1)
+
+[node name="Region0" type="Sprite2D" parent="."]
+position = Vector2(4,26)
+scale = Vector2(4.25,3.75)
+centered = false
+texture = ExtResource("image")
+region_enabled = true
+region_rect = Rect2(4,4,4,4)
+region_filter_clip_enabled = true
+
+[node name="Region1" type="Sprite2D" parent="."]
+position = Vector2(30,26)
+scale = Vector2(4.25,3.75)
+centered = false
+texture = ExtResource("image")
+region_enabled = true
+region_rect = Rect2(4,4,4,4)
+region_filter_clip_enabled = false
+
+[node name="Region2" type="Sprite2D" parent="."]
+position = Vector2(56,26)
+scale = Vector2(4.25,3.75)
+centered = false
+texture = ExtResource("image")
+region_enabled = true
+region_rect = Rect2(4,4,4,4)
+region_filter_clip_enabled = true
+flip_h = true
+flip_v = true
+modulate = Color(0.5,0.75,0.25,1)
+
+[node name="Region3" type="Sprite2D" parent="."]
+position = Vector2(82,26)
+scale = Vector2(4.25,3.75)
+centered = false
+texture = ExtResource("image")
+region_enabled = true
+region_rect = Rect2(4,4,4,4)
+region_filter_clip_enabled = false
+flip_h = true
+flip_v = true
+modulate = Color(0.5,0.75,0.25,1)
+
+[node name="Tiles0" type="TileMapLayer" parent="."]
+position = Vector2(4,48)
+scale = Vector2(4.25,3.75)
+tile_map_data = PackedByteArray("AAAAAAAAAAABAAEAAAABAAAAAAABAAEAABACAAAAAAABAAEAACADAAAAAAABAAEAAEAEAAAAAAABAAEAAHA=")
+tile_set = SubResource("set0")
+
+[node name="Tiles1" type="TileMapLayer" parent="."]
+position = Vector2(4,70)
+scale = Vector2(4.25,3.75)
+tile_map_data = PackedByteArray("AAAAAAAAAAABAAEAAAABAAAAAAABAAEAABACAAAAAAABAAEAACADAAAAAAABAAEAAEAEAAAAAAABAAEAAHA=")
+tile_set = SubResource("set1")
+
+[node name="Tiles2" type="TileMapLayer" parent="."]
+position = Vector2(4,92)
+scale = Vector2(4.25,3.75)
+tile_map_data = PackedByteArray("AAAAAAAAAAABAAEAAAABAAAAAAABAAEAABACAAAAAAABAAEAACADAAAAAAABAAEAAEAEAAAAAAABAAEAAHA=")
+tile_set = SubResource("set2")
+modulate = Color(0.5,0.75,0.25,1)
+
+[node name="Tiles3" type="TileMapLayer" parent="."]
+position = Vector2(4,114)
+scale = Vector2(4.25,3.75)
+tile_map_data = PackedByteArray("AAAAAAAAAAABAAEAAAABAAAAAAABAAEAABACAAAAAAABAAEAACADAAAAAAABAAEAAEAEAAAAAAABAAEAAHA=")
+tile_set = SubResource("set3")
+modulate = Color(0.5,0.75,0.25,1)

@@ -1,0 +1,6 @@
+{
+  "id": "sprite_sheet",
+  "depends": ["sprite"],
+  "types": {},
+  "limits": ["Only in-bounds image rectangles and positive integer grids."]
+}

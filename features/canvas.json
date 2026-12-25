@@ -1,0 +1,16 @@
+{
+  "id": "canvas",
+  "depends": ["core"],
+  "builtins": {"Rect2.has_point":3190634762},
+  "types": {
+    "CanvasItem": {
+      "abstract": true,
+      "methods": "show hide is_visible_in_tree make_canvas_position_local get_viewport_rect",
+      "properties": "modulate self_modulate visible z_index z_as_relative show_behind_parent texture_filter"
+    },
+    "Node2D": {
+      "methods": "translate rotate to_local to_global",
+      "properties": "position rotation rotation_degrees scale global_position"
+    }
+  }
+}

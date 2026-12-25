@@ -1,0 +1,11 @@
+{
+  "id":"y_sort",
+  "depends":["canvas"],
+  "types":{},
+  "members":{
+    "CanvasItem.y_sort_enabled":"y_sort",
+    "CanvasItem.set_y_sort_enabled":"y_sort",
+    "CanvasItem.is_y_sort_enabled":"y_sort"
+  },
+  "limits":["Y sorting follows local axes of the enabled subtree. Final Z and canvas ordering have priority."]
+}

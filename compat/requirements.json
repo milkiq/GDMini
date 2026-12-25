@@ -1,0 +1,312 @@
+{
+  "project.event_reentry": {
+    "groups":"reentry","visual":true,"events":"Session:notice",
+    "members":"SceneTree.change_scene_to_file SceneTree.change_scene_to_packed PackedScene.instantiate",
+    "fields":"initialized visits score changes break on_stage a b result",
+    "anchors":"west east away west_again east_again back","timed":"away back"
+  },
+  "project.reentry": {
+    "groups":"relay",
+    "members":"Node.get_tree SceneTree.current_scene SceneTree.scene_changed SceneTree.change_scene_to_file SceneTree.change_scene_to_packed",
+    "fields":"visits leaves changed initialized score result alive gap phase interval",
+    "events":"Session:notice","visual":true
+  },
+  "project.inheritance": {
+    "groups":"relay","members":"PackedScene.instantiate ResourceLoader.load",
+    "fields":"inherit score a b shared","events":"Session:notice","visual":true
+  },
+  "project.uid_cache_reload": {
+    "groups":"gallery",
+    "members":"SceneTree.reload_current_scene Resource.resource_path ResourceLoader.has_cached ResourceLoader.exists ResourceLoader.load PackedScene.instantiate",
+    "fields":"open close mount same cached count a b path texture age",
+    "events":"Book:mark","visual":true
+  },
+  "input.project_actions": {
+    "groups":"gallery","inputs":true,"visual":true,"events":"Book:mark",
+    "members":"InputMap.has_action Input.is_action_pressed Input.is_action_just_pressed Input.is_action_just_released Input.get_action_strength Input.get_axis",
+    "fields":"ready presses releases down strength axis a"
+  },
+  "input.virtual_actions": {
+    "groups":"virtual","inputs":true,"visual":true,"events":".:activated .:released",
+    "members":"Input.action_press Input.action_release Input.get_action_strength Input.is_action_pressed Input.is_action_just_pressed Input.is_action_just_released",
+    "fields":"amount held pressed released x","anchors":"press activate release stop","timed":"activate stop"
+  },
+  "input.virtual_deadline": {"groups":"virtual.fps60","anchors":"activate","timed":"activate","fault":"response"},
+  "object.queued_validity": {"groups":"validity","members":"@GlobalScope.is_instance_valid","fields":"pending valid calls","events":"Target:tree_exited Pulse:timeout"},
+  "tree.enter_ready_exit": {
+    "groups": "lifecycle",
+    "members": "Node.ready Node.tree_entered Node.tree_exiting Node.tree_exited Node.child_entered_tree Node.child_exiting_tree Node._enter_tree Node._ready Node._exit_tree",
+    "events": "Branch:ready Branch:tree_entered Branch:tree_exiting Branch:tree_exited .:child_entered_tree .:child_exiting_tree Branch:mark",
+    "fields": "ready"
+  },
+  "tree.detach_reattach": {
+    "groups": "lifecycle",
+    "members": "Node.add_child Node.remove_child Node.request_ready Node.name",
+    "fields": "branch ready",
+    "events": "Branch:tree_entered Branch:ready"
+  },
+  "tree.removal": {
+    "groups": "lifecycle deferred",
+    "members": "Node.queue_free Object.is_queued_for_deletion",
+    "events": "*"
+  },
+  "queue.recursive": {
+    "groups": "deferred",
+    "members": "Object.call_deferred",
+    "fields": "total child",
+    "events": "Part:mark Part:tree_exited"
+  },
+  "signal.args_deferred_once": {"groups":"deferred","events":"Part:changed .:mark","fields":"total"},
+  "signal.connect_reentrant_disconnect": {"groups":"signal","events":".:mark .:pulse","fields":"total"},
+  "tree.relative_queries": {
+    "groups": "ordering",
+    "members": "Node.get_child Node.get_node_or_null Node.get_parent Node.get_child_count Node.is_inside_tree Node.is_node_ready",
+    "fields": "ready"
+  },
+  "tree.priority_enable": {
+    "groups": "ordering",
+    "members": "Node.set_process Node.is_processing Node.set_physics_process Node.is_physics_processing Node.process_priority Node.process_physics_priority",
+    "fields": "a b i j",
+    "events": "Alpha:observed Beta:observed"
+  },
+  "frames.multirate": {
+    "groups": "clocks",
+    "members": "Node._physics_process Node._process",
+    "fields": "step render seconds",
+    "events": "Fixed:timeout Idle:timeout"
+  },
+  "timer.idle_physics": {
+    "groups": "clocks",
+    "members": "Timer.timeout Timer.process_callback",
+    "events": "Fixed:timeout Idle:timeout",
+    "fields": "fixed idle"
+  },
+  "timer.auto_repeat": {
+    "groups": "switch",
+    "members": "Timer.wait_time Timer.autostart Timer.timeout",
+    "events": "Pulse:timeout",
+    "fields": "beats rot",
+    "visual": true,
+    "fault": "timer"
+  },
+  "timer.pause_restart_stop": {
+    "groups": "timer_control",
+    "members": "Timer.start Timer.stop Timer.is_stopped Timer.paused Timer.time_left Timer.one_shot",
+    "events": "Clock:timeout",
+    "fields": "time hits stopped pause period auto mode single"
+  },
+  "node2d.transform": {
+    "groups": "transforms",
+    "members": "CanvasItem.show CanvasItem.hide CanvasItem.visible Node2D.global_position Node2D.scale Node2D.position",
+    "fields": "x y own shown",
+    "visual": true
+  },
+  "node2d.motion_no_contacts": {
+    "groups": "motion",
+    "members": "CharacterBody2D.move_and_slide CharacterBody2D.get_position_delta CharacterBody2D.get_last_motion CharacterBody2D.velocity",
+    "fields": "x y last delta hit vx",
+    "visual": true
+  },
+  "scene.per_instance": {"groups":"instances","members":"Node2D.translate","fields":"a b east west","visual":true},
+  "canvas.polygon": {
+    "groups": "modern",
+    "members": "Node.get_node Node2D.rotate Node2D.rotation Polygon2D.polygon Polygon2D.color",
+    "fields": "x y angle",
+    "visual": true,
+    "fault": "shift"
+  },
+  "canvas.texture_share": {
+    "groups": "textures",
+    "members": "Sprite2D.texture",
+    "fields": "x s x2 s2",
+    "visual": true,
+    "fault": "seam"
+  },
+  "canvas.sprite_anchor": {
+    "groups": "sprite_offset",
+    "members": "Sprite2D.offset Sprite2D.centered",
+    "fields": "corner center x y",
+    "visual": true
+  },
+  "input.viewport": {
+    "groups": "pointer",
+    "members": "Node._input Node.set_process_input Node.is_processing_input InputEventScreenTouch.position InputEventScreenTouch.index InputEventScreenTouch.pressed InputEventScreenTouch.canceled",
+    "fields": "px py index hits up enabled cancel",
+    "inputs": true,
+    "visual": true
+  },
+  "script.single_double_precision":{"groups":"precision","fields":"x boundary scalar"},
+  "script.typed_init_copy": {"groups":"values","fields":"a b c d py init ready q"},
+  "behavior.glide": {
+    "groups":"glide","inputs":true,"visual":true,"events":".:started .:finished",
+    "fields":"steps running x y","anchors":"press moving arrive release","timed":"moving arrive","tracks":"cursor"
+  },
+  "behavior.motion_guard":{"groups":"glide.fps60","tracks":"cursor","fault":"desync"},
+  "behavior.action": {
+    "groups": "action",
+    "inputs": true,
+    "visual": true,
+    "anchors": "press hit move arrive release stop",
+    "timed": "move arrive stop"
+  },
+  "behavior.response_guard": {"groups":"action.fps60","anchors":"move","fault":"response","timed":"move"},
+  "viewport.external_target": {
+    "groups": "aim",
+    "members": "CanvasItem.make_canvas_position_local Node2D.to_global Node2D.to_local Camera2D.zoom Camera2D.offset",
+    "fields": "lx ly wx wy rx ry hits tries cx cy current flag",
+    "events": ".:checked .:moved",
+    "anchors": "center camera left inner_right right bottom outer bar",
+    "timed": "center camera left inner_right right bottom outer bar",
+    "picks": "center left inner_right right bottom outer bar",
+    "inputs": true,
+    "visual": true
+  },
+  "viewport.inverse_guard": {
+    "groups": "aim.dpr3",
+    "anchors": "center",
+    "fault": "mispoint",
+    "picks": "center"
+  },
+  "camera.selection": {
+    "groups": "cameras",
+    "members": "Camera2D.enabled Camera2D.is_current Camera2D.make_current Camera2D.get_screen_center_position Camera2D.anchor_mode Camera2D.ignore_rotation Camera2D.limit_enabled Camera2D.limit_left Camera2D.limit_top Camera2D.limit_right Camera2D.limit_bottom Node2D.rotation_degrees",
+    "fields": "cx cy primary secondary enabled rot",
+    "events": ".:changed",
+    "timed": "swap rotate origin clamp small unlimited restore",
+    "inputs": true,
+    "visual": true
+  },
+  "camera.update_order": {
+    "groups": "follow",
+    "members": "Camera2D.force_update_scroll Camera2D.get_screen_center_position CanvasItem.make_canvas_position_local",
+    "fields": "previous immediate next local",
+    "events": ".:changed",
+    "timed": "parent forced offset deferred",
+    "inputs": true,
+    "visual": true
+  },
+  "canvas.composition": {
+    "groups": "stack",
+    "members": "CanvasItem.is_visible_in_tree CanvasItem.z_index CanvasItem.z_as_relative CanvasItem.show_behind_parent CanvasLayer.layer CanvasLayer.offset CanvasLayer.rotation CanvasLayer.scale CanvasLayer.visible",
+    "fields": "tab badge x y z behind relative layer",
+    "events": ".:changed",
+    "timed": "front absolute overlay hide turn show",
+    "inputs": true,
+    "visual": true
+  },
+  "canvas.sampling": {
+    "groups": "sampling",
+    "members": "CanvasItem.texture_filter Sprite2D.flip_h Sprite2D.flip_v Sprite2D.get_rect",
+    "fields": "h v filter parent x y",
+    "events": ".:changed",
+    "timed": "mirror both linear override inherit",
+    "inputs": true,
+    "visual": true
+  },
+  "control.anchor_clip": {
+    "groups": "panels",
+    "members": "CanvasItem.get_viewport_rect Control.clip_contents Control.layout_mode Control.anchors_preset Control.anchor_left Control.anchor_top Control.anchor_right Control.anchor_bottom Control.offset_left Control.offset_top Control.offset_right Control.offset_bottom Control.grow_horizontal Control.grow_vertical ColorRect.color Control.get_rect Control.get_global_rect Rect2.has_point",
+    "fields": "x width clipped inside raw edge view",
+    "events": "Pad:tapped .:bubble",
+    "inputs": true,
+    "visual": true
+  },
+  "control.propagation": {
+    "groups": "panels",
+    "members": "Control.accept_event Control._gui_input Control.mouse_filter",
+    "fields": "panel button up lx ly shown",
+    "anchors": "outside no_focus",
+    "timed": "pad captured edge up_edge near unclip extended hide parent final",
+    "events": "Pad:tapped .:bubble",
+    "inputs": true,
+    "visual": true
+  },
+  "control.transform": {
+    "groups": "layout",
+    "members": "Control.custom_minimum_size Control.position Control.size Control.global_position Control.rotation Control.scale Control.pivot_offset Control.clip_contents Control._gui_input",
+    "fields": "x y w h cx cy hits min clip",
+    "events": ".:changed",
+    "timed": "grow cropped unclip pivot restore",
+    "inputs": true,
+    "visual": true
+  },
+  "control.presets": {
+    "groups": "anchors",
+    "members": "Control.anchors_preset Control.layout_mode Control.size Control.anchor_left Control.anchor_right Control.grow_horizontal Control.custom_minimum_size",
+    "fields": "x y w h left right grow mode preset",
+    "events": ".:changed",
+    "timed": "center parent push fill wide fixed end",
+    "inputs": true,
+    "visual": true
+  },
+  "control.clip_guard": {"groups":"panels","visual":true,"fault":"clip"},
+  "canvas.sampler_guard": {"groups":"sampling","visual":true,"fault":"sampler"},
+  "control.routing": {
+    "groups": "routes",
+    "members": "Control.gui_input Control.accept_event Control._gui_input Control.mouse_filter",
+    "fields": "taps front back calls visible",
+    "events": ".:routed",
+    "timed": "consumed captured reverse ignore exposed last",
+    "inputs": true,
+    "visual": true
+  },
+  "area.directed_pairs": {
+    "groups": "filters",
+    "members": "CollisionObject2D.collision_layer CollisionObject2D.collision_mask CollisionObject2D.get_collision_layer_value CollisionObject2D.get_collision_mask_value CollisionObject2D.set_collision_layer_value CollisionObject2D.set_collision_mask_value Area2D.monitoring Area2D.monitorable Area2D.get_overlapping_areas Area2D.has_overlapping_areas Array.size CollisionShape2D.disabled CollisionShape2D.shape RectangleShape2D.size CanvasItem.self_modulate",
+    "fields": "count hits exits flags reverse inside shown",
+    "events": "Gate:area_entered Gate:area_exited",
+    "visual": true
+  },
+  "area.touch_round": {
+    "groups": "passage",
+    "members": "Area2D.area_entered Area2D.area_exited Area2D.overlaps_area Area2D.has_overlapping_areas",
+    "fields": "x y lit inside entries exits",
+    "events": "Gate:area_entered Gate:area_exited .:passed",
+    "timed": "contact pass finish",
+    "tracks": "token",
+    "inputs": true,
+    "visual": true
+  },
+  "area.delivery_guard": {
+    "groups": "passage.fps60",
+    "fault": "contact",
+    "timed": "contact",
+    "visual": true
+  },
+  "area.pose_guard": {
+    "groups": "passage.fast",
+    "fault": "desync",
+    "tracks": "token",
+    "visual": true
+  },
+  "area.external_project": {
+    "groups": "pong miss",
+    "members": "CanvasItem.modulate String.to_lower @GlobalScope.clamp Input.get_action_strength",
+    "fields": "left right x y speed",
+    "events": "Ball:area_entered Ball:area_exited",
+    "visual": true,
+    "inputs": true
+  },
+  "area.reflection_and_reset": {
+    "groups": "pong",
+    "members": "Vector2.normalized @GlobalScope.randf",
+    "fields": "dx dy x y",
+    "timed": "racket reflect score reset second",
+    "visual": true
+  },
+  "area.miss_limits": {
+    "groups": "miss",
+    "fields": "left right x y",
+    "timed": "out restart",
+    "visual": true,
+    "inputs": true
+  },
+  "input.pad_strength": {
+    "groups": "analog",
+    "members": "Input.get_action_strength Input.is_action_pressed Input.get_axis @GlobalScope.seed @GlobalScope.randf",
+    "fields": "north south direction held other sample",
+    "visual": true,
+    "inputs": true
+  },
+  "area.shared_shape": {"groups":"rotor","members":"RectangleShape2D.size CollisionShape2D.shape","fields":"width active shown offset shared","events":"Carrier/Scanner:area_entered Carrier/Scanner:area_exited","visual":true}
+}

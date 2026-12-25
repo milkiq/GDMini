@@ -1,0 +1,96 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://window.gd" id="1"]
+[ext_resource type="Shader" path="res://stamp.gdshader" id="2"]
+[ext_resource type="Shader" path="res://lens.gdshader" id="3"]
+[ext_resource type="Shader" path="res://orientation.gdshader" id="4"]
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_stone"]
+seed = 57
+frequency = 0.13
+
+[sub_resource type="NoiseTexture2D" id="NoiseTexture2D_stone"]
+width = 16
+height = 16
+generate_mipmaps = false
+noise = SubResource("FastNoiseLite_stone")
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_stamp"]
+shader = ExtResource("2")
+shader_parameter/enamel = Color(1,0.5,0.25,1)
+shader_parameter/edge = 0.25
+shader_parameter/stone = SubResource("NoiseTexture2D_stone")
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_lens"]
+shader = ExtResource("3")
+shader_parameter/offset = 0.5
+
+[sub_resource type="ViewportTexture" id="ViewportTexture_flags"]
+viewport_path = NodePath("Surface")
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_flags"]
+shader = ExtResource("4")
+shader_parameter/grain = SubResource("NoiseTexture2D_stone")
+
+[node name="Window" type="Node2D"]
+script = ExtResource("1")
+stamp = SubResource("ShaderMaterial_stamp")
+
+[node name="Sky" type="ColorRect" parent="."]
+offset_right = 192.0
+offset_bottom = 112.0
+color = Color(0.08,0.32,0.64,1)
+
+[node name="Brush" type="ColorRect" parent="."]
+material = SubResource("ShaderMaterial_stamp")
+offset_left = 13.0
+offset_top = 26.0
+offset_right = 77.0
+offset_bottom = 90.0
+color = Color(0.1,0.8,0.6,1)
+
+[node name="Glass" type="ColorRect" parent="."]
+material = SubResource("ShaderMaterial_lens")
+offset_left = 96.0
+offset_right = 192.0
+offset_bottom = 112.0
+
+[node name="Dot" type="ColorRect" parent="."]
+offset_left = 1.0
+offset_top = 1.0
+offset_right = 8.0
+offset_bottom = 8.0
+color = Color(1,1,1,1)
+
+[node name="Surface" type="SubViewport" parent="."]
+size = Vector2i(64,16)
+transparent_bg = true
+disable_3d = true
+
+[node name="North" type="ColorRect" parent="Surface"]
+offset_right = 64.0
+offset_bottom = 12.0
+color = Color(0.20,0.80,0.20,1)
+
+[node name="South" type="ColorRect" parent="Surface"]
+offset_top = 12.0
+offset_right = 64.0
+offset_bottom = 16.0
+color = Color(0.95,0.15,0.15,1)
+
+[node name="Forward" type="TextureRect" parent="."]
+offset_left = 106.0
+offset_top = 92.0
+offset_right = 170.0
+offset_bottom = 108.0
+texture = SubResource("ViewportTexture_flags")
+material = SubResource("ShaderMaterial_flags")
+
+[node name="Inverted" type="TextureRect" parent="."]
+offset_left = 11.0
+offset_top = 92.0
+offset_right = 75.0
+offset_bottom = 108.0
+texture = SubResource("ViewportTexture_flags")
+material = SubResource("ShaderMaterial_flags")
+flip_v = true

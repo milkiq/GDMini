@@ -1,0 +1,8 @@
+{
+  "id":"canvas",
+  "requires_feature":"materials",
+  "types":{"CanvasItem":{
+    "properties":"material use_parent_material",
+    "methods":"set_material get_material set_use_parent_material get_use_parent_material"
+  }}
+}

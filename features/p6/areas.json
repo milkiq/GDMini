@@ -1,0 +1,13 @@
+{
+  "id":"areas",
+  "types":{
+    "CollisionObject2D":{
+      "properties":"input_pickable",
+      "methods":"set_pickable is_pickable get_collision_layer get_collision_mask set_collision_layer set_collision_mask",
+      "signals":"input_event mouse_entered mouse_exited mouse_shape_entered mouse_shape_exited"
+    },
+    "Area2D":{"methods":"set_monitoring is_monitoring set_monitorable is_monitorable"},
+    "CollisionShape2D":{"methods":"get_shape set_shape is_disabled set_disabled"},
+    "RectangleShape2D":{"methods":"get_size set_size"}
+  }
+}

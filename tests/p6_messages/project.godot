@@ -1,0 +1,8 @@
+config_version=5
+[application]
+config/name="Lexicon"
+run/main_scene="res://board.tscn"
+[internationalization]
+locale/fallback="fr"
+[rendering]
+renderer/rendering_method="gl_compatibility"

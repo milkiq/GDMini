@@ -1,0 +1,12 @@
+{
+  "id": "touch",
+  "depends": [
+    "core"
+  ],
+  "types": {
+    "InputEventScreenTouch": {
+      "abstract": true,
+      "readonly": "position index pressed canceled"
+    }
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "viewport": [1920,1080], "physics_fps": 60,
+  "warmup_ticks": 20, "wait_limit": 2800, "advance_ticks": 16,
+  "start": {"name":"StartButton", "type":"TextureRect"},
+  "dialogue": {"name":"Balloon", "type":"Control"},
+  "continue": {"name":"ToturialButton", "type":"BaseButton"},
+  "actor": {"name":"Player", "type":"CharacterBody2D"},
+  "expected_diagnostics": [
+    {"code":"NULL_RECEIVER","script":"res://stage/test_stage.gd","method":"switch_clip","line":33,"member":"switch_to_clip_by_name"}
+  ],
+  "moves": [
+    {"id":"right-1","ticks":1,"keys":[68]},
+    {"id":"right-4","ticks":3,"keys":[68]},
+    {"id":"right-12","ticks":8,"keys":[68]},
+    {"id":"up-right","ticks":6,"keys":[68,87]},
+    {"id":"up","ticks":6,"keys":[87]},
+    {"id":"release","ticks":3,"keys":[]},
+    {"id":"left","ticks":6,"keys":[65]},
+    {"id":"down","ticks":8,"keys":[83]},
+    {"id":"stop","ticks":5,"keys":[]},
+    {"id":"approach","ticks":80,"keys":[87],"contact":"none"},
+    {"id":"impact","ticks":45,"keys":[87],"contact":"first"},
+    {"id":"slide","ticks":5,"keys":[87],"contact":"held"},
+    {"id":"retreat","ticks":1,"keys":[83],"contact":"none"},
+    {"id":"rest","ticks":4,"keys":[],"contact":"none"}
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "version": 2,
+  "active_when": {
+    "on_screen": ["UIViewport/StageUI/Top/TimePanel"],
+    "hidden": ["CanvasLayer/StartUI","CanvasLayer/ToturialButton","CanvasLayer/EndText"]
+  },
+  "stick": {
+    "mode": "floating",
+    "rect": [0.015,0.49,0.33,0.42],
+    "radius": 0.125,
+    "deadzone": 0.2,
+    "keys": {"left":65,"right":68,"up":87,"down":83}
+  },
+  "buttons": [
+    {
+      "rect": [0.83,0.53,0.12,0.2],
+      "mouse_button": 2,
+      "active_when": {"visible":["UIViewport/StageUI/Down/HBoxContainer/RightButton"]}
+    }
+  ]
+}

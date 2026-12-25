@@ -1,0 +1,11 @@
+{
+  "id": "polygon",
+  "depends": [
+    "canvas"
+  ],
+  "types": {
+    "Polygon2D": {
+      "properties": "polygon color"
+    }
+  }
+}

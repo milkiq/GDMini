@@ -1,0 +1,14 @@
+{
+  "id": "collision_polygon",
+  "depends": ["physics"],
+  "types": {
+    "CollisionPolygon2D": {
+      "properties": "polygon disabled build_mode",
+      "methods": "get_polygon get_build_mode set_disabled is_disabled"
+    }
+  },
+  "limits": [
+    "Solid contours partitioned by Godot on export. Crossings require matching native server primitives. Convex replacements may be assigned at runtime.",
+    "Direct StaticBody2D, CharacterBody2D or Area2D child. No segment chains or one-way surfaces."
+  ]
+}

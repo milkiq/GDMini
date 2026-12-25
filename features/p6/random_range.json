@@ -1,0 +1,6 @@
+{
+  "id":"random_range",
+  "depends":["random"],
+  "types":{},
+  "utilities":{"randf_range":92296394}
+}

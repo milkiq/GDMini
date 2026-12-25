@@ -1,0 +1,10 @@
+{
+  "id":"areas",
+  "requires_feature":"physics",
+  "types":{
+    "Area2D":{
+      "methods":"has_overlapping_bodies get_overlapping_bodies overlaps_body",
+      "signals":"body_entered body_exited"
+    }
+  }
+}

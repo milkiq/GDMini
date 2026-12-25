@@ -1,0 +1,14 @@
+{
+  "id": "timer",
+  "depends": [
+    "core"
+  ],
+  "types": {
+    "Timer": {
+      "methods": "start stop is_stopped",
+      "properties": "wait_time one_shot autostart process_callback paused",
+      "readonly": "time_left",
+      "signals": "timeout"
+    }
+  }
+}

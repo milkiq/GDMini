@@ -1,0 +1,17 @@
+{
+  "id":"physics_interpolation",
+  "depends":["core"],
+  "members":{
+    "Node.physics_interpolation_mode":"physics_interpolation",
+    "Node.get_physics_interpolation_mode":"physics_interpolation",
+    "Node.set_physics_interpolation_mode":"physics_interpolation",
+    "Node.is_physics_interpolated":"physics_interpolation",
+    "Node.is_physics_interpolated_and_enabled":"physics_interpolation",
+    "Node.reset_physics_interpolation":"physics_interpolation",
+    "SceneTree.physics_interpolation":"physics_interpolation",
+    "SceneTree.set_physics_interpolation_enabled":"physics_interpolation",
+    "SceneTree.is_physics_interpolation_enabled":"physics_interpolation"
+  },
+  "types":{},
+  "limits":["Each CanvasItem interpolates its local transform. Current world transforms remain authoritative for collision and script queries."]
+}

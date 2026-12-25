@@ -1,0 +1,11 @@
+{
+  "id":"masks",
+  "depends":["canvas"],
+  "types":{},
+  "members":{
+    "CanvasItem.clip_children":"masks",
+    "CanvasItem.get_clip_children_mode":"masks",
+    "CanvasItem.set_clip_children_mode":"masks"
+  },
+  "limits":["Single-command alpha mask in an opaque viewport. Same canvas and absolute Z only. No nested groups, sorted mask owners, additive compositing or custom material within the group."]
+}

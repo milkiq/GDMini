@@ -1,0 +1,6 @@
+[gd_scene format=3 uid="uid://cp7njr3kkvbe"]
+[ext_resource type="Script" path="res://gallery.gd" id="1"]
+[ext_resource type="PackedScene" uid="uid://bgk8agqbuada8" path="res://cards/card.tscn" id="2"]
+[node name="Gallery" type="Node2D"]
+script = ExtResource("1")
+template = ExtResource("2")

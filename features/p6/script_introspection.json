@@ -1,0 +1,6 @@
+{
+  "id":"script_introspection",
+  "depends":["collections"],
+  "types":{},
+  "limits":["Object.get_property_list and Object.free only on a proven unmodified new Node2D, Timer or TextureRect retained in a local with no escaping reference. Both readers must supply identical metadata."]
+}

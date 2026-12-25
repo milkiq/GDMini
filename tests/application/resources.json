@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "resources": [
+    "res://addons/dialogue_manager/l10n/en.po",
+    "res://dialogue/balloon.tscn"
+  ],
+  "includeLinked": true,
+  "dynamicMethods": [],
+  "dynamicProperties": {
+    "res://addons/dialogue_manager/compiler/resolved_line_data.gd": [
+      "pauses",
+      "speeds",
+      "time"
+    ]
+  },
+  "scriptMetadata": true,
+  "dynamicClasses": []
+}

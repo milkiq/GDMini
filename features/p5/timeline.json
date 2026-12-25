@@ -1,0 +1,31 @@
+{
+  "id": "timeline",
+  "depends": ["resources"],
+  "types": {
+    "AnimationMixer": {
+      "abstract": true,
+      "methods": "advance has_animation get_animation get_animation_list get_animation_library get_animation_library_list has_animation_library set_active is_active set_root_node get_root_node set_callback_mode_process get_callback_mode_process",
+      "properties": "active root_node callback_mode_process",
+      "signals": "animation_started animation_finished"
+    },
+    "AnimationPlayer": {
+      "methods": "play play_backwards pause stop is_playing queue get_queue clear_queue seek set_speed_scale get_speed_scale get_playing_speed set_autoplay get_autoplay get_current_animation_position get_current_animation_length set_assigned_animation get_assigned_animation set_current_animation get_current_animation",
+      "properties": "speed_scale autoplay assigned_animation current_animation",
+      "readonly": "current_animation_position current_animation_length",
+      "signals": "current_animation_changed animation_changed"
+    },
+    "AnimationLibrary": {
+      "abstract": true,
+      "methods": "get_animation has_animation get_animation_list get_animation_list_size"
+    },
+    "Animation": {
+      "abstract": true,
+      "methods": "get_length get_loop_mode",
+      "readonly": "length loop_mode"
+    }
+  },
+  "limits": [
+    "Read-only AnimationLibrary, value tracks (linear or nearest, discrete or continuous), no blends, method, audio or bezier tracks.",
+    "Numeric, bool, Vector2 and Color keys. Relative node paths and at most one vector or color component."
+  ]
+}

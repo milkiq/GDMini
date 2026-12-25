@@ -1,0 +1,6 @@
+config_version=5
+[application]
+config/name="Offset Grid"
+run/main_scene="res://pages/grid.tscn"
+[rendering]
+renderer/rendering_method="gl_compatibility"

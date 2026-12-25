@@ -1,0 +1,5 @@
+{
+  "id":"layer","depends":["canvas"],
+  "types":{"CanvasLayer":{"properties":"layer visible offset rotation scale"}},
+  "limits":["Screen space, no follow or custom viewport"]
+}

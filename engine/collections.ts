@@ -1,0 +1,409 @@
+// Godot Array and Dictionary use reference semantics. Keep array identity
+// observable by the rest of the runtime; never encode Dictionary as a JS object.
+import {Color,Rect2,Rect2i,Vector2,Vector2i,safeInteger,markPacked,packedType} from './value.js'
+import {arrayAt} from './variants.js'
+import {GDObject,alive,dispose,methodCallable} from './object.js'
+
+type List=unknown[]
+type Dict=Map<unknown,unknown>
+
+function pristine(target:unknown,owner:new()=>GDObject){
+  if(!(target instanceof GDObject)||!target[alive]||Object.getPrototypeOf(target)!==owner.prototype)
+    throw TypeError('Expected a live native instance without a script')
+  return target
+}
+export function defaultPropertyList(target:unknown,owner:new()=>GDObject,rows:readonly (readonly (string|number)[])[]){
+  pristine(target,owner)
+  const fields=['name','class_name','type','hint','hint_string','usage']
+  return rows.map(values=>new Map(fields.map((key,i)=>[key,values[i]])))
+}
+export function freePristine(target:unknown,owner:new()=>GDObject){pristine(target,owner)[dispose]()}
+
+export function boolInteger(value:boolean){return value?1:0}
+export function noLinkedMethod(value:unknown){
+  if(!(value instanceof GDObject)||!value[alive])throw TypeError('Expected a live receiver for has_method')
+  return false
+}
+export function scriptValueIs(value:unknown,tag:string){
+  if(tag==='String')return typeof value==='string'
+  if(tag==='bool')return typeof value==='boolean'
+  if(tag==='Dictionary')return value instanceof Map
+  if(tag==='Array')return Array.isArray(value)&&packedType(value)===28
+  throw TypeError('Unsupported type test '+tag)
+}
+
+// Mirrors Variant::is_zero for the value families linked by this profile.
+// JS would treat [] and a zero vector as true and keep a disposed node truthy.
+export function variantTruth(value:unknown):boolean {
+  if(value==null)return false
+  if(typeof value==='number')return value!==0
+  if(value instanceof GDObject)return value[alive]
+  if(Array.isArray(value))return value.length!==0
+  if(value instanceof Map)return value.size!==0
+  if(value instanceof Vector2||value instanceof Vector2i)return value.x!==0||value.y!==0
+  if(value instanceof Rect2||value instanceof Rect2i)return variantTruth(value.position)||variantTruth(value.size)
+  if(value instanceof Color)return value.r!==0||value.g!==0||value.b!==0||value.a!==1
+  return !!value
+}
+
+export function collectionNumber(value:unknown):number {
+  if(typeof value!=='number'||!Number.isFinite(value))throw TypeError('Expected a numeric Variant')
+  return value
+}
+export function checkedInteger(value:unknown):number{return safeInteger(collectionNumber(value))}
+export function needsWriteback(value:unknown):boolean{
+  return !(value instanceof GDObject||Array.isArray(value)||value instanceof Map)
+}
+export function checkedString(value:unknown):string {
+  if(typeof value!=='string')throw TypeError('Expected a String')
+  return value
+}
+export function checkedBool(value:unknown):boolean {
+  if(typeof value!=='boolean')throw TypeError('Expected a bool')
+  return value
+}
+export function checkedDictionaries(value:unknown):Dict[]{
+  const items=collectionArray(value)
+  if(!items.every(v=>v instanceof Map))throw TypeError('Expected Array[Dictionary]')
+  return items as Dict[]
+}
+export function checkedArrays(value:unknown):List[]{
+  const items=collectionArray(value)
+  if(!items.every(Array.isArray))throw TypeError('Expected Array[Array]')
+  return items as List[]
+}
+export function checkedObjects(value:unknown,owner:new(...args:any[])=>GDObject){
+  const items=collectionArray(value)
+  if(!items.every(item=>item===null||item instanceof owner))throw TypeError('Invalid object element in typed Array')
+  return items
+}
+export function checkedValue<T>(value:unknown,ctor:new(...args:any[])=>T):T{
+  if(!(value instanceof ctor))throw TypeError('Incompatible GDScript value')
+  return value
+}
+export function packedInts(value:unknown){return markPacked(collectionArray(value).map(v=>checkedInteger(v)|0),30)}
+export function packedIntAppend(items:number[],value:unknown){
+  items.push(checkedInteger(value)|0)
+  return true
+}
+export function packedIntHas(items:number[],value:unknown){return items.includes(checkedInteger(value)|0)}
+export function packedIntWrite(items:number[],index:number,value:unknown){arrayWrite(items,index,checkedInteger(value)|0)}
+
+// The key comes from a checked GDScript identifier. Only linked classes
+// declaring that exact field may participate. Dictionary keys never escape
+// through prototype lookup on an ordinary JavaScript object.
+type Class=new(...args:any[])=>GDObject
+function fieldValue(value:unknown,guard:string|Class[]){
+  if(Array.isArray(guard)){
+    if(value===null||value instanceof GDObject&&value[alive]&&guard.some(ctor=>value instanceof ctor))return value
+  }else switch(guard){
+    case 'Variant':return value
+    case 'bool':return checkedBool(value)
+    case 'float':return collectionNumber(value)
+    case 'int':return checkedInteger(value)
+    case 'String':case 'StringName':case 'NodePath':return checkedString(value)
+    case 'Dictionary':return collectionDictionary(value)
+    case 'Array':return collectionArray(value)
+    case 'Vector2':return checkedValue(value,Vector2)
+    case 'Vector2i':return checkedValue(value,Vector2i)
+    case 'Rect2':return checkedValue(value,Rect2)
+    case 'Rect2i':return checkedValue(value,Rect2i)
+    case 'Color':return checkedValue(value,Color)
+  }
+  throw TypeError('Invalid value for linked property')
+}
+export function setLinkedField(target:unknown,key:string,value:unknown,dictionary:boolean,
+    clauses:readonly [Class[],string|Class[]][]){
+  if(dictionary&&target instanceof Map){dictionarySet(target,key,value);return}
+  if(target instanceof GDObject&&target[alive]){
+    for(const [owners,guard] of clauses){
+      if(!owners.some(owner=>target instanceof owner))continue
+      const checked=fieldValue(value,guard)
+      ;(target as unknown as Record<string,unknown>)[key]=checked
+      return
+    }
+  }
+  throw TypeError('No linked writable field '+key+' on this receiver')
+}
+export function variantField(target:unknown,key:string,owners:Class[],methods:Class[]=[]){
+  if(target instanceof Map)return dictionaryAt(target,key)
+  if(target instanceof GDObject&&target[alive]&&owners.some(owner=>target instanceof owner))
+    return (target as unknown as Record<string,unknown>)[key]
+  if(target instanceof GDObject&&target[alive]&&methods.some(owner=>target instanceof owner))
+    return methodCallable(target,key)
+  throw TypeError('No linked field '+key+' on this Variant')
+}
+export function variantElement(target:unknown,key:unknown){
+  if(target instanceof Map)return dictionaryAt(target,key)
+  if(Array.isArray(target))return arrayAt(target,checkedInteger(key))
+  if(typeof target==='string')return arrayAt(Array.from(target),checkedInteger(key))
+  throw TypeError('Expected an Array, Dictionary or String to index')
+}
+export function variantWrite(target:unknown,key:unknown,value:unknown){
+  if(target instanceof Map){dictionarySet(target,key,value);return}
+  if(Array.isArray(target)){arrayWrite(target,checkedInteger(key),value);return}
+  throw TypeError('Expected an Array or Dictionary for a dynamic write')
+}
+export function valueComponent(value:Vector2|Color|object,index:unknown,fields:string){
+  const key=typeof index==='number'?fields[checkedInteger(index)]:index
+  if(typeof key!=='string'||key.length!==1||!fields.includes(key))throw RangeError('Unknown value component')
+  const part=(value as Record<string,unknown>)[key]
+  if(typeof part!=='number')throw TypeError('Expected numeric value component')
+  return part
+}
+export function variantHas(target:unknown,key:unknown){
+  if(target instanceof Map)return dictionaryHas(target,key)
+  if(Array.isArray(target))return arrayHas(target,key)
+  throw TypeError('Expected an Array or Dictionary for has')
+}
+export function variantSize(target:unknown){
+  if(target instanceof Map)return target.size
+  if(Array.isArray(target))return target.length
+  throw TypeError('Expected an Array or Dictionary for size')
+}
+export function variantEmpty(target:unknown){
+  if(typeof target==='string')return target.length===0
+  return variantSize(target)===0
+}
+export function variantLength(target:unknown){
+  if(typeof target==='string')return Array.from(target).length
+  throw TypeError('Expected a String for length')
+}
+export function packedStrings(value:unknown):string[]{return markPacked(collectionArray(value).map(checkedString),34)}
+export function collectionArray(value:unknown):List{
+  if(!Array.isArray(value))throw TypeError('Expected an Array to iterate')
+  return value
+}
+// For Variant sources Godot iterates Dictionary keys and Unicode code
+// points. A raw JS Map iterator would produce [key,value] pairs instead.
+export function collectionIteration(value:unknown):Iterable<unknown>{
+  if(value instanceof Map)return value.keys()
+  if(Array.isArray(value)||typeof value==='string')return value
+  throw TypeError('Expected an Array, Dictionary or String to iterate')
+}
+export function collectionDictionary(value:unknown):Dict{
+  if(!(value instanceof Map))throw TypeError('Expected a Dictionary')
+  return value
+}
+export function arrayJoinCopy(a:List,b:List){return collectionArray(a).concat(collectionArray(b))}
+export function arrayEquals(a:List,b:List){
+  return a===b||a.length===b.length&&a.every((v,i)=>equal(v,b[i]))
+}
+export function collectionVector(value:unknown):Vector2{
+  if(!(value instanceof Vector2))throw TypeError('Expected a Vector2')
+  return value
+}
+export function packedVectors(value:unknown):Vector2[]{return markPacked(collectionArray(value).map(collectionVector),35)}
+export function integerShift(a:number,b:number,op:'<<'|'>>'){
+  if(!Number.isSafeInteger(b)||b<0||b>=64)throw RangeError('Invalid integer shift')
+  return op==='<<'?safeInteger(safeInteger(a)*2**b):Math.floor(safeInteger(a)/2**b)
+}
+// Keep the untyped arithmetic path separate from statically lowered numeric
+// code. No JS object, array or string receives implicit number coercion.
+export function variantArithmetic(a:unknown,b:unknown,op:'+'|'-'|'*'|'/'){
+  if(typeof a==='number'&&typeof b==='number'){
+    const n=op==='+'?a+b:op==='-'?a-b:op==='*'?a*b:a/b
+    if(!Number.isFinite(n)||Math.abs(n)>Number.MAX_SAFE_INTEGER)
+      throw RangeError('Dynamic arithmetic outside the supported number domain')
+    return n
+  }
+  if(op==='+'&&typeof a==='string'&&typeof b==='string')return a+b
+  if(a instanceof Vector2){
+    if(b instanceof Vector2){
+      if(op==='+')return a.plus(b)
+      if(op==='-')return a.minus(b)
+      if(op==='*')return new Vector2(a.x*b.x,a.y*b.y)
+    }
+    if(typeof b==='number'&&op==='*')return a.times(b)
+    if(typeof b==='number'&&op==='/'&&b!==0)
+      return new Vector2(a.x/Math.fround(b),a.y/Math.fround(b))
+  }
+  if(b instanceof Vector2&&typeof a==='number'&&op==='*')return b.times(a)
+  throw TypeError('Unsupported Variant arithmetic operands')
+}
+export function variantDivideInteger(value:unknown,divisor:number){
+  if(typeof value==='number'&&Number.isInteger(value))
+    throw TypeError('Cannot infer integer versus real division after Variant type erasure')
+  return variantArithmetic(value,safeInteger(divisor),'/')
+}
+export function variantDivide(a:unknown,b:unknown){
+  if(typeof a==='number'&&typeof b==='number'&&Number.isInteger(a)&&Number.isInteger(b)&&a%b!==0)
+    throw TypeError('Ambiguous integer versus float division in Variant operands')
+  return variantArithmetic(a,b,'/')
+}
+export function variantRemainder(a:unknown,b:unknown){
+  const divisor=checkedInteger(b)
+  if(divisor===0)throw RangeError('Integer modulo by zero')
+  return checkedInteger(a)%divisor||0
+}
+export function variantNegate(value:unknown){
+  if(typeof value==='number')return -value
+  if(value instanceof Vector2||value instanceof Vector2i)return value.times(-1)
+  throw TypeError('Unsupported Variant operand for unary minus')
+}
+
+// JS bitwise operators truncate to 32 bits. Keep the high signed word for
+// all Godot integers in the supported exact (+/- 53 bit) number domain.
+export function integerBits(a:number,b:number,operation:'&'|'|'|'^'){
+  const word=0x100000000
+  const bit=(x:number,y:number)=>operation==='&'?x&y:operation==='|'?x|y:x^y
+  const high=bit(Math.floor(safeInteger(a)/word),Math.floor(safeInteger(b)/word))
+  return safeInteger(high*word+(bit(a,b)>>>0))
+}
+
+export function scriptIdentity(a:unknown,b:unknown){
+  if((a!=null&&!(a instanceof GDObject))||(b!=null&&!(b instanceof GDObject)))
+    throw TypeError('Expected an object or null')
+  return (a??null)===(b??null)
+}
+
+function indexOf(a:List,index:number){
+  arrayAt(a,index)
+  return index<0?a.length+index:index
+}
+
+export function arrayWrite(a:List,index:number,value:unknown){a[indexOf(a,index)]=value}
+export function arrayGet(a:List,index:number){
+  if(index<0)throw RangeError('Array.get requires a nonnegative index')
+  return arrayAt(a,index)
+}
+export function arrayAppend(a:List,value:unknown){a.push(value)}
+export function arrayAppendAll(a:List,tail:List){
+  const n=tail.length
+  for(let i=0;i<n;i++)a.push(tail[i])
+}
+export function arrayPushFront(a:List,value:unknown){a.unshift(value)}
+export function arrayPopFront(a:List){return a.length?a.shift():null}
+export function arrayPopBack(a:List){return a.length?a.pop():null}
+export function arrayRemoveAt(a:List,index:number){a.splice(indexOf(a,index),1)}
+export function arrayClear(a:List){a.length=0}
+export function arrayDuplicate(a:List,deep=false){
+  return deep?deepCopy(a) as List:a.slice()
+}
+function deepCopy(value:unknown,depth=0):unknown{
+  if(depth>100)throw RangeError('Cannot copy a cyclic or deeply nested collection')
+  if(Array.isArray(value))return value.map(item=>deepCopy(item,depth+1))
+  if(value instanceof Map){
+    const copy=new Map()
+    for(const [key,item] of value)copy.set(checkedKey(deepCopy(key,depth+1)),deepCopy(item,depth+1))
+    return copy
+  }
+  return value
+}
+export function variantDuplicate(target:unknown,deep=false):unknown{
+  if(typeof deep!=='boolean')throw TypeError('Expected bool for duplicate')
+  if(target instanceof Map)return dictionaryDuplicate(target,deep)
+  if(Array.isArray(target))return arrayDuplicate(target,deep)
+  throw TypeError('Expected an Array or Dictionary for duplicate')
+}
+function equal(a:unknown,b:unknown,depth=0):boolean{
+  if(a===b)return true
+  if(a==null||b==null)return false
+  if(depth>100)throw RangeError('Cannot compare cyclic or deeply nested collections')
+  if(a instanceof Vector2)return b instanceof Vector2&&a.equals(b)
+  if(a instanceof Vector2i)return b instanceof Vector2i&&a.equals(b)
+  if(a instanceof Rect2)return b instanceof Rect2&&a.equals(b)
+  if(a instanceof Rect2i)return b instanceof Rect2i&&a.equals(b)
+  if(a instanceof Color)return b instanceof Color&&a.equals(b)
+  if(Array.isArray(a))return Array.isArray(b)&&a.length===b.length&&a.every((v,i)=>equal(v,b[i],depth+1))
+  if(a instanceof Map){
+    if(!(b instanceof Map)||a.size!==b.size)return false
+    for(const [key,v] of a){
+      const other=lookupKey(b,key,depth+1)
+      if(!b.has(other)||!equal(v,b.get(other),depth+1))return false
+    }
+    return true
+  }
+  return false
+}
+export function variantEqual(a:unknown,b:unknown){return equal(a??null,b??null)}
+export function arrayFind(a:List,value:unknown,start=0){
+  safeInteger(start)
+  if(start<0)return -1
+  for(let i=start;i<a.length;i++)if(equal(a[i],value))return i
+  return -1
+}
+export function arrayHas(a:List,value:unknown){return arrayFind(a,value)>=0}
+export function variantContains(container:unknown,key:unknown):boolean {
+  if(Array.isArray(container))return arrayHas(container,key)
+  if(container instanceof Map)return dictionaryHas(container,key)
+  if(typeof container==='string'&&typeof key==='string')return container.includes(key)
+  throw TypeError('Unsupported membership test')
+}
+export function arrayErase(a:List,value:unknown){
+  const i=arrayFind(a,value)
+  if(i!==-1)a.splice(i,1)
+}
+
+function checkedKey(k:unknown){
+  if(typeof k==='string'||typeof k==='boolean'||Number.isSafeInteger(k)||k instanceof Map||Array.isArray(k))return k
+  throw TypeError('Expected a string, bool, integer, Dictionary or Array as a Dictionary key')
+}
+// Godot collection keys compare by content. Preserve the first inserted
+// key identity and iteration order when an equivalent key is assigned.
+function lookupKey(d:Dict,k:unknown,depth=0):unknown{
+  const key=checkedKey(k)
+  if((key instanceof Map||Array.isArray(key))&&!d.has(key))
+    for(const existing of d.keys())if(equal(existing,key,depth))return existing
+  return key
+}
+export function dictionary(...pairs:unknown[]):Dict {
+  if(pairs.length%2)throw Error('Incomplete Dictionary entry')
+  const result=new Map()
+  for(let i=0;i<pairs.length;i+=2)dictionarySet(result,pairs[i],pairs[i+1])
+  return result
+}
+export function dictionaryAt(d:Dict,key:unknown){
+  key=lookupKey(d,key)
+  if(!d.has(key))throw RangeError('Missing Dictionary key')
+  return d.get(key)
+}
+export function dictionarySet(d:Dict,key:unknown,value:unknown){
+  d.set(lookupKey(d,key),value)
+  return true
+}
+export function dictionarySize(d:Dict){return d.size}
+export function dictionaryEmpty(d:Dict){return d.size===0}
+export function dictionaryClear(d:Dict){d.clear()}
+export function dictionaryKeys(d:Dict){return Array.from(d.keys())}
+export function dictionaryValues(d:Dict){return Array.from(d.values())}
+export function dictionaryHas(d:Dict,key:unknown){return d.has(lookupKey(d,key))}
+export function dictionaryErase(d:Dict,key:unknown){return d.delete(lookupKey(d,key))}
+export function dictionaryGet(d:Dict,key:unknown,fallback:unknown=null){
+  key=lookupKey(d,key)
+  return d.has(key)?d.get(key):fallback
+}
+export function dictionaryDuplicate(d:Dict,deep=false){
+  return deep?deepCopy(d) as Dict:new Map(d)
+}
+export function dictionaryMerged(d:Dict,other:Dict,overwrite=false){
+  const copy=new Map(d)
+  for(const [key,v] of collectionDictionary(other))if(overwrite||!dictionaryHas(copy,key))dictionarySet(copy,key,v)
+  return copy
+}
+export function dictionaryFindKey(d:Dict,value:unknown){
+  for(const [key,v] of d)if(equal(v,value))return key
+  return null
+}
+export function arrayFront(a:List){return arrayAt(a,0)}
+export function arrayInsert(a:List,position:number,value:unknown){
+  safeInteger(position)
+  if(position<0)position+=a.length
+  if(position<0||position>a.length)throw RangeError('Array.insert outside supported range')
+  a.splice(position,0,value)
+  return 0
+}
+export function arraySlice(a:List,begin:number,end=2147483647,step=1,deep=false){
+  safeInteger(begin);safeInteger(end);safeInteger(step)
+  if(step===0)throw RangeError('Array.slice cannot use a zero step')
+  const size=a.length
+  const result:List=[]
+  if(!size||step<0&&begin< -size||step>0&&begin>=size)return result
+  begin=Math.max(-size,Math.min(size-1,begin))
+  end=Math.max(-size-1,Math.min(size,end))
+  if(begin<0)begin+=size
+  if(end<0)end+=size
+  if((end-begin)*step<0)throw RangeError('Invalid Array.slice direction')
+  for(let i=begin;step>0?i<end:i>end;i+=step)result.push(deep?deepCopy(a[i]):a[i])
+  return result
+}

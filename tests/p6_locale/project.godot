@@ -1,0 +1,11 @@
+config_version=5
+[application]
+config/name="Dictionary"
+run/main_scene="res://page.tscn"
+
+[display]
+window/size/viewport_width=128
+window/size/viewport_height=72
+
+[rendering]
+renderer/rendering_method="gl_compatibility"

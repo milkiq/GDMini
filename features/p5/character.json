@@ -1,0 +1,10 @@
+{
+  "id":"character",
+  "requires_feature":"physics",
+  "types":{
+    "CharacterBody2D":{
+      "properties":"motion_mode up_direction max_slides safe_margin floor_snap_length floor_max_angle wall_min_slide_angle floor_constant_speed floor_stop_on_slope floor_block_on_wall slide_on_ceiling",
+      "methods":"get_velocity set_velocity is_on_floor is_on_floor_only is_on_wall is_on_wall_only is_on_ceiling is_on_ceiling_only get_real_velocity get_floor_normal get_wall_normal get_floor_angle get_slide_collision_count get_slide_collision get_last_slide_collision apply_floor_snap"
+    }
+  }
+}

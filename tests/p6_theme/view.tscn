@@ -1,0 +1,87 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://caption.tscn" id="label"]
+[ext_resource type="PackedScene" path="res://card.tscn" id="card"]
+
+[sub_resource type="StyleBoxFlat" id="Normal"]
+bg_color = Color(0.1,0.1,0.1,1)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="Over"]
+bg_color = Color(0.35,0.25,0.8,1)
+
+[sub_resource type="Theme" id="Screen"]
+default_font_size = 20
+MarginContainer/constants/margin_left = 30
+MarginContainer/constants/margin_right = 23
+MarginContainer/constants/margin_bottom = 16
+MarginContainer/constants/margin_top = 12
+Button/styles/normal = SubResource("Normal")
+Button/styles/hover = SubResource("Over")
+Button/colors/font_color = Color(0.3,0.6,0.9,1)
+VBoxContainer/constants/separation = 7
+RichTextLabel/font_sizes/normal_font_size = 24
+
+[node name="View" type="Control"]
+offset_right = 360.0
+offset_bottom = 200.0
+theme = SubResource("Screen")
+
+[node name="Inset" type="MarginContainer" parent="."]
+layout_mode = 1
+offset_left = 10.0
+offset_top = 12.0
+offset_right = 330.0
+offset_bottom = 164.0
+theme_override_constants/margin_right = 14
+
+[node name="Choices" type="VBoxContainer" parent="Inset"]
+layout_mode = 2
+size_flags_vertical = 8
+theme_override_constants/separation = 3
+
+[node name="Button1" type="Button" parent="Inset/Choices"]
+layout_mode = 2
+text = "Start"
+
+[node name="Button2" type="Button" parent="Inset/Choices"]
+layout_mode = 2
+text = "End"
+
+[node name="Caption" parent="." instance=ExtResource("label")]
+layout_mode = 2
+offset_left = 31.0
+offset_top = 27.0
+offset_right = 311.0
+offset_bottom = 68.0
+theme_override_font_sizes/normal_font_size = 22
+theme_override_font_sizes/bold_font_size = 30
+theme_override_colors/default_color = Color(0.9,0.1,0.6,1)
+text = "A[color=#00ff00]BC[/color]DE"
+
+[node name="Other" parent="." instance=ExtResource("label")]
+layout_mode = 1
+offset_left = 31.0
+offset_top = 72.0
+offset_right = 311.0
+offset_bottom = 108.0
+text = "Other"
+
+[node name="Card" parent="." instance=ExtResource("card")]
+offset_left = 20.0
+offset_top = 165.0
+offset_right = 200.0
+offset_bottom = 195.0
+
+[node name="Info" parent="Card" index="0"]
+theme_override_font_sizes/normal_font_size = 19
+text = "Updated"
+
+[editable path="Card"]

@@ -1,0 +1,4 @@
+{
+  "id":"touch",
+  "types":{"InputEventScreenTouch":{"methods":"get_position get_index"}}
+}

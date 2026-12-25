@@ -1,0 +1,10 @@
+config_version=5
+[application]
+config/name="motion"
+run/main_scene="res://main.tscn"
+[display]
+window/size/viewport_width=256
+window/size/viewport_height=144
+[rendering]
+renderer/rendering_method="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.0627451, 0.0901961, 0.109804, 1)

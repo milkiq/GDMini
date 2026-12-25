@@ -1,0 +1,65 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Texture2D" path="res://sheet0.png" id="1"]
+[ext_resource type="Texture2D" path="res://sheet1.png" id="2"]
+[ext_resource type="BitMap" path="res://mask.tres" id="3"]
+[ext_resource type="PackedScene" path="res://subtitle.tscn" id="4"]
+
+[sub_resource type="StyleBoxTexture" id="Frame"]
+texture = ExtResource("1")
+texture_margin_left = 2.0
+texture_margin_top = 3.0
+texture_margin_right = 4.0
+texture_margin_bottom = 5.0
+
+[node name="Root" type="Control"]
+offset_right = 320.0
+offset_bottom = 180.0
+
+[node name="Card" type="PanelContainer" parent="."]
+layout_mode = 0
+offset_right = 160.0
+offset_bottom = 62.0
+theme_override_styles/panel = SubResource("Frame")
+
+[node name="Copy" type="RichTextLabel" parent="Card"]
+layout_mode = 2
+theme_override_colors/default_color = Color(1, 0.5, 0, 1)
+bbcode_enabled = true
+text = "Start [color=#ff0000]now[/color]"
+fit_content = true
+scroll_active = false
+autowrap_mode = 0
+
+[node name="Tap" type="TextureButton" parent="."]
+layout_mode = 0
+offset_left = 12.0
+offset_top = 80.0
+offset_right = 60.0
+offset_bottom = 104.0
+texture_normal = ExtResource("1")
+texture_pressed = ExtResource("2")
+texture_click_mask = ExtResource("3")
+ignore_texture_size = true
+stretch_mode = 0
+
+[node name="Heading" type="Label" parent="."]
+layout_mode = 0
+offset_left = 110.0
+offset_top = 80.0
+offset_right = 250.0
+offset_bottom = 108.0
+theme_override_colors/font_outline_color = Color(0.5, 0.25, 0, 1)
+theme_override_constants/outline_size = 3
+text = "Round 0"
+
+[node name="Words" type="Label" parent="."]
+layout_mode = 0
+offset_left = 110.0
+offset_top = 125.0
+offset_right = 290.0
+offset_bottom = 180.0
+text = "Level One"
+
+[node name="Subtitle" parent="." instance=ExtResource("4")]
+visible = false

@@ -1,0 +1,28 @@
+{
+  "id":"reentry","source":"compat/cases/relay/project","scope":"project",
+  "watch":{
+    "visits":["Session","visits"],"initialized":["Session","initialized"],"score":["Session","score"],
+    "changes":["Session","changes"],"a":["Play/West","position.x"],"b":["Play/East","position.x"],
+    "break":["Break","time"],"on_stage":["Play","phase"],"result":["Session","result"]
+  },
+  "signals":[["Session","notice",2]],
+  "compare":{"kind":"flat","regions":[[0,0,256,144]]},
+  "behavior":{
+    "duration_ms":260,"reference_hz":60,"inputs":[],
+    "sequence":[
+      {"id":"west","signal":"Session:notice","args":[1,5]},
+      {"id":"east","signal":"Session:notice","args":[1,10],"image":false,"fields":{"initialized":1,"visits":1,"score":10}},
+      {"id":"away","signal":"Session:notice","args":[4,1],"fields":{"changes":1,"break":0,"a":null,"b":null,"score":10,"on_stage":null,"result":0},"after":"east","budget_ms":94,"drift_ms":40},
+      {"id":"west_again","signal":"Session:notice","args":[1,15]},
+      {"id":"east_again","signal":"Session:notice","args":[1,20]},
+      {"id":"back","signal":"Session:notice","args":[4,2],"fields":{"initialized":1,"visits":2,"changes":2,"break":null,"on_stage":0,"a":48,"b":130,"score":20,"result":0},"after":"away","budget_ms":88,"drift_ms":38}
+    ],
+    "invariants":[{"from":"west","until":"back","field":"initialized","equals":1},{"from":"away","until":"back","field":"on_stage","equals":null}]
+  },
+  "variants":[
+    {"name":"fps30","render_hz":30},
+    {"name":"fps60","render_hz":60},
+    {"name":"fps120","render_hz":120},
+    {"name":"uneven","cadence_ms":[23,8,17,27,13,16,34,11,21,12]}
+  ]
+}

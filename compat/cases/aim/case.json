@@ -1,0 +1,99 @@
+{
+  "id": "aim",
+  "watch": {
+    "tries": [".","tries"],
+    "hits": [".","hits"],
+    "releases": [".","releases"],
+    "lx": [".","lx"],
+    "ly": [".","ly"],
+    "wx": [".","point.x"],
+    "wy": [".","point.y"],
+    "rx": [".","round_trip.x"],
+    "ry": [".","round_trip.y"],
+    "cx": [".","center.x"],
+    "cy": [".","center.y"],
+    "current": [".","current"],
+    "flag": ["Hud/Flag","position.x"]
+  },
+  "signals": [
+    [".","checked",2],
+    [".","moved",0]
+  ],
+  "compare": {"kind":"pixel"},
+  "behavior": {
+    "duration_ms": 920,
+    "reference_hz": 60,
+    "inputs": [
+      {"at_ms":50,"down":true,"aim":"center","logical":[152,88]},
+      {"at_ms":110,"down":false,"aim":"center","logical":[152,88]},
+      {"at_ms":170,"down":true,"aim":"left","logical":[72,72]},
+      {"at_ms":230,"down":false,"aim":"left","logical":[72,72]},
+      {"at_ms":290,"down":true,"aim":"inner_right","logical":[134,72]},
+      {"at_ms":350,"down":false,"aim":"inner_right","logical":[134,72]},
+      {"at_ms":410,"down":true,"aim":"right","logical":[136,72]},
+      {"at_ms":470,"down":false,"aim":"right","logical":[136,72]},
+      {"at_ms":530,"down":true,"aim":"bottom","logical":[104,88]},
+      {"at_ms":590,"down":false,"aim":"bottom","logical":[104,88]},
+      {"at_ms":650,"down":true,"aim":"outer","logical":[138,72]},
+      {"at_ms":710,"down":false,"aim":"outer","logical":[138,72]},
+      {"at_ms":770,"down":true,"aim":"bar","logical":[-8,72]},
+      {"at_ms":830,"down":false,"aim":"bar","logical":[-8,72]}
+    ],
+    "sequence": [
+      {"id":"press_center","input":"down","before":true,"fields":{"hits":0,"tries":0},"image":true},
+      {"id":"center","signal":".:checked","args":[1,1],"fields":{"hits":1,"tries":1,"current":true,"flag":16,"cx":132,"cy":72,"lx":0,"ly":0,"wx":144,"wy":80,"rx":0,"ry":0},"after":"press_center","budget_ms":44,"drift_ms":28},
+      {"id":"release_center","input":"up","fields":{"releases":1},"image":false},
+      {"id":"camera","signal":".:moved","fields":{"cx":156,"cy":80,"hits":1,"flag":16},"after":"release_center","budget_ms":44,"drift_ms":28},
+      {"id":"press_left","input":"down","before":true,"fields":{"hits":1,"tries":1},"image":false},
+      {"id":"left","signal":".:checked","args":[2,2],"fields":{"hits":2,"tries":2,"current":true,"flag":24,"cx":156,"cy":80,"lx":-8,"ly":0,"wx":128,"wy":80,"rx":-8,"ry":0},"after":"press_left","budget_ms":44,"drift_ms":28},
+      {"id":"release_left","input":"up","fields":{"releases":2},"image":false},
+      {"id":"press_inner_right","input":"down","before":true,"fields":{"hits":2,"tries":2},"image":false},
+      {
+        "id": "inner_right",
+        "signal": ".:checked",
+        "args": [3,3],
+        "fields": {
+          "hits": 3,
+          "tries": 3,
+          "current": true,
+          "flag": 32,
+          "cx": 156,
+          "cy": 80,
+          "lx": 7.5,
+          "ly": 0,
+          "wx": 159,
+          "wy": 80,
+          "rx": 7.5,
+          "ry": 0
+        },
+        "after": "press_inner_right",
+        "budget_ms": 44,
+        "drift_ms": 28
+      },
+      {"id":"release_inner_right","input":"up","fields":{"releases":3},"image":false},
+      {"id":"press_right","input":"down","before":true,"fields":{"hits":3,"tries":3},"image":false},
+      {"id":"right","signal":".:checked","args":[4,3],"fields":{"hits":3,"tries":4,"current":true,"flag":32,"cx":156,"cy":80,"lx":8,"ly":0,"wx":160,"wy":80,"rx":8,"ry":0},"after":"press_right","budget_ms":44,"drift_ms":28},
+      {"id":"release_right","input":"up","fields":{"releases":4},"image":false},
+      {"id":"press_bottom","input":"down","before":true,"fields":{"hits":3,"tries":4},"image":false},
+      {"id":"bottom","signal":".:checked","args":[5,3],"fields":{"hits":3,"tries":5,"current":true,"flag":32,"cx":156,"cy":80,"lx":0,"ly":4,"wx":144,"wy":88,"rx":0,"ry":4},"after":"press_bottom","budget_ms":44,"drift_ms":28},
+      {"id":"release_bottom","input":"up","fields":{"releases":5},"image":false},
+      {"id":"press_outer","input":"down","before":true,"fields":{"hits":3,"tries":5},"image":false},
+      {"id":"outer","signal":".:checked","args":[6,3],"fields":{"hits":3,"tries":6,"current":true,"flag":32,"cx":156,"cy":80,"lx":8.5,"ly":0,"wx":161,"wy":80,"rx":8.5,"ry":0},"after":"press_outer","budget_ms":44,"drift_ms":28},
+      {"id":"release_outer","input":"up","fields":{"releases":6},"image":false},
+      {"id":"press_bar","input":"down","before":true,"fields":{"hits":3,"tries":6},"image":false},
+      {"id":"bar","signal":".:checked","args":[7,3],"fields":{"hits":3,"tries":7,"current":true,"flag":32,"cx":156,"cy":80},"after":"press_bar","budget_ms":44,"drift_ms":28},
+      {"id":"release_bar","input":"up","fields":{"releases":7},"image":false}
+    ]
+  },
+  "variants": [
+    {"name":"wide","screen":[640,288],"render_hz":30},
+    {"name":"tall","screen":[256,320],"dpr":2,"render_hz":120},
+    {"name":"fractional","screen":[480,216],"dpr":1.5,"cadence_ms":[10,23,17,9,31,16]},
+    {"name":"dpr3","screen":[320,144],"dpr":3,"fault":{"kind":"mispoint","x":1,"at":"center","field":"lx"}}
+  ],
+  "target": {
+    "rgb": [26,230,122],
+    "tolerance": 4,
+    "size": [64,32]
+  }
+}

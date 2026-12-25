@@ -1,0 +1,9 @@
+config_version=5
+[application]
+config/name="Shared texture"
+run/main_scene="res://sample.tscn"
+[display]
+window/size/viewport_width=128
+window/size/viewport_height=128
+[rendering]
+renderer/rendering_method="gl_compatibility"

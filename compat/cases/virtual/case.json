@@ -1,0 +1,26 @@
+{
+  "id":"virtual",
+  "watch":{"x":["Button","position.x"],"amount":[".","amount"],"held":[".","held"],"pressed":[".","presses"],"released":[".","releases"]},
+  "signals":[[".","activated",0],[".","released",0]],
+  "compare":{"kind":"flat","regions":[[0,0,256,144]]},
+  "behavior":{
+    "duration_ms":320,"reference_hz":60,
+    "inputs":[
+      {"at_ms":45,"down":true,"screen":[64,72],"logical":[64,72]},
+      {"at_ms":210,"down":false,"screen":[64,72],"logical":[64,72]}
+    ],
+    "sequence":[
+      {"id":"press","input":"down","before":true,"fields":{"x":64,"held":false,"pressed":0}},
+      {"id":"activate","signal":".:activated","fields":{"x":96,"held":true,"amount":0.75,"pressed":1,"released":0},"after":"press","budget_ms":45,"drift_ms":28},
+      {"id":"release","input":"up","before":true,"fields":{"x":96,"held":true,"pressed":1}},
+      {"id":"stop","signal":".:released","fields":{"x":64,"held":false,"amount":0,"pressed":1,"released":1},"after":"release","budget_ms":45,"drift_ms":28}
+    ],
+    "invariants":[{"from":"activate","until":"release","field":"held","equals":true},{"from":"activate","until":"release","field":"amount","equals":0.75}]
+  },
+  "variants":[
+    {"name":"fps30","render_hz":30},
+    {"name":"fps60","render_hz":60,"fault":{"kind":"response","delay_ms":90,"at":"activate"}},
+    {"name":"fps120","render_hz":120},
+    {"name":"uneven","cadence_ms":[14,28,11,7,21,16,30,8]}
+  ]
+}

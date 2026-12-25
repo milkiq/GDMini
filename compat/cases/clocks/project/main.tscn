@@ -1,0 +1,13 @@
+[gd_scene format=3]
+[ext_resource type="Script" path="res://clock.gd" id="1"]
+[node name="Clock" type="Node"]
+script = ExtResource("1")
+[node name="Fixed" type="Timer" parent="."]
+process_callback = 0
+wait_time = 0.049
+autostart = true
+[node name="Idle" type="Timer" parent="."]
+wait_time = 0.049
+autostart = true
+[connection signal="timeout" from="Fixed" to="." method="on_fixed"]
+[connection signal="timeout" from="Idle" to="." method="on_idle"]

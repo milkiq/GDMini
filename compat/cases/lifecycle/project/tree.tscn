@@ -1,0 +1,12 @@
+[gd_scene format=3]
+[ext_resource type="Script" path="res://tree.gd" id="1"]
+[ext_resource type="Script" path="res://leaf.gd" id="2"]
+[node name="Tree" type="Node"]
+script = ExtResource("1")
+[node name="Branch" type="Node" parent="."]
+script = ExtResource("2")
+[node name="Bud" type="Node" parent="Branch"]
+script = ExtResource("2")
+[node name="Spare" type="Node" parent="."]
+script = ExtResource("2")
+[connection signal="ready" from="Branch" to="." method="_branch_ready"]

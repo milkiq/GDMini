@@ -1,0 +1,37 @@
+{
+  "id": "node_groups",
+  "depends": [
+    "core"
+  ],
+  "members": {
+    "Node.owner": "node_groups",
+    "Node.unique_name_in_owner": "node_groups",
+    "Node.set_owner": "node_groups",
+    "Node.get_owner": "node_groups",
+    "Node.set_unique_name_in_owner": "node_groups",
+    "Node.is_unique_name_in_owner": "node_groups",
+    "Node.add_to_group": "node_groups",
+    "Node.remove_from_group": "node_groups",
+    "Node.is_in_group": "node_groups",
+    "Node.get_groups": "node_groups",
+    "Node.has_node": "node_groups",
+    "Node.get_children": "node_groups",
+    "Node.get_index": "node_groups",
+    "Node.move_child": "node_groups",
+    "Node.is_ancestor_of": "node_groups",
+    "Node.find_child": "node_groups",
+    "Node.find_parent": "node_groups",
+    "Node.get_path": "node_groups",
+    "Node.get_path_to": "node_groups",
+    "Node.reparent": "node_groups",
+    "SceneTree.get_nodes_in_group": "node_groups",
+    "SceneTree.get_first_node_in_group": "node_groups",
+    "SceneTree.get_node_count_in_group": "node_groups",
+    "SceneTree.has_group": "node_groups"
+  },
+  "types": {},
+  "limits": [
+    "Scene-local ownership and unique names, persistent and runtime groups in tree order.",
+    "Named external children. No internal nodes, group RPCs, ownership serialization or reflection over arbitrary user types."
+  ]
+}

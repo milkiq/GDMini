@@ -1,0 +1,42 @@
+{
+  "id": "follow",
+  "watch": {
+    "previous": [".","previous"],
+    "immediate": [".","immediate"],
+    "local": [".","local_x"],
+    "next": [".","presented"]
+  },
+  "signals": [
+    [".","changed",1]
+  ],
+  "compare": {"kind":"pixel"},
+  "behavior": {
+    "duration_ms": 475,
+    "reference_hz": 60,
+    "inputs": [
+      {"at_ms":50,"down":true,"logical":[128,72],"screen":[128,72]},
+      {"at_ms":100,"down":false,"logical":[128,72],"screen":[128,72]},
+      {"at_ms":150,"down":true,"logical":[128,72],"screen":[128,72]},
+      {"at_ms":200,"down":false,"logical":[128,72],"screen":[128,72]},
+      {"at_ms":250,"down":true,"logical":[128,72],"screen":[128,72]},
+      {"at_ms":300,"down":false,"logical":[128,72],"screen":[128,72]},
+      {"at_ms":350,"down":true,"logical":[128,72],"screen":[128,72]},
+      {"at_ms":400,"down":false,"logical":[128,72],"screen":[128,72]}
+    ],
+    "sequence": [
+      {"id":"press_parent","input":"down","before":true,"fields":{"next":128}},
+      {"id":"parent","signal":".:changed","args":[1],"fields":{"previous":128,"immediate":128,"local":0,"next":144},"after":"press_parent","budget_ms":45,"drift_ms":30},
+      {"id":"up_parent","input":"up"},
+      {"id":"press_forced","input":"down"},
+      {"id":"forced","signal":".:changed","args":[2],"fields":{"previous":144,"immediate":156,"local":28,"next":156},"after":"press_forced","budget_ms":45,"drift_ms":30},
+      {"id":"up_forced","input":"up"},
+      {"id":"press_offset","input":"down"},
+      {"id":"offset","signal":".:changed","args":[3],"fields":{"previous":156,"immediate":148,"local":20,"next":148},"after":"press_offset","budget_ms":45,"drift_ms":30},
+      {"id":"up_offset","input":"up"},
+      {"id":"press_deferred","input":"down"},
+      {"id":"deferred","signal":".:changed","args":[4],"fields":{"previous":148,"immediate":148,"local":20,"next":120},"after":"press_deferred","budget_ms":45,"drift_ms":30},
+      {"id":"up_deferred","input":"up"}
+    ]
+  },
+  "render_hz": 75
+}

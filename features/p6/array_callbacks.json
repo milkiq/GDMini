@@ -1,0 +1,18 @@
+{
+  "id":"array_callbacks",
+  "depends":["collections","async"],
+  "types":{},
+  "builtins":{
+    "Array.any":4129521963,
+    "Array.filter":4075186556,
+    "Array.map":4075186556,
+    "Array.reduce":4272450342
+  },
+  "helpers":{
+    "Array.any":"arrayAny",
+    "Array.filter":"arrayFilter",
+    "Array.map":"arrayMap",
+    "Array.reduce":"arrayReduce"
+  },
+  "limits":["Synchronous Callable callbacks only. Nested array size changes from within callbacks are rejected."]
+}

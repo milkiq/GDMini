@@ -1,0 +1,17 @@
+{
+  "id":"script_services",
+  "depends":["core"],
+  "types":{},
+  "members":{
+    "Object.connect":"script_services",
+    "Object.emit_signal":"script_services",
+    "Object.set_deferred":"script_services",
+    "Object.get_instance_id":"script_services",
+    "Object.notify_property_list_changed":"script_services",
+    "Object.property_list_changed":"script_services",
+    "Object.is_class":"script_services",
+    "Object.has_method":"script_services"
+  },
+  "limits":["Per-game monotonic ticks and runtime (non-editor) profile. Direct signal and deferred-property names require static binding.",
+            "Engine singleton names require a matching script autoload. ProjectSettings reads are limited to linked timing and viewport values."]
+}

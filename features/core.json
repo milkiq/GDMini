@@ -1,0 +1,19 @@
+{
+  "id":"core",
+  "depends":[],
+  "utilities":{"is_instance_valid":996128841},
+  "types":{
+    "Node":{
+      "methods":"get_tree get_node get_node_or_null get_parent get_child_count get_child add_child remove_child request_ready is_node_ready is_inside_tree queue_free set_process is_processing set_physics_process is_physics_processing set_process_input is_processing_input",
+      "properties":"name process_priority process_physics_priority",
+      "signals":"ready tree_entered tree_exiting tree_exited child_entered_tree child_exiting_tree",
+      "virtuals":"_enter_tree _exit_tree _ready _physics_process _process _input"
+    },
+    "Object":{"abstract":true,"methods":"is_queued_for_deletion call_deferred"}
+  },
+  "limits":[
+    "Named non-internal children, default process group",
+    "call_deferred requires a constant own script method and known arity",
+    "Signals accept plain, persistent, deferred and one-shot connections"
+  ]
+}

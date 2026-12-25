@@ -1,0 +1,4 @@
+{
+  "id":"tint","depends":["canvas"],"types":{},
+  "limits":["Multiply inherited CanvasItem colors. Tinted sprites require readable Canvas2D pixels."]
+}

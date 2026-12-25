@@ -1,0 +1,12 @@
+config_version=5
+[application]
+config/name="Virtual action"
+run/main_scene="res://panel.tscn"
+[display]
+window/size/viewport_width=256
+window/size/viewport_height=144
+[input]
+activate={"deadzone": 0.5,"events": []}
+[rendering]
+renderer/rendering_method="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.0627451, 0.0901961, 0.109804, 1)

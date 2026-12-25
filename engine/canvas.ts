@@ -1,0 +1,486 @@
+import {Vector2,Rect2,Color} from './value.js'
+import {Node,childrenOf,entered,leaving,nodeGroups,nodeViewport,reparentPose,interpolation,samplePose,visibilityMounted} from './tree.js'
+import {Signal} from './object.js'
+import {CanvasItemMaterial} from './material.js'
+import {ShaderMaterial} from './shader.js'
+import {compose,compose32,realPose,identity,inverse,local,transformPoint,Transform2D,interpolateAffine} from './affine.js'
+import type {Affine,DrawCommand} from './ports.js'
+
+export const layerInfo=Symbol('layerInfo')
+export type LayerInfo={matrix:Affine;visible:boolean;layer:number}
+export function layerOf(n:Node|null){
+  if(n&&layerInfo in n)return (n as Node & {[layerInfo]:()=>LayerInfo})[layerInfo]()
+  return null
+}
+
+const white=new Color(1,1,1,1)
+// Drop these bindings with their feature for projects that do not use them.
+declare const GDMINI_MATERIALS:boolean
+declare const GDMINI_SHADERS:boolean
+type CanvasMaterial=CanvasItemMaterial|ShaderMaterial
+abstract class MaterialOwner extends Node {
+  #material:CanvasMaterial|null=null
+  get material(){return this.#material}
+  set material(value:CanvasMaterial|null){
+    if(value!==null&&!(value instanceof CanvasItemMaterial)&&
+      !((typeof GDMINI_SHADERS==='undefined'||GDMINI_SHADERS)&&value instanceof ShaderMaterial))
+      throw TypeError('Expected CanvasItemMaterial or a supported ShaderMaterial')
+    this.#material=value
+  }
+  use_parent_material=false
+  get_material(){return this.material}
+  set_material(value:CanvasMaterial|null){this.material=value}
+  get_use_parent_material(){return this.use_parent_material}
+  set_use_parent_material(value:boolean){this.use_parent_material=value}
+}
+const MaterialBase=(typeof GDMINI_MATERIALS==='undefined'||GDMINI_MATERIALS
+  ?MaterialOwner:Node) as typeof MaterialOwner
+declare const GDMINI_TRANSFORM_2D:boolean
+const useTransforms=typeof GDMINI_TRANSFORM_2D==='undefined'||GDMINI_TRANSFORM_2D
+export const transformRevision=Symbol('transformRevision')
+export const invalidateLocalTransform=Symbol('invalidateLocalTransform')
+export const invalidateGlobalTransform=Symbol('invalidateGlobalTransform')
+export const dynamicTransform=Symbol('dynamicTransform')
+export const syncSubtreeVisibility=Symbol('syncSubtreeVisibility')
+export const localVisibilityHook=Symbol('localVisibilityHook')
+export const computeLocalMatrixSymbol=Symbol('computeLocalMatrix')
+const composeGlobal=Symbol('composeGlobal')
+abstract class TransformCanvas extends MaterialBase {
+  #topLevel=false
+  get top_level(){return this.#topLevel}
+  set top_level(enabled:boolean){
+    if(this.#topLevel===enabled)return
+    this.#topLevel=enabled
+    ;(this as unknown as CanvasItem)[invalidateGlobalTransform]()
+  }
+  set_as_top_level(enabled:boolean){this.top_level=enabled}
+  is_set_as_top_level(){return this.top_level}
+  abstract localMatrix():Affine
+  abstract globalMatrix():Affine
+  abstract canvasMatrix():Affine
+  abstract screenMatrix():Affine
+  get_transform(){return Transform2D.fromAffine(this.localMatrix())}
+  get_global_transform(){return Transform2D.fromAffine(this.globalMatrix())}
+  get_canvas_transform(){return Transform2D.fromAffine(this.canvasMatrix())}
+  get_global_transform_with_canvas(){return Transform2D.fromAffine(this.screenMatrix())}
+}
+const AffineBase=(typeof GDMINI_TRANSFORM_2D==='undefined'||GDMINI_TRANSFORM_2D?TransformCanvas:MaterialBase) as typeof TransformCanvas
+const previous=Symbol('previousLocal')
+abstract class InterpolatedCanvas extends AffineBase {
+  [previous]?:Affine
+  [samplePose](phase:'tick'|'reset'|'pause'){
+    if(phase!=='pause')this[previous]=this.localMatrix()
+  }
+}
+declare const GDMINI_INTERPOLATION:boolean
+const CanvasBase=(typeof GDMINI_INTERPOLATION==='undefined'||GDMINI_INTERPOLATION?InterpolatedCanvas:AffineBase) as typeof InterpolatedCanvas
+declare const GDMINI_Y_SORT:boolean
+abstract class YSortableCanvas extends CanvasBase {
+  y_sort_enabled=false
+  is_y_sort_enabled(){return this.y_sort_enabled}
+  set_y_sort_enabled(enabled:boolean){this.y_sort_enabled=enabled}
+}
+const SortBase=(typeof GDMINI_Y_SORT==='undefined'||GDMINI_Y_SORT?YSortableCanvas:CanvasBase) as typeof YSortableCanvas
+declare const GDMINI_MASKS:boolean
+abstract class ClippedCanvas extends SortBase {
+  #clip:0|1|2=0
+  get clip_children():0|1|2{return this.#clip}
+  set clip_children(value:number){
+    if(value!==0&&value!==1&&value!==2)throw RangeError('Unsupported clip_children mode')
+    this.#clip=value
+  }
+  get_clip_children_mode(){return this.clip_children}
+  set_clip_children_mode(mode:number){this.clip_children=mode}
+}
+const ClipBase=(typeof GDMINI_MASKS==='undefined'||GDMINI_MASKS?ClippedCanvas:SortBase) as typeof ClippedCanvas
+export function topLevel(item:CanvasItem){return useTransforms&&item.top_level}
+export function renderMatrix(n:CanvasItem):Affine{
+  const now=n.localMatrix()
+  if(!interpolation||!n.is_physics_interpolated_and_enabled())return now
+  const before=n[previous]
+  if(!before||before===now||(before[0]===now[0]&&before[1]===now[1]&&before[2]===now[2]&&before[3]===now[3]&&before[4]===now[4]&&before[5]===now[5]))return now
+  return interpolateAffine(before,now,n.get_tree().interpolationFraction,true)
+}
+declare const GDMINI_VISIBILITY:boolean
+declare const GDMINI_GUI_FOCUS:boolean
+const watchVisibility=typeof GDMINI_VISIBILITY==='undefined'||GDMINI_VISIBILITY
+const watchFocus=typeof GDMINI_GUI_FOCUS==='undefined'||GDMINI_GUI_FOCUS
+export const parentVisibility=Symbol('parentVisibility')
+abstract class PlainVisibility extends ClipBase {
+  #shown=true
+  declare [localVisibilityHook]?:()=>void
+  declare [syncSubtreeVisibility]:(parentVisible:boolean)=>void
+  get visible(){return this.#shown}
+  set visible(v:boolean){
+    if(v===this.#shown)return
+    this.#shown=v
+    this[localVisibilityHook]?.()
+    if(this.is_inside_tree()){
+      const p=this.get_parent()
+      const pv=p instanceof CanvasItem?p.is_visible_in_tree():layerOf(p)?.visible??true
+      if(pv)this[syncSubtreeVisibility](true)
+    }
+  }
+}
+declare abstract class VisibilityProfile extends ClipBase {
+  visible:boolean
+  readonly visibility_changed:Signal
+  readonly hidden:Signal
+  [localVisibilityHook]?():void
+  [syncSubtreeVisibility](parentVisible:boolean):void
+  [parentVisibility](visible:boolean):void
+  [visibilityMounted]():void
+}
+function makeVisibilityBase():typeof VisibilityProfile{
+  abstract class VisibilityOwner extends ClipBase {
+    readonly visibility_changed=new Signal(this)
+    readonly hidden=new Signal(this)
+    declare [localVisibilityHook]?:()=>void
+    declare [syncSubtreeVisibility]:(parentVisible:boolean)=>void
+    #shown=true
+    get visible(){return this.#shown}
+    set visible(v:boolean){
+      if(v===this.#shown)return
+      this.#shown=v
+      this[localVisibilityHook]?.()
+      const p=this.get_parent()
+      if(!this.is_inside_tree()||!(p instanceof CanvasItem?p.is_visible_in_tree():layerOf(p)?.visible??true)){
+        if(watchVisibility)this.visibility_changed.emit()
+        return
+      }
+      this[syncSubtreeVisibility](true)
+      this.#notify(v)
+    }
+    #notify(visible:boolean){
+      if(watchVisibility)this.visibility_changed.emit()
+      if(!visible){
+        if(watchFocus)nodeViewport(this)?.guiRelease?.(this)
+        if(watchVisibility)this.hidden.emit()
+      }
+      for(const child of childrenOf(this))if(child instanceof CanvasItem)child[parentVisibility](visible)
+    }
+    [parentVisibility](value:boolean){if(this.#shown)this.#notify(value)}
+    [visibilityMounted](){
+      if((this as unknown as CanvasItem).is_visible_in_tree())this.visibility_changed.emit()
+    }
+  }
+  return VisibilityOwner
+}
+const VisibilityBase=((typeof GDMINI_VISIBILITY==='undefined'||GDMINI_VISIBILITY)||
+  (typeof GDMINI_GUI_FOCUS==='undefined'||GDMINI_GUI_FOCUS)?makeVisibilityBase():PlainVisibility) as typeof VisibilityProfile
+declare const GDMINI_CUSTOM_DRAW:boolean
+type Box={x:number;y:number;width:number;height:number;color:Color}
+export const customCommands=Symbol('customCommands')
+interface DrawingProfile {
+  readonly draw:Signal
+  _draw():void
+  queue_redraw():void
+  draw_rect(rect:Rect2,color:Color,filled?:boolean,width?:number,antialiased?:boolean):void
+  [customCommands](transform:Affine,commands:DrawCommand[]):void
+}
+type DrawingConstructor=abstract new()=>VisibilityProfile&DrawingProfile
+// Keep computed method keys and private storage inside the feature factory.
+// Even their initialization must disappear from games with no drawing scripts.
+function makeDrawingBase():DrawingConstructor{
+  abstract class RecordedCanvas extends VisibilityBase {
+    readonly draw=new Signal(this)
+    #pending=false
+    #drawing=false
+    #boxes:Box[]=[]
+    constructor(){
+      super()
+      // The optional drawing profile requires visible-on-mount events.
+      this.visibility_changed.connect(()=>this.queue_redraw())
+    }
+    _draw():void{}
+    queue_redraw(){
+      if(this.#pending||!this.is_inside_tree())return
+      this.#pending=true
+      this.get_tree().defer(()=>{
+        try{
+          this.#boxes=[]
+          if(!(this as unknown as CanvasItem).is_visible_in_tree())return
+          this.#drawing=true
+          this.draw.emit()
+          this._draw()
+        }finally{this.#drawing=false;this.#pending=false}
+      })
+    }
+    draw_rect(rect:Rect2,color:Color,filled=true,width=-1,antialiased=false){
+      if(!this.#drawing)throw Error('Only a draw notification can record canvas commands')
+      if(antialiased)throw Error('Antialiased draw_rect is not linked')
+      const x=Math.min(rect.position.x,rect.position.x+rect.size.x)
+      const y=Math.min(rect.position.y,rect.position.y+rect.size.y)
+      const w=Math.abs(rect.size.x),h=Math.abs(rect.size.y)
+      const add=(x:number,y:number,width:number,height:number)=>{
+        if(width>0&&height>0)this.#boxes.push({x,y,width,height,color})
+      }
+      if(filled){add(x,y,w,h);return}
+      const stroke=width<0?1:width,half=stroke/2
+      if(stroke>=w||stroke>=h){add(x-half,y-half,w+stroke,h+stroke);return}
+      add(x-half,y-half,w+stroke,stroke)
+      add(x-half,y+h-half,w+stroke,stroke)
+      add(x-half,y+half,stroke,h-stroke)
+      add(x+w-half,y+half,stroke,h-stroke)
+    }
+    [customCommands](transform:Affine,commands:DrawCommand[]){
+      for(const b of this.#boxes)commands.push({kind:'rect',transform:compose(transform,[1,0,0,1,b.x,b.y]),
+        color:b.color,size:new Vector2(b.width,b.height)})
+    }
+  }
+  return RecordedCanvas
+}
+const DrawingBase=(typeof GDMINI_CUSTOM_DRAW==='undefined'||GDMINI_CUSTOM_DRAW?makeDrawingBase():VisibilityBase) as DrawingConstructor
+export abstract class CanvasItem extends DrawingBase {
+  modulate=white
+  self_modulate=white
+  show_behind_parent=false
+  z_as_relative=true
+  #z=0
+  #filter=0
+  #treeVisible=false
+  #localCache:Affine|null=null
+  #globalCache:Affine|null=null
+  #rev=1
+  get [transformRevision](){return this.#rev}
+  [dynamicTransform](){return false}
+  [composeGlobal](parent:Affine,child:Affine):Affine{return compose(parent,child)}
+  abstract [computeLocalMatrixSymbol]():Affine
+  [invalidateLocalTransform](){
+    this.#localCache=null
+    this[invalidateGlobalTransform]()
+  }
+  [invalidateGlobalTransform](){
+    this.#rev++
+    if(this.#globalCache===null&&!this[dynamicTransform]())return
+    this.#globalCache=null
+    const children=childrenOf(this)
+    for(let i=0;i<children.length;i++){
+      const c=children[i]
+      if(c instanceof CanvasItem&&!topLevel(c))c[invalidateGlobalTransform]()
+    }
+  }
+  #clearSubtreeGlobal(){
+    this.#rev++
+    this.#globalCache=null
+    const children=childrenOf(this)
+    for(let i=0;i<children.length;i++){
+      const c=children[i]
+      if(c instanceof CanvasItem&&!topLevel(c))c.#clearSubtreeGlobal()
+    }
+  }
+  [syncSubtreeVisibility](parentVisible:boolean){
+    const next=this.is_inside_tree()&&this.visible&&parentVisible
+    if(this.#treeVisible===next)return
+    this.#treeVisible=next
+    const children=childrenOf(this)
+    for(let i=0;i<children.length;i++){
+      const c=children[i]
+      if(c instanceof CanvasItem)c[syncSubtreeVisibility](next)
+    }
+  }
+  override [entered](){
+    super[entered]()
+    this.#clearSubtreeGlobal()
+    const p=this.get_parent()
+    const pv=p instanceof CanvasItem?p.#treeVisible:layerOf(p)?.visible??true
+    this.#treeVisible=this.visible&&pv
+  }
+  override [leaving](){
+    this.#treeVisible=false
+    this.#clearSubtreeGlobal()
+    super[leaving]()
+  }
+  get z_index(){return this.#z}
+  set z_index(z:number){
+    if(!Number.isInteger(z)||z<-4096||z>4096)throw RangeError('CanvasItem z_index')
+    this.#z=z
+  }
+  get texture_filter(){return this.#filter}
+  set texture_filter(filter:number){
+    if(![0,1,2].includes(filter))throw Error('Unsupported texture filter')
+    this.#filter=filter
+  }
+  show(){this.visible=true}
+  hide(){this.visible=false}
+  is_visible_in_tree():boolean{return this.#treeVisible}
+  localMatrix():Affine{
+    if(this[dynamicTransform]())return this[computeLocalMatrixSymbol]()
+    return this.#localCache??=this[computeLocalMatrixSymbol]()
+  }
+  globalMatrix():Affine{
+    if(this.#globalCache)return this.#globalCache
+    const loc=this.localMatrix()
+    const parent=this.get_parent()
+    if(!topLevel(this)&&parent instanceof CanvasItem){
+      const pg=parent.globalMatrix()
+      const res=this[composeGlobal](pg,loc)
+      return !this[dynamicTransform]()&&parent.#globalCache!==null?(this.#globalCache=res):res
+    }
+    return !this[dynamicTransform]()?(this.#globalCache=loc):loc
+  }
+  canvasMatrix():Affine{
+    const parent=this.get_parent()
+    if(parent instanceof CanvasItem)return parent.canvasMatrix()
+    for(let n=parent;n;n=n.get_parent()){
+      const layer=layerOf(n)
+      if(layer)return layer.matrix
+    }
+    return nodeViewport(this)?.canvasTransform??identity
+  }
+  screenMatrix():Affine{return compose(this.canvasMatrix(),this.globalMatrix())}
+  make_canvas_position_local(p:Vector2){
+    return this.is_inside_tree()?transformPoint(inverse(this.screenMatrix()),p):p
+  }
+  get_viewport_rect(){
+    if(!this.is_inside_tree())return new Rect2()
+    const v=nodeViewport(this)
+    if(!v)throw Error('No 2D viewport')
+    return v.rect
+  }
+  anchorRect():Rect2{return new Rect2()}
+  clipSize():Vector2|null{return null}
+  drawCommands(_matrix:Affine,_commands:DrawCommand[]):void{}
+}
+
+const zeroVec=new Vector2()
+const unitVec=new Vector2(1,1)
+class BasicNode2D extends CanvasItem {
+  #pos=zeroVec
+  #rot=0
+  #scale=unitVec
+  get position(){return this.#pos}
+  set position(v:Vector2){
+    if(this.#pos===v||(this.#pos.x===v.x&&this.#pos.y===v.y))return
+    this.#pos=v
+    this[invalidateLocalTransform]()
+  }
+  get rotation(){return this.#rot}
+  set rotation(v:number){
+    if(this.#rot===v)return
+    this.#rot=v
+    this[invalidateLocalTransform]()
+  }
+  get scale(){return this.#scale}
+  set scale(v:Vector2){
+    if(this.#scale===v||(this.#scale.x===v.x&&this.#scale.y===v.y))return
+    this.#scale=v
+    this[invalidateLocalTransform]()
+  }
+  get rotation_degrees(){return this.#rot*180/Math.PI}
+  set rotation_degrees(angle:number){this.rotation=angle*Math.PI/180}
+  get global_position():Vector2{
+    const m=this.globalMatrix()
+    return new Vector2(m[4],m[5])
+  }
+  set global_position(value:Vector2){
+    const p=this.get_parent()
+    this.position=!topLevel(this)&&p instanceof CanvasItem?transformPoint(inverse(p.globalMatrix()),value):value
+  }
+  [computeLocalMatrixSymbol]():Affine{return local(this.#pos,this.#rot,this.#scale)}
+  [reparentPose](parent:Node){
+    if(!nodeGroups)return
+    const world=this.globalMatrix()
+    const [a,b,c,d,x,y]=parent instanceof CanvasItem?compose(inverse(parent.globalMatrix()),world):world
+    const w=Math.hypot(a,b),h=Math.hypot(c,d)
+    if(!w||!h||Math.abs(a*c+b*d)>1e-5*w*h)throw RangeError('Reparent would require a skewed or singular transform')
+    return ()=>{
+      this.position=new Vector2(x,y)
+      this.rotation=Math.atan2(b,a)
+      this.scale=new Vector2(w,Math.sign(a*d-b*c)*h)
+    }
+  }
+  to_local(p:Vector2){return transformPoint(inverse(this.globalMatrix()),p)}
+  to_global(p:Vector2){return transformPoint(this.globalMatrix(),p)}
+  translate(offset:Vector2){this.position=this.position.plus(offset)}
+  rotate(radians:number){this.rotation+=radians}
+}
+class TransformNode extends BasicNode2D {
+  #skew=0
+  get skew(){return this.#skew}
+  set skew(v:number){
+    if(this.#skew===v)return
+    this.#skew=v
+    this.#source=undefined
+    this[invalidateLocalTransform]()
+  }
+  // Preserve a matrix assigned by set_transform() until a component is
+  // edited. Rebuilding it from the decomposed values on each read would
+  // introduce a second round of drift during multiple slides in one tick.
+  #source?:{origin:Vector2;angle:number;skew:number;scale:Vector2;affine:Affine}
+  override [composeGlobal](parent:Affine,child:Affine):Affine{return compose32(parent,child)}
+  override [computeLocalMatrixSymbol]():Affine{
+    const raw=this.#source
+    if(raw&&this.position===raw.origin&&this.rotation===raw.angle&&this.scale===raw.scale&&this.#skew===raw.skew)
+      return raw.affine
+    this.#source=undefined
+    return realPose(this.position,this.rotation,this.scale,this.#skew)
+  }
+  get transform(){return this.get_transform()}
+  set transform(value:Transform2D){
+    this.position=value.origin
+    this.rotation=value.get_rotation()
+    this.scale=value.get_scale()
+    this.skew=value.get_skew()
+    this.#source={origin:this.position,angle:this.rotation,skew:this.#skew,scale:this.scale,affine:value.affine}
+    this[invalidateLocalTransform]()
+  }
+  get global_transform(){return this.get_global_transform()}
+  set global_transform(value:Transform2D){this.transform=this.#toLocal(value)}
+  #toLocal(value:Transform2D){
+    const parent=this.get_parent()
+    return !this.top_level&&parent instanceof CanvasItem?parent.get_global_transform().affine_inverse().times(value):value
+  }
+  get global_rotation(){return this.global_transform.get_rotation()}
+  set global_rotation(value:number){
+    this.rotation=!this.top_level&&this.get_parent() instanceof CanvasItem?
+      this.#toLocal(new Transform2D(value,new Vector2())).get_rotation():value
+  }
+  get global_rotation_degrees(){return this.global_rotation*180/Math.PI}
+  set global_rotation_degrees(value:number){this.global_rotation=value*Math.PI/180}
+  get global_scale(){return this.global_transform.get_scale()}
+  set global_scale(value:Vector2){
+    const current=this.global_transform
+    this.scale=this.#toLocal(new Transform2D(current.get_rotation(),value,current.get_skew(),current.origin)).get_scale()
+  }
+  get global_skew(){return this.global_transform.get_skew()}
+  set global_skew(value:number){
+    const current=this.global_transform
+    this.skew=this.#toLocal(new Transform2D(current.get_rotation(),current.get_scale(),value,current.origin)).get_skew()
+  }
+  set_global_transform(v:Transform2D){this.global_transform=v}
+  set_transform(v:Transform2D){this.transform=v}
+  get_global_position(){return this.global_position}
+  set_global_position(v:Vector2){this.global_position=v}
+  get_global_rotation(){return this.global_rotation}
+  set_global_rotation(v:number){this.global_rotation=v}
+  get_global_rotation_degrees(){return this.global_rotation_degrees}
+  set_global_rotation_degrees(v:number){this.global_rotation_degrees=v}
+  get_global_scale(){return this.global_scale}
+  set_global_scale(v:Vector2){this.global_scale=v}
+  get_global_skew(){return this.global_skew}
+  set_global_skew(v:number){this.global_skew=v}
+  get_skew(){return this.skew}
+  set_skew(v:number){this.skew=v}
+  get_position(){return this.position}
+  set_position(v:Vector2){this.position=v}
+  get_rotation(){return this.rotation}
+  set_rotation(v:number){this.rotation=v}
+  get_rotation_degrees(){return this.rotation_degrees}
+  set_rotation_degrees(v:number){this.rotation_degrees=v}
+  get_scale(){return this.scale}
+  set_scale(v:Vector2){this.scale=v}
+  [reparentPose](parent:Node){
+    if(!nodeGroups)return
+    const world=this.global_transform
+    return ()=>{this.global_transform=world}
+  }
+}
+const SpatialBase=(typeof GDMINI_TRANSFORM_2D==='undefined'||GDMINI_TRANSFORM_2D?TransformNode:BasicNode2D) as typeof TransformNode
+export class Node2D extends SpatialBase {}
+// Godot draws the marker cross only in the editor.
+export class Marker2D extends Node2D {
+  gizmo_extents=10
+  get_gizmo_extents(){return this.gizmo_extents}
+  set_gizmo_extents(value:number){this.gizmo_extents=value}
+}

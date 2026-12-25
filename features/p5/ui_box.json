@@ -1,0 +1,21 @@
+{
+  "id": "ui_box",
+  "depends": [
+    "control"
+  ],
+  "types": {
+    "Container": {
+      "abstract": true
+    },
+    "BoxContainer": {
+      "abstract": true,
+      "properties": "alignment reverse_sort",
+      "methods": "set_alignment get_alignment set_reverse_sort is_reverse_sort is_vertical"
+    },
+    "HBoxContainer": {},
+    "VBoxContainer": {}
+  },
+  "limits": [
+    "Single-axis layout with static separation, minimum sizes, shrink, expand, stretch ratio, hidden children and reverse sort. No desired or maximum size, RTL, transforms on managed children or sort callbacks."
+  ]
+}

@@ -1,0 +1,13 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Texture2D" path="res://shared.png" id="1"]
+
+[node name="Cards" type="Node2D"]
+[node name="One" type="Sprite2D" parent="."]
+position = Vector2(36,48)
+scale = Vector2(2,2)
+texture = ExtResource("1")
+[node name="Two" type="Sprite2D" parent="."]
+position = Vector2(84,72)
+scale = Vector2(1,1)
+texture = ExtResource("1")

@@ -1,0 +1,18 @@
+{
+  "id":"packed_int32",
+  "depends":["collections"],
+  "types":{},
+  "builtins":{
+    "PackedInt32Array.size":3173160232,
+    "PackedInt32Array.append":694024632,
+    "PackedInt32Array.clear":3218959716,
+    "PackedInt32Array.has":931488181
+  },
+  "helpers":{
+    "PackedInt32Array.size":"arraySize",
+    "PackedInt32Array.append":"packedIntAppend",
+    "PackedInt32Array.clear":"arrayClear",
+    "PackedInt32Array.has":"packedIntHas"
+  },
+  "limits":["PackedInt32Array construction, indexing, append, clear, size, has, and iteration only. Modulo-32 conversion requires an exact integer."]
+}

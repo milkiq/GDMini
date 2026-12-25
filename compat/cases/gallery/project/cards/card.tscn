@@ -1,0 +1,4 @@
+[gd_scene format=3 uid="uid://bgk8agqbuada8"]
+[ext_resource type="Texture2D" path="res://cards/ink.png" id="1"]
+[node name="Card" type="Sprite2D"]
+texture = ExtResource("1")

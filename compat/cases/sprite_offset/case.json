@@ -1,0 +1,13 @@
+{
+  "id": "sprite_offset",
+  "frames": 2,
+  "watch": {
+    "corner": ["Tile","centered"],
+    "center": ["Right","centered"],
+    "x": ["Tile","offset.x"],
+    "y": ["Right","offset.y"]
+  },
+  "capture": [1],
+  "compare": {"kind":"texture"},
+  "expect": [[1,"corner",false],[1,"center",true],[1,"x",7],[1,"y",3]]
+}

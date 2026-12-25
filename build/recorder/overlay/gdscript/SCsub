@@ -1,0 +1,12 @@
+# External, build-time replacement of the gdscript module registration only.
+Import("env", "env_modules")
+if env.editor_build or env["tests"]:
+    raise RuntimeError("Use the pinned headless template build for this experiment")
+mod = env_modules.Clone()
+upstream = [f for f in mod.Glob("#modules/gdscript/*.cpp") if not f.name.endswith(".gen.cpp")]
+if sum(f.name == "gdscript_compiler.cpp" for f in upstream) != 1:
+    raise RuntimeError("Unexpected compiler source layout")
+mod.add_source_files(env.modules_sources, [f for f in upstream if f.name != "gdscript_compiler.cpp"])
+mod.add_source_files(env.modules_sources, ["trace_compiler.cpp"])
+print("External GDScript recorder active. Standard sources:",len(upstream)-1)
+

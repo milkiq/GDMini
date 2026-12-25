@@ -1,0 +1,9 @@
+[gd_scene format=3]
+[ext_resource type="PackedScene" path="res://part.tscn" id="1"]
+[node name="Root" type="Node2D"]
+[node name="East" parent="." instance=ExtResource("1")]
+position = Vector2(64,64)
+rate = 2
+[node name="West" parent="." instance=ExtResource("1")]
+position = Vector2(192,80)
+rate = -3

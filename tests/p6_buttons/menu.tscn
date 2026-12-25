@@ -1,0 +1,8 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://menu.gd" id="script"]
+
+[node name="Menu" type="Control"]
+script = ExtResource("script")
+offset_right = 256.0
+offset_bottom = 144.0

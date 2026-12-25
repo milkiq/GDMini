@@ -1,0 +1,12 @@
+{
+  "id":"audio2d",
+  "depends":["audio","canvas"],
+  "types":{
+    "AudioStreamPlayer2D":{
+      "properties":"stream volume_db volume_linear pitch_scale playing autoplay stream_paused max_polyphony bus max_distance attenuation panning_strength",
+      "methods":"set_stream get_stream set_volume_db get_volume_db set_volume_linear get_volume_linear set_pitch_scale get_pitch_scale play seek stop is_playing get_playback_position set_bus get_bus set_autoplay is_autoplay_enabled set_playing set_stream_paused get_stream_paused set_max_polyphony get_max_polyphony has_stream_playback set_max_distance get_max_distance set_attenuation get_attenuation set_panning_strength get_panning_strength",
+      "signals":"finished"
+    }
+  },
+  "limits":["One viewport listener at the camera centre, no area buses or custom listeners. Requires stereo channel routing."]
+}

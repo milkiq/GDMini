@@ -1,0 +1,9 @@
+{
+  "id":"scene_bindings",
+  "depends":["core"],
+  "types":{},
+  "limits":[
+    "Resolve serialized exported Node references within each complete PackedScene before ready.",
+    "Scripts declared on an ancestor may attach to a more specific registered node. Native member collisions are diagnosed during linking."
+  ]
+}

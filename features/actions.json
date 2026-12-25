@@ -1,0 +1,8 @@
+{
+  "id":"actions","depends":["core"],
+  "types":{
+    "Input":{"abstract":true,"runtime":"ActionState","methods":"is_action_pressed is_action_just_pressed is_action_just_released get_action_strength get_axis action_press action_release"},
+    "InputMap":{"abstract":true,"methods":"has_action"}
+  },
+  "limits":["Declared project actions with explicit key, mouse, joypad axis or button bindings","Computed strength names retain all declared actions. Joypad events require host support."]
+}

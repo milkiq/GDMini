@@ -1,0 +1,6 @@
+config_version=5
+[application]
+config/name="Catalog Paths"
+run/main_scene="res://root.tscn"
+[rendering]
+renderer/rendering_method="gl_compatibility"

@@ -1,0 +1,6 @@
+{
+  "id":"script_reflection",
+  "depends":["collections","scripts","script_services"],
+  "types":{},
+  "limits":["Explicitly declared scalar or container fields of linked script instances only. scriptMetadata projects the selected script members onto direct for-loop enumeration. Native members and unlinked script members are never exposed."]
+}

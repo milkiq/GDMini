@@ -1,0 +1,9 @@
+{
+  "id":"materials",
+  "requires_feature":"particle_motion",
+  "types":{"CanvasItemMaterial":{
+    "properties":"light_mode particles_animation particles_anim_h_frames particles_anim_v_frames particles_anim_loop",
+    "methods":"get_light_mode set_light_mode get_particles_animation set_particles_animation get_particles_anim_h_frames set_particles_anim_h_frames get_particles_anim_v_frames set_particles_anim_v_frames get_particles_anim_loop set_particles_anim_loop"
+  }},
+  "limits":["P6 adds unshaded in unlit scenes and CPU particle sprite grids. LIGHT_ONLY still requires a lighting backend."]
+}

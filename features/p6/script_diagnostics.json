@@ -1,0 +1,6 @@
+{
+  "id":"script_diagnostics",
+  "depends":["core"],
+  "types":{},
+  "limits":["Nullable receiver errors stop the active GDScript method and report a diagnostic. Node.move_child argument errors report their call site and return to GDScript. JS host and engine exceptions remain fatal."]
+}

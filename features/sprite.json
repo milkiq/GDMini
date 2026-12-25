@@ -1,0 +1,4 @@
+{
+  "id":"sprite","depends":["canvas"],
+  "types":{"Sprite2D":{"methods":"get_rect","properties":"texture centered offset flip_h flip_v"}}
+}

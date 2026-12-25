@@ -1,0 +1,15 @@
+{
+  "id":"particles",
+  "depends":["canvas","tint"],
+  "types":{
+    "CPUParticles2D":{
+      "properties":"emitting amount texture lifetime one_shot preprocess speed_scale explosiveness randomness use_fixed_seed seed lifetime_randomness fixed_fps fract_delta local_coords draw_order direction spread gravity initial_velocity_min initial_velocity_max scale_amount_min scale_amount_max color",
+      "methods":"is_emitting set_emitting get_amount set_amount get_texture set_texture get_lifetime set_lifetime get_one_shot set_one_shot get_pre_process_time set_pre_process_time get_speed_scale set_speed_scale get_explosiveness_ratio set_explosiveness_ratio get_randomness_ratio set_randomness_ratio get_use_fixed_seed set_use_fixed_seed get_seed set_seed get_lifetime_randomness set_lifetime_randomness get_fixed_fps set_fixed_fps get_fractional_delta set_fractional_delta get_use_local_coordinates set_use_local_coordinates get_draw_order set_draw_order get_direction set_direction get_spread set_spread get_gravity set_gravity get_color set_color restart request_particles_process",
+      "signals":"finished"
+    }
+  },
+  "limits":[
+    "Point emission with a static PNG or square, constant gravity, spread, initial speed, scale range and a uniform color. No particle shaders, curves, gradients, animation, orbit, damping, collision or GPU simulation.",
+    "Fixed seeds reproduce the private per-particle random sequence. Automatic seeds are instance-local and not synchronized with gameplay RNG."
+  ]
+}

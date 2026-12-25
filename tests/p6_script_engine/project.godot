@@ -1,0 +1,13 @@
+config_version=5
+[application]
+run/main_scene="res://entry.tscn"
+[autoload]
+StatusProbe="*res://store.gd"
+[display]
+window/size/viewport_width=452
+window/size/viewport_height=273
+[physics]
+common/physics_interpolation=true
+common/physics_jitter_fix=0.7
+[rendering]
+renderer/rendering_method="gl_compatibility"

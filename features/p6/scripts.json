@@ -1,0 +1,22 @@
+{
+  "id":"scripts",
+  "depends":["resources"],
+  "types":{
+    "RefCounted":{"abstract":true},
+    "Script":{"abstract":true,"methods":"get_global_name"},
+    "GDScript":{"abstract":true,"methods":"new"}
+  },
+  "members":{
+    "Resource.duplicate":"scripts",
+    "Object.get_script":"scripts",
+    "Object.get_meta":"scripts",
+    "Object.has_meta":"scripts",
+    "Object.set_meta":"scripts",
+    "Object.remove_meta":"scripts",
+    "Object.get_meta_list":"scripts"
+  },
+  "limits":[
+    "Script classes are linked at build time. RefCounted classes with no script ancestors or descendants support mandatory and optional initializer arguments. Scene and resource constructors require zero mandatory arguments. No string evaluation or runtime code loading.",
+    "Resource.duplicate copies stored fields of scripted resources only. Deep duplication is not linked."
+  ]
+}

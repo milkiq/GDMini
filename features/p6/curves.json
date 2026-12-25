@@ -1,0 +1,14 @@
+{
+  "id":"curves",
+  "depends":["resources"],
+  "types":{
+    "Curve":{"readonly":"min_domain max_domain min_value max_value bake_resolution point_count",
+      "methods":"get_point_count get_point_position get_point_left_tangent get_point_right_tangent get_point_left_mode get_point_right_mode get_domain_range sample bake sample_baked"},
+    "Gradient":{"readonly":"interpolation_mode interpolation_color_space","properties":"colors",
+      "methods":"get_point_count get_offset get_color sample get_colors set_colors set_color"},
+    "Curve2D":{"readonly":"point_count bake_interval","methods":"get_point_count get_baked_points get_baked_length get_closest_point get_closest_offset"}
+  },
+  "members":{"Gradient.colors":"gradient_texture","Gradient.get_colors":"gradient_texture",
+    "Gradient.set_color":"gradient_texture","Gradient.set_colors":"gradient_texture"},
+  "limits":["Read-only authored curve knots. Gradients support sRGB or linear sRGB and replacement of color stops. Curve2D exposes the native baked path."]
+}

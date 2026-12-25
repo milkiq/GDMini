@@ -1,0 +1,37 @@
+{
+  "name": "@gdmini/engine2d",
+  "version": "1.0.0",
+  "description": "Godot 4.8 2D mini-game runtime and exporter for Douyin, WeChat, TapTap, and Web",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "postinstall": "node scripts/prepare-rapier.mjs",
+    "build": "node node_modules/typescript/lib/tsc.js -p tsconfig.json",
+    "build:plugin": "npm run build && python -X utf8 build/package_plugin.py --out .work/plugin-dist",
+    "test:boundaries": "node tests/boundaries.mjs",
+    "test:unit": "npm run build && node tests/unit.mjs",
+    "test:all": "npm run build && node tests/boundaries.mjs && node tests/unit.mjs && node --test tests/p5_bench.test.cjs && python -X utf8 tests/p5_manifest_guards.py",
+    "inspect": "python -X utf8 build/cli.py --help"
+  },
+  "dependencies": {
+    "@dimforge/rapier2d": "0.21.0",
+    "planck": "1.4.2"
+  },
+  "devDependencies": {
+    "esbuild": "0.27.3",
+    "typescript": "5.5.4"
+  },
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "Godot-MIT.txt",
+    "LICENSE"
+  ]
+}

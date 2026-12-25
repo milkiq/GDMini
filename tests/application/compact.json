@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "strict": true,
+  "main_budget": 3900000,
+  "total_budget": 19900000,
+  "startup_pack_bytes": 3800000,
+  "media": {
+    "images": { "jpeg_quality": 86, "rgb_bits": 6 },
+    "audio": { "mp3_kbps": 80, "wav_rate": 22050 }
+  },
+  "packages": []
+}

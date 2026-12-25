@@ -1,0 +1,11 @@
+{
+  "id":"shaders",
+  "depends":["materials"],
+  "types":{
+    "Shader":{"abstract":true},
+    "ShaderMaterial":{"abstract":true,"methods":"get_shader_parameter set_shader_parameter get_shader","readonly":"shader"}
+  },
+  "limits":[
+    "WebGL2 canvas_item quad programs only, shared shader resources, unshaded or mix/add. Static uniforms and one first-use screen snapshot, no lighting, includes or runtime source compilation."
+  ]
+}

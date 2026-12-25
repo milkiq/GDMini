@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="GateCard" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://card.gd" id="1"]
+[ext_resource type="PackedScene" path="res://gate.tscn" id="2"]
+
+[resource]
+script = ExtResource("1")
+amount = 9
+next = ExtResource("2")
+routes = {"east": [ExtResource("2"), 75, Vector2(3, 8)]}

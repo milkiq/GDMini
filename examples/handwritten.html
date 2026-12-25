@@ -1,0 +1,794 @@
+<!doctype html><html lang="zh-CN"><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>GDMini 2D</title><style>*{margin:0}html,body,canvas{width:100%;height:100%;display:block;touch-action:none;overflow:hidden}body{background:#101820}pre{position:absolute;left:12px;top:12px;color:white}</style>
+<canvas></canvas><pre hidden></pre><script>addEventListener("unhandledrejection",e=>{let p=document.querySelector("pre");p.hidden=false;p.textContent=String(e.reason)})</script><script>(() => {
+  var __defProp = Object.defineProperty;
+  var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+  var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
+
+  // dist/value.js
+  var __classPrivateFieldGet = function(receiver, state2, kind, f2) {
+    if (kind === "a" && !f2) throw new TypeError("Private accessor was defined without a getter");
+    if (typeof state2 === "function" ? receiver !== state2 || !f2 : !state2.has(receiver)) throw new TypeError("Cannot read private member from an object whose class did not declare it");
+    return kind === "m" ? f2 : kind === "a" ? f2.call(receiver) : f2 ? f2.value : state2.get(receiver);
+  };
+  var _Signal_listeners;
+  var f = Math.fround;
+  var Vector2 = class _Vector2 {
+    constructor(x = 0, y = 0) {
+      Object.defineProperty(this, "x", {
+        enumerable: true,
+        configurable: true,
+        writable: true,
+        value: void 0
+      });
+      Object.defineProperty(this, "y", {
+        enumerable: true,
+        configurable: true,
+        writable: true,
+        value: void 0
+      });
+      this.x = f(x);
+      this.y = f(y);
+    }
+    plus(b) {
+      return new _Vector2(this.x + b.x, this.y + b.y);
+    }
+    minus(b) {
+      return new _Vector2(this.x - b.x, this.y - b.y);
+    }
+    times(k) {
+      const m = f(k);
+      return new _Vector2(this.x * m, this.y * m);
+    }
+    length() {
+      return f(Math.sqrt(f(f(this.x * this.x) + f(this.y * this.y))));
+    }
+    normalized() {
+      const len = this.length();
+      return len ? new _Vector2(this.x / len, this.y / len) : new _Vector2();
+    }
+  };
+  var Color = class {
+    constructor(r = 0, g = 0, b = 0, a = 1) {
+      Object.defineProperty(this, "r", {
+        enumerable: true,
+        configurable: true,
+        writable: true,
+        value: r
+      });
+      Object.defineProperty(this, "g", {
+        enumerable: true,
+        configurable: true,
+        writable: true,
+        value: g
+      });
+      Object.defineProperty(this, "b", {
+        enumerable: true,
+        configurable: true,
+        writable: true,
+        value: b
+      });
+      Object.defineProperty(this, "a", {
+        enumerable: true,
+        configurable: true,
+        writable: true,
+        value: a
+      });
+    }
+  };
+  var Signal = class {
+    constructor() {
+      _Signal_listeners.set(this, /* @__PURE__ */ new Set());
+    }
+    connect(fn) {
+      if (__classPrivateFieldGet(this, _Signal_listeners, "f").has(fn))
+        throw Error("Already connected");
+      __classPrivateFieldGet(this, _Signal_listeners, "f").add(fn);
+    }
+    disconnect(fn) {
+      __classPrivateFieldGet(this, _Signal_listeners, "f").delete(fn);
+    }
+    emit(...args) {
+      for (const fn of [...__classPrivateFieldGet(this, _Signal_listeners, "f")])
+        fn(...args);
+    }
+  };
+  _Signal_listeners = /* @__PURE__ */ new WeakMap();
+
+  // dist/ports.js
+  var __classPrivateFieldGet2 = function(receiver, state2, kind, f2) {
+    if (kind === "a" && !f2) throw new TypeError("Private accessor was defined without a getter");
+    if (typeof state2 === "function" ? receiver !== state2 || !f2 : !state2.has(receiver)) throw new TypeError("Cannot read private member from an object whose class did not declare it");
+    return kind === "m" ? f2 : kind === "a" ? f2.call(receiver) : f2 ? f2.value : state2.get(receiver);
+  };
+  var _InputState_down;
+  var InputState = class {
+    constructor() {
+      _InputState_down.set(this, /* @__PURE__ */ new Set());
+    }
+    set(action, held) {
+      if (held)
+        __classPrivateFieldGet2(this, _InputState_down, "f").add(action);
+      else
+        __classPrivateFieldGet2(this, _InputState_down, "f").delete(action);
+    }
+    is_action_pressed(action) {
+      return __classPrivateFieldGet2(this, _InputState_down, "f").has(action);
+    }
+    get_axis(negative, positive) {
+      return Number(__classPrivateFieldGet2(this, _InputState_down, "f").has(positive)) - Number(__classPrivateFieldGet2(this, _InputState_down, "f").has(negative));
+    }
+    reset() {
+      __classPrivateFieldGet2(this, _InputState_down, "f").clear();
+    }
+  };
+  _InputState_down = /* @__PURE__ */ new WeakMap();
+  var InputEventScreenTouch = class {
+    constructor(position, index, pressed, canceled = false) {
+      Object.defineProperty(this, "position", {
+        enumerable: true,
+        configurable: true,
+        writable: true,
+        value: position
+      });
+      Object.defineProperty(this, "index", {
+        enumerable: true,
+        configurable: true,
+        writable: true,
+        value: index
+      });
+      Object.defineProperty(this, "pressed", {
+        enumerable: true,
+        configurable: true,
+        writable: true,
+        value: pressed
+      });
+      Object.defineProperty(this, "canceled", {
+        enumerable: true,
+        configurable: true,
+        writable: true,
+        value: canceled
+      });
+    }
+  };
+
+  // dist/tree.js
+  var __classPrivateFieldGet3 = function(receiver, state2, kind, f2) {
+    if (kind === "a" && !f2) throw new TypeError("Private accessor was defined without a getter");
+    if (typeof state2 === "function" ? receiver !== state2 || !f2 : !state2.has(receiver)) throw new TypeError("Cannot read private member from an object whose class did not declare it");
+    return kind === "m" ? f2 : kind === "a" ? f2.call(receiver) : f2 ? f2.value : state2.get(receiver);
+  };
+  var __classPrivateFieldSet = function(receiver, state2, value, kind, f2) {
+    if (kind === "m") throw new TypeError("Private method is not writable");
+    if (kind === "a" && !f2) throw new TypeError("Private accessor was defined without a setter");
+    if (typeof state2 === "function" ? receiver !== state2 || !f2 : !state2.has(receiver)) throw new TypeError("Cannot write private member to an object whose class did not declare it");
+    return kind === "a" ? f2.call(receiver, value) : f2 ? f2.value = value : state2.set(receiver, value), value;
+  };
+  var _a;
+  var _SceneTree_instances;
+  var _SceneTree_root;
+  var _SceneTree_deletions;
+  var _SceneTree_phase;
+  var _SceneTree_flush;
+  var _SceneTree_step;
+  var state = /* @__PURE__ */ Symbol("treeState");
+  var beforeReady = /* @__PURE__ */ Symbol("beforeReady");
+  var internalStep = /* @__PURE__ */ Symbol("internalStep");
+  var Node = class {
+    constructor() {
+      Object.defineProperty(this, _a, {
+        enumerable: true,
+        configurable: true,
+        writable: true,
+        value: { parent: null, children: [], tree: null, queued: false, disposed: false, ready: false }
+      });
+      Object.defineProperty(this, "name", {
+        enumerable: true,
+        configurable: true,
+        writable: true,
+        value: ""
+      });
+      Object.defineProperty(this, "ready", {
+        enumerable: true,
+        configurable: true,
+        writable: true,
+        value: new Signal()
+      });
+    }
+    get_parent() {
+      return this[state].parent;
+    }
+    get_children() {
+      return [...this[state].children];
+    }
+    get_child_count() {
+      return this[state].children.length;
+    }
+    get_tree() {
+      const t = this[state].tree;
+      if (!t)
+        throw Error("Outside SceneTree");
+      return t;
+    }
+    is_inside_tree() {
+      return this[state].tree !== null;
+    }
+    add_child(child) {
+      for (let p = this; p; p = p.get_parent())
+        if (p === child)
+          throw Error("Node cycle");
+      if (child[state].parent || child[state].tree || child[state].disposed || this[state].disposed)
+        throw Error("Invalid node ownership");
+      if (child.name && this[state].children.some((c) => c.name === child.name))
+        throw Error("Duplicate child name");
+      child[state].parent = this;
+      this[state].children.push(child);
+      if (this[state].tree)
+        this[state].tree.attach(child);
+    }
+    get_node_or_null(path) {
+      if (path.startsWith("/") || path.startsWith("%") || path.includes(":"))
+        throw Error("Only relative node paths are supported");
+      let n = this;
+      for (const segment of path.split("/")) {
+        if (!n)
+          return null;
+        if (segment === ".")
+          continue;
+        n = segment === ".." ? n.get_parent() : n[state].children.find((c) => c.name === segment) ?? null;
+      }
+      return n;
+    }
+    get_node(path) {
+      const n = this.get_node_or_null(path);
+      if (!n)
+        throw Error("Unresolved node " + path);
+      return n;
+    }
+    queue_free() {
+      if (!this[state].queued) {
+        this.get_tree().enqueue(this);
+        this[state].queued = true;
+      }
+    }
+    is_queued_for_deletion() {
+      return this[state].queued;
+    }
+    _enter_tree() {
+    }
+    _exit_tree() {
+    }
+    [(_a = state, beforeReady)]() {
+    }
+    _ready() {
+    }
+    _input(_event) {
+    }
+    _physics_process(_delta) {
+    }
+    _process(_delta) {
+    }
+    [internalStep](_physics, _delta) {
+    }
+  };
+  var SceneTree = class {
+    constructor(hz = 60, services = {}) {
+      _SceneTree_instances.add(this);
+      Object.defineProperty(this, "services", {
+        enumerable: true,
+        configurable: true,
+        writable: true,
+        value: services
+      });
+      Object.defineProperty(this, "dt", {
+        enumerable: true,
+        configurable: true,
+        writable: true,
+        value: void 0
+      });
+      Object.defineProperty(this, "input", {
+        enumerable: true,
+        configurable: true,
+        writable: true,
+        value: void 0
+      });
+      _SceneTree_root.set(this, null);
+      _SceneTree_deletions.set(this, /* @__PURE__ */ new Set());
+      _SceneTree_phase.set(this, "idle");
+      Object.defineProperty(this, "ticks", {
+        enumerable: true,
+        configurable: true,
+        writable: true,
+        value: 0
+      });
+      if (!Number.isInteger(hz) || hz <= 0)
+        throw Error("Invalid physics tick rate");
+      this.dt = 1 / hz;
+      this.input = services.input ?? new InputState();
+    }
+    get root() {
+      return __classPrivateFieldGet3(this, _SceneTree_root, "f");
+    }
+    get inPhysics() {
+      return __classPrivateFieldGet3(this, _SceneTree_phase, "f") === "physics";
+    }
+    mount(root) {
+      if (__classPrivateFieldGet3(this, _SceneTree_root, "f") || root.get_parent() || root[state].disposed || root.is_inside_tree())
+        throw Error("Invalid scene root");
+      __classPrivateFieldSet(this, _SceneTree_root, root, "f");
+      this.attach(root);
+    }
+    attach(node) {
+      const enter = (n) => {
+        const s = n[state];
+        if (s.tree)
+          return;
+        s.tree = this;
+        n._enter_tree();
+        for (const child of s.children)
+          enter(child);
+      };
+      const ready = (n) => {
+        if (n[state].ready)
+          return;
+        for (const child of n[state].children)
+          ready(child);
+        n[state].ready = true;
+        n[beforeReady]();
+        n._ready();
+        n.ready.emit();
+      };
+      enter(node);
+      ready(node);
+    }
+    enqueue(n) {
+      __classPrivateFieldGet3(this, _SceneTree_deletions, "f").add(n);
+    }
+    inputEvent(event) {
+      const visit = (n) => {
+        for (const c of n.get_children().reverse())
+          visit(c);
+        n._input(event);
+      };
+      if (__classPrivateFieldGet3(this, _SceneTree_root, "f"))
+        visit(__classPrivateFieldGet3(this, _SceneTree_root, "f"));
+    }
+    physicsStep() {
+      __classPrivateFieldGet3(this, _SceneTree_instances, "m", _SceneTree_step).call(this, true, this.dt);
+    }
+    process(delta) {
+      __classPrivateFieldGet3(this, _SceneTree_instances, "m", _SceneTree_step).call(this, false, delta);
+    }
+  };
+  _SceneTree_root = /* @__PURE__ */ new WeakMap(), _SceneTree_deletions = /* @__PURE__ */ new WeakMap(), _SceneTree_phase = /* @__PURE__ */ new WeakMap(), _SceneTree_instances = /* @__PURE__ */ new WeakSet(), _SceneTree_flush = function _SceneTree_flush2() {
+    __classPrivateFieldSet(this, _SceneTree_phase, "deleting", "f");
+    const release = (n) => {
+      if (n[state].disposed)
+        return;
+      for (const c of [...n[state].children].reverse())
+        release(c);
+      n._exit_tree();
+      const parent = n[state].parent;
+      if (parent)
+        parent[state].children = parent[state].children.filter((c) => c !== n);
+      if (n === __classPrivateFieldGet3(this, _SceneTree_root, "f"))
+        __classPrivateFieldSet(this, _SceneTree_root, null, "f");
+      Object.assign(n[state], { tree: null, disposed: true, parent: null });
+    };
+    for (const n of __classPrivateFieldGet3(this, _SceneTree_deletions, "f"))
+      release(n);
+    __classPrivateFieldGet3(this, _SceneTree_deletions, "f").clear();
+  }, _SceneTree_step = function _SceneTree_step2(physics, seconds) {
+    if (__classPrivateFieldGet3(this, _SceneTree_phase, "f") !== "idle")
+      throw Error("Reentrant scene step");
+    if (!Number.isFinite(seconds) || seconds < 0)
+      throw Error("Invalid delta");
+    if (physics)
+      this.ticks++;
+    const all = [];
+    const walk = (n) => {
+      all.push(n);
+      for (const child of n[state].children)
+        walk(child);
+    };
+    if (__classPrivateFieldGet3(this, _SceneTree_root, "f"))
+      walk(__classPrivateFieldGet3(this, _SceneTree_root, "f"));
+    __classPrivateFieldSet(this, _SceneTree_phase, physics ? "physics" : "process", "f");
+    try {
+      for (const n of all) {
+        n[internalStep](physics, seconds);
+        if (physics)
+          n._physics_process(seconds);
+        else
+          n._process(seconds);
+      }
+      __classPrivateFieldGet3(this, _SceneTree_instances, "m", _SceneTree_flush).call(this);
+    } finally {
+      __classPrivateFieldSet(this, _SceneTree_phase, "idle", "f");
+    }
+  };
+
+  // dist/canvas.js
+  var unit = [1, 0, 0, 1, 0, 0];
+  function concat(a, b) {
+    const [p, q, r, s, x, y] = a, [m, n, o, t, u, v] = b;
+    return [p * m + r * n, q * m + s * n, p * o + r * t, q * o + s * t, p * u + r * v + x, q * u + s * v + y];
+  }
+  var CanvasItem = class extends Node {
+    constructor() {
+      super(...arguments);
+      Object.defineProperty(this, "visible", {
+        enumerable: true,
+        configurable: true,
+        writable: true,
+        value: true
+      });
+    }
+    show() {
+      this.visible = true;
+    }
+    hide() {
+      this.visible = false;
+    }
+    drawCommands(_matrix, _commands) {
+    }
+  };
+  var Node2D = class _Node2D extends CanvasItem {
+    constructor() {
+      super(...arguments);
+      Object.defineProperty(this, "position", {
+        enumerable: true,
+        configurable: true,
+        writable: true,
+        value: new Vector2()
+      });
+      Object.defineProperty(this, "rotation", {
+        enumerable: true,
+        configurable: true,
+        writable: true,
+        value: 0
+      });
+      Object.defineProperty(this, "scale", {
+        enumerable: true,
+        configurable: true,
+        writable: true,
+        value: new Vector2(1, 1)
+      });
+    }
+    globalMatrix() {
+      const p = this.get_parent();
+      return p instanceof _Node2D ? concat(p.globalMatrix(), this.localMatrix()) : this.localMatrix();
+    }
+    get global_position() {
+      const a = this.globalMatrix();
+      return new Vector2(a[4], a[5]);
+    }
+    set global_position(value) {
+      const p = this.get_parent();
+      if (!(p instanceof _Node2D)) {
+        this.position = value;
+        return;
+      }
+      const [a, b, c, d, x, y] = p.globalMatrix(), det = a * d - b * c;
+      if (!det)
+        throw Error("Singular parent transform");
+      this.position = new Vector2((d * (value.x - x) - c * (value.y - y)) / det, (-b * (value.x - x) + a * (value.y - y)) / det);
+    }
+    localMatrix() {
+      const c = Math.cos(this.rotation), s = Math.sin(this.rotation);
+      return [c * this.scale.x, s * this.scale.x, -s * this.scale.y, c * this.scale.y, this.position.x, this.position.y];
+    }
+    translate(offset) {
+      this.position = this.position.plus(offset);
+    }
+    rotate(radians) {
+      this.rotation += radians;
+    }
+  };
+  function canvasCommands(root) {
+    const list = [];
+    function visit(n, parent, visible) {
+      const canvas = n instanceof CanvasItem;
+      const matrix = canvas ? concat(parent, n.localMatrix()) : unit;
+      const shown = !canvas || visible && n.visible;
+      if (canvas && shown)
+        n.drawCommands(matrix, list);
+      for (const child of n.get_children())
+        visit(child, matrix, shown);
+    }
+    if (root)
+      visit(root, unit, true);
+    return list;
+  }
+
+  // dist/polygon.js
+  var Polygon2D = class extends Node2D {
+    constructor() {
+      super(...arguments);
+      Object.defineProperty(this, "color", {
+        enumerable: true,
+        configurable: true,
+        writable: true,
+        value: new Color(1, 1, 1)
+      });
+      Object.defineProperty(this, "polygon", {
+        enumerable: true,
+        configurable: true,
+        writable: true,
+        value: []
+      });
+    }
+    drawCommands(transform, out) {
+      if (this.polygon.length >= 3)
+        out.push({ kind: "polygon", points: this.polygon, color: this.color, transform });
+    }
+  };
+
+  // dist/character.js
+  var __classPrivateFieldGet4 = function(receiver, state2, kind, f2) {
+    if (kind === "a" && !f2) throw new TypeError("Private accessor was defined without a getter");
+    if (typeof state2 === "function" ? receiver !== state2 || !f2 : !state2.has(receiver)) throw new TypeError("Cannot read private member from an object whose class did not declare it");
+    return kind === "m" ? f2 : kind === "a" ? f2.call(receiver) : f2 ? f2.value : state2.get(receiver);
+  };
+  var __classPrivateFieldSet2 = function(receiver, state2, value, kind, f2) {
+    if (kind === "m") throw new TypeError("Private method is not writable");
+    if (kind === "a" && !f2) throw new TypeError("Private accessor was defined without a setter");
+    if (typeof state2 === "function" ? receiver !== state2 || !f2 : !state2.has(receiver)) throw new TypeError("Cannot write private member to an object whose class did not declare it");
+    return kind === "a" ? f2.call(receiver, value) : f2 ? f2.value = value : state2.set(receiver, value), value;
+  };
+  var _CharacterBody2D_last;
+  var CollisionObject2D = class extends Node2D {
+  };
+  var PhysicsBody2D = class extends CollisionObject2D {
+  };
+  var CharacterBody2D = class extends PhysicsBody2D {
+    constructor() {
+      super(...arguments);
+      Object.defineProperty(this, "velocity", {
+        enumerable: true,
+        configurable: true,
+        writable: true,
+        value: new Vector2()
+      });
+      _CharacterBody2D_last.set(this, new Vector2());
+    }
+    get_last_motion() {
+      return __classPrivateFieldGet4(this, _CharacterBody2D_last, "f");
+    }
+    get_position_delta() {
+      return __classPrivateFieldGet4(this, _CharacterBody2D_last, "f");
+    }
+    move_and_slide() {
+      const tree = this.get_tree();
+      if (!tree.inPhysics)
+        throw Error("This profile requires movement in the physics phase");
+      const motion = tree.services.motion;
+      if (!motion)
+        throw Error("No motion provider");
+      const start = this.global_position;
+      const hit = motion.testMotion(start, this.velocity.times(tree.dt));
+      if (hit.collided)
+        throw Error("This controller cannot resolve contacts");
+      __classPrivateFieldSet2(this, _CharacterBody2D_last, hit.travel, "f");
+      this.global_position = start.plus(hit.travel);
+      return false;
+    }
+  };
+  _CharacterBody2D_last = /* @__PURE__ */ new WeakMap();
+
+  // dist/empty-space.js
+  var EmptySpace2D = class {
+    testMotion(_origin, motion) {
+      return { travel: motion, collided: false };
+    }
+  };
+
+  // dist/simulation.js
+  var __classPrivateFieldGet5 = function(receiver, state2, kind, f2) {
+    if (kind === "a" && !f2) throw new TypeError("Private accessor was defined without a getter");
+    if (typeof state2 === "function" ? receiver !== state2 || !f2 : !state2.has(receiver)) throw new TypeError("Cannot read private member from an object whose class did not declare it");
+    return kind === "m" ? f2 : kind === "a" ? f2.call(receiver) : f2 ? f2.value : state2.get(receiver);
+  };
+  var __classPrivateFieldSet3 = function(receiver, state2, value, kind, f2) {
+    if (kind === "m") throw new TypeError("Private method is not writable");
+    if (kind === "a" && !f2) throw new TypeError("Private accessor was defined without a setter");
+    if (typeof state2 === "function" ? receiver !== state2 || !f2 : !state2.has(receiver)) throw new TypeError("Cannot write private member to an object whose class did not declare it");
+    return kind === "a" ? f2.call(receiver, value) : f2 ? f2.value = value : state2.set(receiver, value), value;
+  };
+  var _Simulation_carry;
+  var Simulation = class {
+    constructor(root, hz = 60, services = {}) {
+      Object.defineProperty(this, "tree", {
+        enumerable: true,
+        configurable: true,
+        writable: true,
+        value: void 0
+      });
+      _Simulation_carry.set(this, 0);
+      this.tree = new SceneTree(hz, services);
+      this.tree.mount(root);
+    }
+    frame(seconds) {
+      if (!Number.isFinite(seconds) || seconds < 0)
+        throw Error("Invalid elapsed time");
+      __classPrivateFieldSet3(this, _Simulation_carry, __classPrivateFieldGet5(this, _Simulation_carry, "f") + seconds, "f");
+      let steps = 0;
+      while (__classPrivateFieldGet5(this, _Simulation_carry, "f") + 1e-12 >= this.tree.dt && steps++ < 8) {
+        this.tree.physicsStep();
+        __classPrivateFieldSet3(this, _Simulation_carry, __classPrivateFieldGet5(this, _Simulation_carry, "f") - this.tree.dt, "f");
+      }
+      this.tree.process(seconds);
+      return [];
+    }
+  };
+  _Simulation_carry = /* @__PURE__ */ new WeakMap();
+
+  // dist/game.js
+  var Game = class extends Simulation {
+    frame(seconds) {
+      super.frame(seconds);
+      return canvasCommands(this.tree.root);
+    }
+  };
+
+  // dist/boot.js
+  async function boot(host2, assets, create) {
+    await Promise.all([...new Set(assets)].map((name) => host2.loadImage(name)));
+    const game = create();
+    host2.start((dt) => host2.present(game.frame(dt)), game.tree.input, (event) => game.tree.inputEvent(event));
+    return game;
+  }
+
+  // examples/handwritten.mjs
+  var Glider = class extends CharacterBody2D {
+    constructor() {
+      super(...arguments);
+      __publicField(this, "reached", new Signal());
+      __publicField(this, "destination", new Vector2(340, 110));
+    }
+    _input(event) {
+      if (event.pressed) this.destination = event.position;
+    }
+    _physics_process(delta) {
+      const d = this.destination.minus(this.position);
+      if (d.length() < 0.01) return;
+      const travel = Math.min(210, d.length() / delta);
+      this.velocity = d.normalized().times(travel);
+      this.rotation = Math.atan2(d.y, d.x);
+      this.move_and_slide();
+      if (this.destination.minus(this.position).length() < 0.01) this.reached.emit();
+    }
+  };
+  function createGame() {
+    const player = new Glider(), icon = new Polygon2D();
+    player.name = "Glider";
+    player.position = new Vector2(70, 110);
+    icon.polygon = [[18, 0], [-12, -11], [-7, 0], [-12, 11]].map((p) => new Vector2(...p));
+    icon.color = new Color(0.15, 0.87, 0.69);
+    player.reached.connect(() => {
+      icon.color = icon.color.r < 0.5 ? new Color(1, 0.7, 0.2) : new Color(0.15, 0.87, 0.69);
+    });
+    player.add_child(icon);
+    return new Game(player, 60, { motion: new EmptySpace2D() });
+  }
+
+  // hosts/canvas.mjs
+  function canvasTarget(canvas, createImage, config) {
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw Error("Canvas2D unavailable");
+    const cache = /* @__PURE__ */ new Map();
+    const w = config.width, h = config.height;
+    const rgba = ([r, g, b, a]) => "rgba(" + [r, g, b].map((c) => Math.round(c * 255)).join(",") + "," + a + ")";
+    const background = rgba(config.background.v);
+    function view() {
+      const s = Math.min(canvas.width / w, canvas.height / h);
+      return { s, x: (canvas.width - s * w) / 2, y: (canvas.height - s * h) / 2 };
+    }
+    function point(u, v) {
+      const { s, x, y } = view();
+      return [(u * canvas.width - x) / s, (v * canvas.height - y) / s];
+    }
+    function loadImage(key) {
+      if (!cache.has(key)) {
+        const image = createImage();
+        const ready = new Promise((resolve, reject) => {
+          image.onload = () => resolve();
+          image.onerror = () => {
+            cache.delete(key);
+            reject(Error("Texture not loaded: " + key));
+          };
+        });
+        cache.set(key, { image, ready });
+        image.src = key;
+      }
+      return cache.get(key).ready;
+    }
+    function present(items) {
+      const { s, x, y } = view();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = "#101820";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.save();
+      ctx.setTransform(s, 0, 0, s, x, y);
+      ctx.beginPath();
+      ctx.rect(0, 0, w, h);
+      ctx.clip();
+      ctx.fillStyle = background;
+      ctx.fillRect(0, 0, w, h);
+      for (const item of items) {
+        ctx.save();
+        ctx.transform(...item.transform);
+        if (item.kind === "polygon") {
+          const [first, ...points] = item.points, { r, g, b, a } = item.color;
+          ctx.fillStyle = rgba([r, g, b, a]);
+          ctx.beginPath();
+          ctx.moveTo(first.x, first.y);
+          for (const p of points) ctx.lineTo(p.x, p.y);
+          ctx.closePath();
+          ctx.fill();
+        } else if (item.kind === "image") {
+          ctx.drawImage(cache.get(item.texture.asset).image, item.offset.x, item.offset.y);
+        } else throw Error("Unknown canvas command");
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+    return { point, loadImage, present };
+  }
+  function clock(schedule, frame) {
+    let prev, paused = false;
+    function step(now) {
+      if (!paused) {
+        const t = Number.isFinite(now) ? now : Date.now();
+        frame(prev === void 0 ? 0 : Math.min(0.1, Math.max(0, (t - prev) / 1e3)));
+        prev = t;
+      }
+      schedule(step);
+    }
+    schedule(step);
+    return (value) => {
+      prev = void 0;
+      paused = value;
+    };
+  }
+
+  // hosts/browser.mjs
+  function host(config) {
+    const canvas = document.querySelector("canvas");
+    function resize() {
+      const r = canvas.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+      canvas.width = Math.max(1, Math.round(r.width * d));
+      canvas.height = Math.max(1, Math.round(r.height * d));
+    }
+    resize();
+    window.addEventListener("resize", resize);
+    const sink = canvasTarget(canvas, () => new Image(), config);
+    return { ...sink, start(frame, input, dispatch) {
+      if (true) {
+        let pointer2 = function(e) {
+          const down = e.type === "pointerdown";
+          if (down) {
+            pointers.add(e.pointerId);
+            canvas.setPointerCapture(e.pointerId);
+          } else if (!pointers.delete(e.pointerId)) return;
+          const r = canvas.getBoundingClientRect();
+          const xy = sink.point((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
+          dispatch(new InputEventScreenTouch(new Vector2(...xy), e.pointerId, down, e.type === "pointercancel"));
+        };
+        var pointer = pointer2;
+        const pointers = /* @__PURE__ */ new Set();
+        for (const kind of ["pointerdown", "pointerup", "pointercancel"]) canvas.addEventListener(kind, pointer2);
+      }
+      const pause = clock((fn) => requestAnimationFrame(fn), frame);
+      document.addEventListener("visibilitychange", () => {
+        input.reset();
+        pause(document.hidden);
+      });
+    } };
+  }
+
+  // <stdin>
+  boot(host({ width: 400, height: 220, background: { v: [0.05, 0.12, 0.16, 1] } }), [], createGame);
+})();
+</script></html>

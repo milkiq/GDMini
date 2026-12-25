@@ -1,0 +1,10 @@
+config_version=5
+[application]
+config/name="Vector signal"
+run/main_scene="res://field.tscn"
+[display]
+window/size/viewport_width=480
+window/size/viewport_height=270
+[rendering]
+renderer/rendering_method="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.04,0.09,0.14,1)

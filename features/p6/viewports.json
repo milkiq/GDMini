@@ -1,0 +1,14 @@
+{
+  "id":"viewports",
+  "depends":["project","canvas"],
+  "types":{
+    "Viewport":{"abstract":true,
+      "properties":"disable_3d transparent_bg handle_input_locally msaa_2d physics_object_picking physics_object_picking_sort physics_object_picking_first_only",
+      "signals":"size_changed gui_focus_changed",
+      "methods":"get_visible_rect get_final_transform get_canvas_transform get_mouse_position get_camera_2d set_input_as_handled is_input_handled gui_get_focus_owner gui_release_focus"},
+    "Window":{"readonly":"size position","methods":"get_size get_position"}
+  },
+  "members":{
+    "Node.get_viewport":"viewports","Node.get_window":"viewports","SceneTree.root":"viewports","SceneTree.get_root":"viewports"
+  }
+}

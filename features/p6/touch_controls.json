@@ -1,0 +1,9 @@
+{
+  "id":"touch_controls",
+  "depends":["event_actions","canvas"],
+  "types":{},
+  "limits":[
+    "Opt-in version 2 touch controls. One digital direction stick and up to three mouse buttons.",
+    "Coordinates are normalized to the logical viewport. Activation gates inspect scene-local canvas items."
+  ]
+}

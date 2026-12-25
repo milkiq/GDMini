@@ -1,0 +1,5 @@
+{
+  "id":"project",
+  "requires_feature":"tween",
+  "types":{"SceneTree":{"methods":"create_tween"}}
+}

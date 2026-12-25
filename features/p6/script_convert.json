@@ -1,0 +1,6 @@
+{
+  "id":"script_convert",
+  "depends":["collections","script_strings","vector3_values"],
+  "types":{},
+  "limits":["Checked numeric, vector, Array, Dictionary and packed-array constructors only. Integer conversions require exact JS numbers. No class or native object lookup."]
+}

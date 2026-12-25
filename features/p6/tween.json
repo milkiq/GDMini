@@ -1,0 +1,5 @@
+{
+  "id":"tween",
+  "types":{"Tween":{"methods":"tween_method set_pause_mode set_ignore_time_scale","statics":"interpolate_value"}},
+  "limits":["P6 supports all 12 built-in 4.8 transition curves with all four ease directions. No user-defined easing Callables."]
+}

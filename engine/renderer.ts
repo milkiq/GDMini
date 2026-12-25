@@ -1,0 +1,238 @@
+import {Color} from './value.js'
+import {canvasViewport,childrenOf,hasSubCanvas,type Node} from './tree.js'
+import type {Affine,DrawCommand,SurfacePass,FrameCommands} from './ports.js'
+import type {Viewport2D,Sampling} from './viewport.js'
+import {CanvasItem,layerOf,renderMatrix,topLevel,customCommands} from './canvas.js'
+import {bounds,compose,identity,intersect,type Bounds} from './affine.js'
+
+type Canvas={matrix:Affine;layer:number;order:number;visible:boolean}
+type Batch={layer:number;order:number;z:number;command:DrawCommand;owner?:CanvasItem}
+declare const GDMINI_MASKS:boolean
+function maskItems(items:Batch[],owner:CanvasItem,mode:1|2,start:number,own:number,count:number){
+  if(!count)return
+  if(count!==1)throw Error('clip_children requires a single mask drawing primitive')
+  const batch=items[own],shape=batch.command,children:DrawCommand[]=[]
+  let write=start
+  for(let i=start;i<items.length;i++){
+    const candidate=items[i]
+    if(i===own)continue
+    if(candidate.owner===owner&&candidate.z===batch.z&&candidate.order===batch.order&&candidate.layer===batch.layer)
+      children.push(candidate.command)
+    else items[write++]=candidate
+  }
+  items.length=write
+  if(children.length){
+    if(shape.effect||shape.additive||children.some(c=>c.mask||c.effect||c.additive))
+      throw Error('clip_children requires an unshaded, normally blended group without another mask')
+    if(mode===2)children.unshift({...shape})
+    shape.mask={mode,items:children}
+  }
+  if(children.length||mode===2)items.push(batch)
+}
+declare const GDMINI_Y_SORT:boolean
+const sortY=typeof GDMINI_Y_SORT==='undefined'||GDMINI_Y_SORT
+type YSlot={y:number;start:number;end:number}
+type YContext={relative:Affine;slots:YSlot[]}
+
+// Sort relative to the first enabled ancestor, including that ancestor's own
+// origin. A child that disables y sorting contributes one contiguous subtree.
+// Canvas roots detached by top_level or a non-CanvasItem are separate passes.
+function reorderY(result:Batch[],slots:YSlot[]){
+  const start=slots[0].start
+  let cursor=start
+  const detached:Batch[]=[]
+  for(const item of slots){
+    while(cursor<item.start)detached.push(result[cursor++])
+    cursor=item.end
+  }
+  while(cursor<result.length)detached.push(result[cursor++])
+  const original=result.splice(start)
+  slots.sort((a,b)=>Math.abs(a.y-b.y)<1e-5*Math.max(1,Math.abs(a.y))?0:a.y-b.y)
+  for(const slot of slots)for(let i=slot.start;i<slot.end;i++)result.push(original[i-start])
+  for(const batch of detached)result.push(batch)
+}
+declare const GDMINI_MATERIALS:boolean
+declare const GDMINI_CUSTOM_DRAW:boolean
+declare const GDMINI_SHADERS:boolean
+const shaders=typeof GDMINI_SHADERS==='undefined'||GDMINI_SHADERS
+declare const GDMINI_SUBVIEWPORTS:boolean
+declare const GDMINI_LINES:boolean
+const lineMeshes=typeof GDMINI_LINES==='undefined'||GDMINI_LINES
+const surfaces=typeof GDMINI_SUBVIEWPORTS==='undefined'||GDMINI_SUBVIEWPORTS
+type ChildView=Node&{[canvasViewport]:Viewport2D;get_texture():{asset:string};transparent_bg:boolean;
+  render_target_update_mode:number;render_target_clear_mode:number;msaa_2d:number}
+type State={tint?:Color;matrix:Affine;shown:boolean;z:number;filter:Sampling;clip?:Bounds;additive?:boolean;effect?:DrawCommand['effect']}
+
+function multiply(a:Color|undefined,b:Color){
+  if(!a)return b
+  return new Color(a.r*b.r,a.g*b.g,a.b*b.b,a.a*b.a)
+}
+function tint(parent:Color|undefined,c:Color){
+  return c.r===1&&c.g===1&&c.b===1&&c.a===1?parent:multiply(parent,c)
+}
+function snapped(m:Affine):Affine{
+  return [m[0],m[1],m[2],m[3],Math.floor(m[4]+.5),Math.floor(m[5]+.5)]
+}
+
+// Texture users, not node order, determine which viewport is rendered first.
+// Never use a stale framebuffer to break a cycle between sibling viewports.
+function visiblePasses(passes:SurfacePass[],commands:readonly DrawCommand[]){
+  const byKey=new Map(passes.map(p=>[p.asset,p]))
+  const sorted:SurfacePass[]=[],state=new Map<SurfacePass,number>()
+  function visit(p:SurfacePass){
+    if(state.get(p)===1)throw Error('Viewport texture feedback cycle')
+    if(state.has(p))return
+    state.set(p,1)
+    dependencies(p.items)
+    sorted.push(p)
+    state.set(p,2)
+  }
+  function dependencies(items:readonly DrawCommand[]){
+    for(const item of items){
+      if((typeof GDMINI_MASKS==='undefined'||GDMINI_MASKS)&&item.mask)dependencies(item.mask.items)
+      const texture=item.kind==='image'?item.texture:lineMeshes&&item.kind==='polygon'?item.mesh?.texture:undefined
+      const pass=texture&&byKey.get(texture.asset)
+      if(pass)visit(pass)
+      if(shaders&&item.effect)for(const value of item.effect.values.values()){
+        if(value&&typeof value==='object'&&'asset' in value){
+          const p=byKey.get(value.asset)
+          if(p)visit(p)
+        }
+      }
+    }
+  }
+  for(const p of passes)if(p.always)visit(p)
+  dependencies(commands)
+  return sorted
+}
+
+// Scene compilation for a single frame. Hosts only consume drawing primitives.
+// No tests or platform APIs are involved in visibility, clipping or ordering.
+export class Renderer2D {
+  private time=0
+  advance(seconds:number){this.time=(this.time+seconds)%3600}
+  constructor(readonly viewport?:Viewport2D){}
+  collect(root:Node|null,nested=false):FrameCommands{
+    if(!root)return []
+    const time=shaders?this.time:0
+    const view=this.viewport??(root.is_inside_tree()?root.get_tree().viewport:undefined)
+    const camera=view?view.drawTransform(view.canvasTransform):identity
+    const base:State={matrix:identity,shown:true,z:0,filter:view?.sampling??'linear'}
+    const result:Batch[]=[]
+    const scratch:DrawCommand[]=[]
+    let serial=0
+    let passes:SurfacePass[]|undefined
+    function visit(n:Node,canvas:Canvas,parent:State,sorted?:YContext,owner?:CanvasItem){
+      if(!(n instanceof CanvasItem)){
+        if(surfaces&&n!==root&&canvasViewport in n){
+          const child=n as ChildView,service=child[canvasViewport]
+          if(![2,4].includes(child.render_target_update_mode)||child.render_target_clear_mode!==0)
+            throw Error('Unsupported SubViewport update/clear policy')
+          service.flushTransforms()
+          const renderer=new Renderer2D(service)
+          if(shaders)renderer.time=time
+          const sub=renderer.collect(n,true)
+          passes??=[]
+          if(sub.passes)passes.push(...sub.passes)
+          passes.push({asset:child.get_texture().asset,width:service.size.x,height:service.size.y,
+            // Godot 4.8 Compatibility's GLES3 texture storage ignores MSAA 2D.
+            transparent:child.transparent_bg,samples:1,items:sub,always:child.render_target_update_mode===4})
+          return
+        }
+        const layer=layerOf(n)
+        if(layer)canvas={...layer,matrix:view?view.drawTransform(layer.matrix):layer.matrix,order:++serial}
+        if(!canvas.visible&&!hasSubCanvas(n))return
+        for(const child of childrenOf(n))visit(child,canvas,base)
+        return
+      }
+      const masking=(typeof GDMINI_MASKS==='undefined'||GDMINI_MASKS)&&n.clip_children
+      if((!parent.shown||!canvas.visible||!n.visible)&&!hasSubCanvas(n)&&!masking)return
+      const pose=renderMatrix(n),local=view?.snap?snapped(pose):pose
+      if((typeof GDMINI_MASKS==='undefined'||GDMINI_MASKS)&&topLevel(n))owner=undefined
+      if(topLevel(n)){parent={...base,shown:parent.shown};if(sortY)sorted=undefined}
+      const matrix=parent.matrix===identity?local:compose(parent.matrix,local)
+      const inherited=tint(parent.tint,n.modulate)
+      const transform=canvas.matrix===identity?matrix:compose(canvas.matrix,matrix)
+      const size=n.clipSize()
+      const clip=size?intersect(parent.clip,bounds(transform,size)):parent.clip
+      const shown=parent.shown&&canvas.visible&&n.visible&&(!clip||clip[2]>0&&clip[3]>0)
+      if(!shown&&!hasSubCanvas(n)&&!masking)return
+      const z=Math.max(-4096,Math.min(4096,n.z_index+(n.z_as_relative?parent.z:0)))
+      const filter=n.texture_filter===0?parent.filter:n.texture_filter===1?'nearest':'linear'
+      const state:State={matrix,shown,z,clip,filter,tint:inherited}
+      if(typeof GDMINI_MATERIALS==='undefined'||GDMINI_MATERIALS){
+        // Godot inherits the nearest material owner, including a null material.
+        // A canvas root has no eligible parent and keeps its local material.
+        state.additive=n.use_parent_material&&parent!==base?parent.additive:n.material?.blend_mode===1
+        if(shaders)state.effect=n.use_parent_material&&parent!==base?parent.effect:
+          n.material&&'effect' in n.material?n.material.effect(time):undefined
+      }
+      const children=childrenOf(n)
+      const start=result.length
+      if((typeof GDMINI_MASKS==='undefined'||GDMINI_MASKS)&&masking){
+        if(owner)throw Error('Nested clip_children masks are unsupported')
+        if(sortY&&(n.y_sort_enabled||sorted))throw Error('A Y-sorted item cannot own a clip_children mask')
+        owner=n
+      }
+      let slot:YSlot|undefined,group:YContext|undefined
+      if(sortY&&(sorted||n.y_sort_enabled)){
+        const relative=sorted?(sorted.relative===identity?local:compose(sorted.relative,local)):identity
+        const slots=sorted?.slots??[]
+        slot={y:relative[5],start:result.length,end:result.length}
+        slots.push(slot)
+        if(n.y_sort_enabled)group={relative,slots}
+      }
+      if(!sortY||!group)for(let i=0;i<children.length;i++){
+        const c=children[i]
+        if(c instanceof CanvasItem&&c.show_behind_parent)visit(c,canvas,state,undefined,owner)
+      }
+      const own=result.length
+      if(shown){
+        scratch.length=0
+        if(n.drawCommands!==CanvasItem.prototype.drawCommands)n.drawCommands(transform,scratch)
+        if(typeof GDMINI_CUSTOM_DRAW==='undefined'||GDMINI_CUSTOM_DRAW)n[customCommands](transform,scratch)
+        if(scratch.length){
+          const color=tint(inherited,n.self_modulate)
+          for(let i=0;i<scratch.length;i++){
+            const command=scratch[i]
+            if((typeof GDMINI_MATERIALS==='undefined'||GDMINI_MATERIALS)&&state.additive)command.additive=true
+            if(shaders&&state.effect){
+              command.effect=state.effect
+              // Two CanvasLayers with the same layer number are still two
+              // canvases. In a pass their traversal serial is a unique key.
+              command.effectCanvas=canvas.order
+            }
+            if(clip)command.clip=clip
+            if(view?.snap)command.snap=true
+            if(lineMeshes&&command.kind==='polygon'&&command.mesh)command.sampling??=filter
+            if(command.kind==='image'){
+              command.sampling??=filter
+              if(color)command.tint=command.tint?multiply(color,command.tint):color
+            }else if(color)command.color=multiply(color,command.color)
+            result.push({layer:canvas.layer,order:canvas.order,z:Math.max(-4096,Math.min(4096,z+(command.z??0))),command})
+            if((typeof GDMINI_MASKS==='undefined'||GDMINI_MASKS)&&owner)result[result.length-1].owner=owner
+          }
+        }
+      }
+      const count=result.length-own
+      if(sortY&&group&&slot){
+        slot.end=result.length
+        for(let i=0;i<children.length;i++)visit(children[i],canvas,state,group,owner)
+        if(!sorted)reorderY(result,group.slots)
+      }else{
+        for(let i=0;i<children.length;i++){
+          const c=children[i]
+          if(!(c instanceof CanvasItem&&c.show_behind_parent))visit(c,canvas,state,undefined,owner)
+        }
+        if(sortY&&slot)slot.end=result.length
+      }
+      if((typeof GDMINI_MASKS==='undefined'||GDMINI_MASKS)&&masking)maskItems(result,n,masking,start,own,count)
+    }
+    visit(root,{matrix:camera,layer:0,order:0,visible:true},base)
+    result.sort((a,b)=>a.layer-b.layer||a.order-b.order||a.z-b.z)
+    const commands:FrameCommands=result.map(r=>r.command)
+    if(surfaces&&passes)commands.passes=nested?passes:visiblePasses(passes,commands)
+    return commands
+  }
+}
+export function canvasCommands(root:Node|null){return new Renderer2D().collect(root)}

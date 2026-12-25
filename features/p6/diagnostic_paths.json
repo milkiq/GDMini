@@ -1,0 +1,6 @@
+{
+  "id":"diagnostic_paths",
+  "depends":["script_diagnostics"],
+  "types":{},
+  "limits":["Trusted closed programs only. A literal path found on some attachments of the same script emits an export warning. A missing target returns null with a runtime error. Never-resolved paths still block building."]
+}

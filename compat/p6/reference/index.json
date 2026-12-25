@@ -1,0 +1,178 @@
+{
+  "godot": "6b1d9928daae3867beddb1110a99468b4b09cf34",
+  "size": [
+    768,
+    432
+  ],
+  "method": "gl_compatibility",
+  "driver": "opengl3",
+  "events": [
+    {
+      "beacon": true,
+      "crossings": 0,
+      "hops": 0,
+      "name": "port-ready",
+      "scene": "Port",
+      "skiff": [
+        144.0,
+        246.0
+      ],
+      "stars": 0,
+      "tiles": 24,
+      "tip": "Hop across to light the beacon."
+    },
+    {
+      "beacon": true,
+      "crossings": 0,
+      "hops": 1,
+      "name": "first-input",
+      "scene": "Port",
+      "skiff": [
+        268.0,
+        246.0
+      ],
+      "stars": 0,
+      "tiles": 24,
+      "tip": "Hop across to light the beacon."
+    },
+    {
+      "beacon": true,
+      "crossings": 0,
+      "hops": 2,
+      "name": "second-hop",
+      "scene": "Port",
+      "skiff": [
+        392.0,
+        246.0
+      ],
+      "stars": 0,
+      "tiles": 24,
+      "tip": "Hop across to light the beacon."
+    },
+    {
+      "beacon": false,
+      "crossings": 0,
+      "hops": 3,
+      "name": "port-beacon",
+      "scene": "Port",
+      "skiff": [
+        516.0,
+        246.0
+      ],
+      "stars": 1,
+      "tiles": 24,
+      "tip": "Beacon lit! Sail to the sunset."
+    },
+    {
+      "beacon": true,
+      "crossings": 1,
+      "hops": 0,
+      "name": "reef-arrival",
+      "scene": "Lagoon",
+      "skiff": [
+        144.0,
+        246.0
+      ],
+      "stars": 1,
+      "tiles": 24,
+      "tip": "Ring the bell at the reef."
+    },
+    {
+      "beacon": true,
+      "crossings": 1,
+      "hops": 1,
+      "name": "reef-hop",
+      "scene": "Lagoon",
+      "skiff": [
+        268.0,
+        246.0
+      ],
+      "stars": 1,
+      "tiles": 24,
+      "tip": "Ring the bell at the reef."
+    },
+    {
+      "beacon": true,
+      "crossings": 1,
+      "hops": 2,
+      "name": "reef-second",
+      "scene": "Lagoon",
+      "skiff": [
+        392.0,
+        246.0
+      ],
+      "stars": 1,
+      "tiles": 24,
+      "tip": "Ring the bell at the reef."
+    },
+    {
+      "beacon": false,
+      "crossings": 1,
+      "hops": 3,
+      "name": "reef-beacon",
+      "scene": "Lagoon",
+      "skiff": [
+        516.0,
+        246.0
+      ],
+      "stars": 2,
+      "tiles": 24,
+      "tip": "Two lights! Return to port."
+    },
+    {
+      "beacon": true,
+      "crossings": 1,
+      "hops": 0,
+      "name": "home-again",
+      "scene": "Port",
+      "skiff": [
+        144.0,
+        246.0
+      ],
+      "stars": 2,
+      "tiles": 24,
+      "tip": "Home again! Ready for one more?"
+    }
+  ],
+  "images": {
+    "port-ready": "f78ba814fc18f8b3b5c66450a5fecd25704fa3053427eb2cf613521f344b0887",
+    "first-input": "09435c761a97d47c04d67f110ac97797f0850f0e51c51680209391508996f901",
+    "second-hop": "d47e74bf365020f94d4214335e42871d8dd81ccb0ec75b182ff41139afce6b27",
+    "port-beacon": "5ba16444fc325a11ad9d89058d46e39490eb8bfe08bfadf7ce973b75198b86a1",
+    "reef-arrival": "e329ae28209a6af7feb742c734d474c716ca02f2a9c831e693a938fd31548e4d",
+    "reef-hop": "4abdeab3bff87b81f5bdf11fdbde49c3d85036740961a7824af13c5a04643f24",
+    "reef-second": "d2ae6ae49d3b3e33d23cabcc4dc427ff94044b8e44a7c1fb0a9aa8080282fdf7",
+    "reef-beacon": "ad68bf3c8962d6b239af6e95a3a4597a73616dc7706778a06be40bdf11bc5be4",
+    "home-again": "2e8c539c15fed9767743c1747776457de19cbe14558a62d7eed8852308045bb0"
+  },
+  "inputs": {
+    "compat/p6/islands.gd": "5e93083519533cd98511838d120b267bc5b0612ed6d117d8e995468e5126be29",
+    "compat/p6/islands.json": "a932614c2e44a7d76307e335a3f6167023195284444c306eb91da3cda66bc7e3",
+    "examples/island-hop/horizon.png": "5af7f876decb38fe60bc9d62fc68f7978e7ce20c7c2d36c00b7d841143f47e53",
+    "examples/island-hop/horizon.png.import": "ad7d016c0eb1630ec75c3430c639e37b115c35b2c5125ec6e3e37135710be29d",
+    "examples/island-hop/islands.json": "3dedfa5d3572a756b57dd5c2b318aacb0baa0d87c8d68de90110cdbcf77a5875",
+    "examples/island-hop/light.png": "63740aba438fa09a335a34f7f2acac3eb5f34d5252766a13acc6b5f5c1a0a091",
+    "examples/island-hop/light.png.import": "951e9668cdd3825966b710a47e7fcc050abb6f75bacd3dd16b45703f0be7e00a",
+    "examples/island-hop/port.gd": "e817538dbfde775c210f45006570ff2ef1b288bedd59d227e068a27221ce8624",
+    "examples/island-hop/port.gd.uid": "942c088cbc96bea7a2aedddf1ddbb6d1342701744eace0eaa81958b963a2923f",
+    "examples/island-hop/port.tscn": "dc54060e4c00a99c3078084d47979bba980ff902979a25cf7414be421a48a964",
+    "examples/island-hop/project.godot": "85903c41b0199b0803140e3a0e230f5287e24921e4fb29f3b91cf50ac21c609c",
+    "examples/island-hop/reef/horizon.png": "39ad898511424c05c0cbdd4fff210735565684c29201af0e3a9a02460272cf58",
+    "examples/island-hop/reef/horizon.png.import": "946644f3968c0b3f0c55ef8101442cac9da1f403441459c58cec4e32f5bf4943",
+    "examples/island-hop/reef/lagoon.gd": "322d637a3beb9bfb78f343413d44313836e082904215db42b3d29b7fcd0cc478",
+    "examples/island-hop/reef/lagoon.gd.uid": "4e81e3fb7c09b684fb31929b441f50b0e52ab06d31d7f57a10348e796749cef4",
+    "examples/island-hop/reef/lagoon.tscn": "3b0dd6e3e5915552cda4251eecbf54e236c9d0c06c35ef81a302fef865714b2c",
+    "examples/island-hop/reef/signal.wav": "91d9c05d85c85b3cae54166c74df14eb358ea9c48db066c01b1387eec0de2e8f",
+    "examples/island-hop/reef/signal.wav.import": "fda123395613b852206d28b4334b94fb801c9da286076dcc09dbeec161b488b6",
+    "examples/island-hop/reef/water.tres": "90ea16230e6bc90233ac38cbde45ad988308c626f8406d3cec6314d05de4469e",
+    "examples/island-hop/reef/waves.png": "7b67fc37eb90c32346b69e2b4c35fa09c09e9c7bb5f019c20ab221afb37cee28",
+    "examples/island-hop/reef/waves.png.import": "663864d8d71a86fae74bb1189727a789015a8a10f0f15a307c2a4e31e8a31a6e",
+    "examples/island-hop/skiff.png": "c6c8b1e3897223adbff4755b883fa2843f3bf56253a06cf0e06c4b796137694b",
+    "examples/island-hop/skiff.png.import": "5cf31d11f0f19f6cd0c45e688eb4dd95175adb84594ca836bf57b0884a9137c9",
+    "examples/island-hop/voyage.gd": "90dd839247d023ca7220ae5ae22f8cfae856936df7ab9f40bf511cb9182f9907",
+    "examples/island-hop/voyage.gd.uid": "0c384b7cbf0340439d54839ec3907014729f2f1eaaf458dad6c3f955d31b49aa",
+    "examples/island-hop/water.tres": "f12fe34b87b911e46b0e57169046aa5e3f9885398a126bf6ab7d786a66b11806",
+    "examples/island-hop/waves.png": "ca76b5609210026eaee36ecda1fa131b0917717abaaae994a7392cf09dd4bfb2",
+    "examples/island-hop/waves.png.import": "1ec74d27d8701a05a755bcd0eec68565d0963b1ddafc39dd473b0ec2b5647245"
+  }
+}

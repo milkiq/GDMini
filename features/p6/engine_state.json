@@ -1,0 +1,7 @@
+{
+  "id":"engine_state",
+  "depends":["script_services"],
+  "types":{
+    "Engine":{"abstract":true,"methods":"is_editor_hint get_main_loop get_version_info has_singleton get_singleton register_singleton unregister_singleton get_physics_jitter_fix set_physics_jitter_fix","properties":"physics_jitter_fix"}
+  }
+}

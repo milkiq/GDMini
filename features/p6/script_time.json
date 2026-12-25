@@ -1,0 +1,5 @@
+{
+  "id":"script_time",
+  "depends":["script_services"],
+  "types":{"Time":{"abstract":true,"methods":"get_ticks_msec"}}
+}

@@ -1,0 +1,12 @@
+[gd_scene format=3 uid="uid://cp7njr3kkvbe"]
+
+[ext_resource type="Script" uid="uid://k3p6i1s28mv6" path="res://control.gd" id="1_p42vg"]
+
+[node name="Dial" type="Node2D" unique_id=1428140509]
+script = ExtResource("1_p42vg")
+step_size = 3
+
+[node name="Pointer" type="Polygon2D" parent="." unique_id=756153310]
+position = Vector2(172, 308)
+color = Color(0.34509805, 0.89411765, 0.7176471, 1)
+polygon = PackedVector2Array(0, -65, 8, 6, -8, 6)

@@ -1,0 +1,5 @@
+{
+  "id":"paths",
+  "depends":["canvas","curves"],
+  "types":{"Path2D":{"properties":"curve","methods":"set_curve get_curve"}}
+}

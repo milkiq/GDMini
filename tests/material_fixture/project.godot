@@ -1,0 +1,17 @@
+config_version=5
+
+[application]
+config/name="Blend"
+run/main_scene="res://main.tscn"
+
+[display]
+window/size/viewport_width=320
+window/size/viewport_height=180
+window/stretch/mode="canvas_items"
+window/stretch/aspect="keep"
+
+[rendering]
+shader_compiler/shader_cache/enabled=false
+renderer/rendering_method="gl_compatibility"
+textures/canvas_textures/default_texture_filter=0
+environment/defaults/default_clear_color=Color(0.1254902,0.2509804,0.3764706,1)

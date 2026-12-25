@@ -1,0 +1,15 @@
+{
+  "id":"gui_focus",
+  "depends":["control","event_actions"],
+  "types":{},
+  "members":{
+    "Control.focus_mode":"gui_focus","Control.set_focus_mode":"gui_focus","Control.get_focus_mode":"gui_focus",
+    "Control.grab_focus":"gui_focus","Control.has_focus":"gui_focus","Control.release_focus":"gui_focus",
+    "Control.focus_entered":"gui_focus","Control.focus_exited":"gui_focus",
+    "Control.focus_neighbor_left":"gui_focus","Control.focus_neighbor_top":"gui_focus",
+    "Control.focus_neighbor_right":"gui_focus","Control.focus_neighbor_bottom":"gui_focus",
+    "Control.focus_previous":"gui_focus","Control.focus_next":"gui_focus",
+    "Viewport.gui_get_focus_owner":"gui_focus","Viewport.gui_release_focus":"gui_focus","Viewport.gui_focus_changed":"gui_focus"
+  },
+  "limits":["Independent focus and hidden focus per viewport. Keys target one control. Tab order follows visible Control subtrees within a viewport. Directional navigation uses explicit neighbor paths, without automatic spatial search. Accessibility-only controls remain unfocused."]
+}

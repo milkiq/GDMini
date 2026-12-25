@@ -1,0 +1,7 @@
+{
+  "id":"project","depends":["resources"],
+  "types":{
+    "SceneTree":{"abstract":true,"runtime":"ProjectTree","methods":"change_scene_to_file change_scene_to_packed reload_current_scene","readonly":"current_scene","signals":"scene_changed"}
+  },
+  "limits":["Persistent autoload nodes and one replaceable main scene","Scene changes commit during the idle phase"]
+}

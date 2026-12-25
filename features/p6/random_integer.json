@@ -1,0 +1,7 @@
+{
+  "id":"random_integer",
+  "depends":["random"],
+  "types":{},
+  "utilityOwner":"RandomStream",
+  "utilities":{"randi":701202648,"randi_range":3133453818}
+}

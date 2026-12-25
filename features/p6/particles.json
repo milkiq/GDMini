@@ -1,0 +1,9 @@
+{
+  "id":"particles",
+  "requires_feature":"particle_motion",
+  "types":{"CPUParticles2D":{
+    "properties":"emission_shape emission_sphere_radius emission_rect_extents angular_velocity_min angular_velocity_max orbit_velocity_min orbit_velocity_max tangential_accel_min tangential_accel_max angle_min angle_max anim_speed_min anim_speed_max anim_offset_min anim_offset_max scale_amount_curve",
+    "methods":"get_emission_shape set_emission_shape get_emission_sphere_radius set_emission_sphere_radius get_emission_rect_extents set_emission_rect_extents"
+  }},
+  "limits":["P6 adds non-point emitters, tangential acceleration, orbit, angles, velocity ranges, scale curves and sprite-sheet playback."]
+}

@@ -1,0 +1,8 @@
+{
+  "id":"color_ok_hsl",
+  "depends":["core"],
+  "types":{},
+  "builtins":{"Color.from_ok_hsl":1573799446},
+  "static_builtins":["Color.from_ok_hsl"],
+  "helpers":{"Color.from_ok_hsl":"color_from_ok_hsl"}
+}

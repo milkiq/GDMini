@@ -1,0 +1,31 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://view.gd" id="script"]
+
+[node name="View" type="Control"]
+script = ExtResource("script")
+offset_right = 240.0
+offset_bottom = 120.0
+
+[node name="Left" type="Control" parent="."]
+offset_right = 80.0
+offset_bottom = 60.0
+focus_mode = 2
+focus_neighbor_right = NodePath("../Right")
+
+[node name="Right" type="TextureButton" parent="."]
+offset_left = 110.0
+offset_right = 190.0
+offset_bottom = 60.0
+focus_neighbor_left = NodePath("../Left")
+
+[node name="Child" type="Control" parent="Right"]
+mouse_filter = 2
+
+[node name="Opaque" type="Node" parent="Right"]
+
+[node name="Separate" type="Control" parent="Right/Opaque"]
+mouse_filter = 2
+
+[connection signal="visibility_changed" from="Right/Child" to="." method="changed"]
+[connection signal="hidden" from="Right/Child" to="." method="disappeared"]

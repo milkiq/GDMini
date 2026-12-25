@@ -1,0 +1,6 @@
+{
+  "id":"script_methods",
+  "depends":["async"],
+  "types":{},
+  "limits":["Explicit instance-method allowlist only. Calls are checked against linked script classes, argument counts and parameter types. No native or arbitrary JS property access."]
+}

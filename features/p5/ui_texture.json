@@ -1,0 +1,15 @@
+{
+  "id": "ui_texture",
+  "depends": [
+    "control"
+  ],
+  "types": {
+    "TextureRect": {
+      "properties": "texture expand_mode stretch_mode flip_h flip_v",
+      "methods": "set_texture get_texture set_expand_mode get_expand_mode set_stretch_mode get_stretch_mode set_flip_h is_flipped_h set_flip_v is_flipped_v"
+    }
+  },
+  "limits": [
+    "Keep-size or ignore-size expansion. No tiling. PNG and atlas sources only."
+  ]
+}

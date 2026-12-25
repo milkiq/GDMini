@@ -1,0 +1,477 @@
+"""Versioned API surface + semantics supplied by independent feature descriptors."""
+import source as _source
+from source import HOME, PIN, read, Unsupported, check
+from collections import defaultdict
+import re
+DANGEROUS={'constructor','__proto__','prototype','__defineGetter__','__defineSetter__','__lookupGetter__','__lookupSetter__','toString','valueOf','toJSON','then','hasOwnProperty','localMatrix','globalMatrix','screenMatrix','canvasMatrix','anchorRect','clipSize','viewMatrix','drawCommands'}
+DANGEROUS.update(('nativeGuiInput','managedRect','staticRectangles','gdmini_ui','gdmini_animations','gdmini_parameters'))
+DANGEROUS.update(('gdmini_panel_texture','gdmini_mask'))
+DANGEROUS.update(('_getAnimationParameter','_setAnimationParameter','_playAnimationCue','gdmini_tree'))
+def symbol(name,loc):
+    check(isinstance(name,str) and name.isidentifier() and name not in DANGEROUS and not name.startswith('__'),'SYMBOL',loc,str(name))
+    return name
+
+def accessor(info,name,where):
+    """Recognize only compiler-generated accessors of declared fields."""
+    if not name.startswith('@'):return None
+    match=re.fullmatch(r'@(.+)_(getter|setter)',name)
+    check(match and name in info['methods'] and match[1] in info['fields'],'SCRIPT_ACCESSOR',where,name)
+    return dict(name=symbol(match[1],where),mode=match[2][:3])
+
+def manifests():
+    # Top-level manifests are the frozen P4 test surface. Additive versions
+    # may extend members of the same feature, never replace an existing member.
+    entries={}
+    for folder in (HOME/'features',HOME/'features/p5',HOME/'features/p6'):
+        for p in sorted(folder.glob('*.json')):
+            spec=read(p);mid=spec['id']
+            check(mid==p.stem,'MANIFEST',str(p),'feature id')
+            if mid not in entries:
+                entries[mid]=spec
+                continue
+            base=entries[mid]
+            check(set(spec)<=set(('id','types','limits','requires_feature')),'MANIFEST',str(p),'extension keys')
+            base.setdefault('limits',[]).extend(spec.get('limits',()))
+            for owner,values in spec['types'].items():
+                check(owner in base['types'],'MANIFEST',str(p),owner)
+                dst=base['types'][owner]
+                for kind,fields in values.items():
+                    if kind=='constructible':
+                        check(fields is True and kind not in dst,'MANIFEST',str(p),owner+'.'+kind)
+                        dst[kind]=True
+                        continue
+                    check(kind in ('methods','statics','virtuals','properties','readonly','signals') and
+                          not set(fields.split()).intersection(dst.get(kind,'').split()),
+                          'MANIFEST',str(p),owner+'.'+kind)
+                    dst[kind]=(dst.get(kind,'')+' '+fields).strip()
+                    if spec.get('requires_feature'):
+                        for name in fields.split():
+                            base.setdefault('members',{})[owner+'.'+name]=spec['requires_feature']
+    return entries
+class Registry:
+    def __init__(self,disabled=()):
+        api=read(_source.API)
+        check(api['header']['version_full_name']==PIN['api_name'],'VERSION','ClassDB','API version')
+        header=api['header']
+        major,minor,patch=(header['version_'+k] for k in ('major','minor','patch'))
+        status,build=header['version_status'],header['version_build']
+        label=f'{major}.{minor}'+(f'.{patch}' if patch else '')
+        self.engine_version=dict(major=major,minor=minor,patch=patch,status=status,build=build,
+                                 hex=(major<<16)|(minor<<8)|patch,hash=PIN['commit'],timestamp=0,
+                                 string=f'{label}-{status} ({build})')
+        self.native={c['name']:c for c in api['classes']}
+        self.features={};self.classes={};self.disabled=set(disabled);self.member_modules={}
+        self.builtins={}
+        builtin_api={c['name']+'.'+m['name']:m for c in api['builtin_classes'] for m in c.get('methods',[])}
+        self.builtin_method_names=frozenset(m['name'] for m in builtin_api.values())
+        self.utilities={}
+        utilities={f['name']:f for f in api['utility_functions']}
+        self.needed=defaultdict(set)
+        self.uses={}
+        self.methods={};self.static_methods={};self.regex_patterns={}
+        self.attributes=defaultdict(set);self.signals=defaultdict(set)
+        for mid,m in manifests().items():
+            self.features[mid]=m
+            self.member_modules.update(m.get('members',{}))
+            static=set(m.get('static_builtins',()))
+            check(static<=m.get('builtins',{}).keys() and static<=m.get('helpers',{}).keys(),
+                  'MANIFEST',mid,'static builtins require a signature and a helper')
+            for name,signature in m.get('builtins',{}).items():
+                native=builtin_api.get(name)
+                check(name not in self.builtins and native and native['hash']==signature and
+                      native['is_static']==(name in static) and (not native['is_vararg'] or name in
+                        ('Callable.bind','Callable.call','Callable.call_deferred')),'MANIFEST',mid,name)
+                self.builtins[name]=(mid,native)
+            for name,signature in m.get('utilities',{}).items():
+                native=utilities.get(name)
+                check(name not in self.utilities and native and native['hash']==signature
+                      and (not native['is_vararg'] or name in ('str','print','printerr','prints','min','max',
+                                                               'push_error','push_warning','print_rich')),'MANIFEST',mid,name)
+                self.utilities[name]=(mid,native)
+            for owner,c in m['types'].items():
+                check(owner in self.native and owner not in self.classes,'MANIFEST',mid,owner)
+                self.classes[owner]=(mid,c)
+                record=self.native[owner]
+                if c.get('constructible'):
+                    check(c['constructible'] is True and record['is_instantiable'] and not c.get('abstract'),
+                          'MANIFEST',mid,owner+'.constructible')
+                methods={v['name']:v for v in record.get('methods',[])}
+                for name in c.get('statics','').split():
+                    sig=methods.get(name)
+                    check(sig and sig['is_static'] and not sig['is_virtual'] and not sig['is_vararg'],
+                          'MANIFEST',mid,owner+'.'+name)
+                    self.static_methods[owner,name]=sig
+                for kind in ('methods','virtuals'):
+                    for name in c.get(kind,'').split():
+                        sig=methods.get(name)
+                        check(sig and sig['is_virtual']==(kind=='virtuals') and not sig['is_static'] and
+                              (not sig['is_vararg'] or (owner,name) in (('Object','call_deferred'),('Object','emit_signal'),('GDScript','new'))),
+                              'MANIFEST',mid,owner+'.'+name)
+                        self.methods[owner,name]=sig
+                for name in (c.get('properties','')+' '+c.get('readonly','')).split():
+                    check(any(x['name']==name for x in record.get('properties',[])),'MANIFEST',mid,owner+'.'+name)
+                    self.attributes[owner].add(name)
+                for name in c.get('signals','').split():
+                    check(any(x['name']==name for x in record.get('signals',[])),'MANIFEST',mid,owner+'.'+name)
+                    self.signals[owner].add(name)
+        check(not self.disabled.difference(self.features),'PROFILE','--without',str(self.disabled.difference(self.features)))
+    def bind_project(self,raw,events):
+        from p6_script_resources import validated_settings,verified_wrappers,resource_scope
+        self.closed_program='scriptProfile' in raw
+        self.default_properties=raw.get('nativeProperties',{})
+        self.missing_settings=set(raw.get('missingResourceSettings',()))
+        self.resource_settings=validated_settings(raw)
+        self.setting_wrappers=verified_wrappers(raw,events)
+        self.resource_scope=resource_scope(raw['resourceScope']) if 'resourceScope' in raw else None
+        self.scoped_loads=set()
+        self.dynamic_methods=(self.resource_scope or {}).get('dynamicMethods')
+        self.dynamic_properties=(self.resource_scope or {}).get('dynamicProperties')
+        self.script_metadata=(self.resource_scope or {}).get('scriptMetadata',False)
+        self.dynamic_classes=(self.resource_scope or {}).get('dynamicClasses')
+        self.class_rows=raw.get('projectClasses',[])
+        self.metadata_sites=set()
+        self.scripts=raw['scripts']
+        self.global_names={}
+        for path,spec in self.scripts.items():
+            if 'global_name' not in spec:continue
+            name=symbol(spec['global_name'],path)
+            check(name not in self.native and name not in self.global_names,'SCRIPT_CLASS',path,name)
+            self.global_names[name]='script:'+path
+        self.scene_types={p:'PackedScene' for p in raw['scenes']}
+        self.scene_types.update({p:'Texture2D' for p in raw['textures']})
+        self.scene_types.update({p:'RectangleShape2D' for p in raw.get('rectangles',{})})
+        self.scene_types.update({p:s['kind'] for p,s in raw.get('catalog',{}).items()})
+        self.aliases=raw['aliases']
+        self.autoloads={}
+        self.actions=raw['actions']
+        self.actions_used=set()
+        self.arities=defaultdict(dict)
+        self.parameters=defaultdict(dict)
+        self.results=defaultdict(dict)
+        self.node_origins=defaultdict(list)
+        # Native receivers may be supplied by a scene, a script subclass, or
+        # a constructor inside a different function. Index before lowering so
+        # neither source order nor the set of modules seen so far matters.
+        self.node_types={s['base'] for s in self.scripts.values()}
+        self.node_types.update(e['target']['t'] for row in events for e in row['events']
+            if e['op']=='write_call' and e.get('function_name')=='new'
+            and e.get('base',{}).get('t')=='GDScriptNativeClass' and 't' in e.get('target',{}))
+        # SceneTree owns the root Window; it is not a serialized scene node.
+        # Its inherited Viewport API can be returned with a less specific type.
+        if any(e.get('type') in ('Viewport','Window') or
+               isinstance(e.get('target'),dict) and e['target'].get('t') in ('Viewport','Window')
+               for row in events for e in row['events']):
+            self.node_types.add('Window')
+        self.scene_roots={}
+        self.static_slots=defaultdict(set)
+        self.optional=defaultdict(dict)
+        self.coroutines=set()
+        # Named lambdas may shadow script methods. Only a write_lambda record
+        # identifies them; the display name is not a public method declaration.
+        private={(r['path'],e.get('function',{}).get('serial')) for r in events
+                 for e in r['events'] if e['op']=='write_lambda'}
+        for row in events:
+            if (row['path'],row['events'][-1].get('serial')) in private:continue
+            start=row['events'][0]
+            if start.get('function_name')=='@static_initializer':
+                indices={e['index'] for e in row['events'] if e['op']=='write_set_static_variable'
+                         and e['class'].get('m')=='class'}
+                check(all(type(i)==int for i in indices) and indices==set(range(len(indices))),
+                      'STATIC_SLOT',row['path'],'noncontiguous initializer slots')
+                self.static_slots[row['path']]=indices
+            types=[e['type'] for e in row['events'] if e['op']=='add_parameter']
+            self.arities[row['path']][start.get('function_name')]=len(types)
+            self.parameters[row['path']][start.get('function_name')]=types
+            self.results[row['path']][start.get('function_name')]=start.get('return_type','Variant')
+            self.optional[row['path']][start.get('function_name')]=sum(e.get('is_optional',False)
+                for e in row['events'] if e['op']=='add_parameter')
+            if any(e['op']=='write_await' for e in row['events']):
+                self.coroutines.add((row['path'],start.get('function_name')))
+        seen=set()
+        for item in raw['autoloads']:
+            name=symbol(item['name'],'project.godot')
+            check(name not in seen and name not in self.native,'AUTOLOAD_NAME','project.godot',name)
+            seen.add(name)
+            path=item['path']
+            script=item.get('script')
+            if script:
+                self.use(self.scripts[script]['base'],path,True)
+            else:
+                check(path in raw['scenes'],'AUTOLOAD_SCENE','project.godot',path)
+                script=raw['scenes'][path]['nodes'][0].get('script')
+            if item['singleton']:
+                self.autoloads[name]='script:'+script if script else raw['scenes'][path]['nodes'][0]['type']
+        self.autoload_nodes=seen
+        if seen or raw['optional']:self.feature('project','project settings')
+
+    def parents(self,path):
+        seen=set()
+        while path:
+            check(path not in seen and path in self.scripts,'SCRIPT_PARENT',path,'invalid inheritance')
+            seen.add(path)
+            yield path
+            path=self.scripts[path].get('parent')
+
+    def signatures(self,path):
+        methods={}
+        for key in reversed(list(self.parents(path))):
+            methods.update(self.arities[key])
+        return methods
+
+    def accepts(self,path,name,argc):
+        for parent in self.parents(path):
+            if name in self.arities[parent]:
+                total=self.arities[parent][name]
+                return total-self.optional[parent][name]<=argc<=total
+        return False
+
+    def index_nodes(self,scenes,resolve):
+        """Collect every scene attachment. A single example is not a type proof."""
+        self.resolve_node=resolve
+        for scene in scenes.values():
+            by_path={node['path']:node for node in scene['nodes']}
+            for node in scene['nodes']:
+                self.node_types.add(node['type'])
+                if node.get('script') in self.scripts:
+                    for path in self.parents(node['script']):
+                        self.node_origins[path].append((by_path,node))
+        for scene_path,scene in scenes.items():
+            root=next((n for n in scene['nodes'] if n['path']=='.'),None)
+            if root:
+                source=root.get('script')
+                self.scene_roots[scene_path]='script:'+source if source in self.scripts else root['type']
+
+    def partial_path(self,path,rel):
+        if not self.closed_program or not rel or rel.startswith('/'):return False
+        return {self.resolve_node(nodes,node,rel) is not None
+                for nodes,node in self.node_origins[path]}=={True,False}
+
+    def node_result(self,path,rel,allow_null=False):
+        if rel.startswith('/'):return None
+        types=set()
+        for nodes,source in self.node_origins[path]:
+            result=self.resolve_node(nodes,source,rel)
+            if not result and allow_null:continue
+            if not result:return None
+            script=result.get('script')
+            ty='script:'+script if script in self.scripts else result.get('type')
+            if ty not in self.classes and not (script and script in self.scripts):return None
+            types.add(ty)
+        return next(iter(types)) if len(types)==1 else None
+
+    def script(self,t):
+        return self.scripts.get(t[7:]) if t.startswith('script:') else None
+
+    def lineage(self,t):
+        if t.startswith('script:') and self.script(t):t=self.script(t)['base']
+        ancestors=set()
+        while t in self.native:
+            check(t not in ancestors,'API_CYCLE',t,'inheritance')
+            yield t; ancestors.add(t); t=self.native[t].get('inherits')
+    def feature(self,k,why,stack=()):
+        check(k in self.features and k not in stack,'DEPENDENCY',why,k)
+        # EmptySpace2D is a fallback. A later scene or a script may select
+        # PhysicsSpace2D, so its exclusion is checked on the resolved graph.
+        if k!='space.empty':
+            check(k not in self.disabled,'MODULE_DISABLED',why,k)
+        self.needed[k].add(why)
+        for dk in self.features[k]['depends']:self.feature(dk,'module '+k,(*stack,k))
+    def use(self,owner,where,instantiate=False):
+        check(owner in self.classes,'MISSING_CLASS',where,owner)
+        mod,desc=self.classes[owner]
+        check(not instantiate or (not desc.get('abstract') and 'Node' in self.lineage(owner)),'ABSTRACT',where,owner)
+        self.feature(mod,where)
+    def member(self,owner,name,where):
+        feature=self.member_modules.get(owner+'.'+name)
+        if feature:self.feature(feature,where)
+    def receivers(self,owner,name,where,argc=None):
+        """Prove the member against actual reachable scripts, never a JS prototype."""
+        symbol(name,where)
+        if owner=='Variant':
+            if argc is None:return [],None
+            owner='Node'
+        if owner not in self.classes or 'Node' not in self.lineage(owner):return [],None
+        targets=[];types=set();incompatible=[]
+        for path,s in sorted(self.scripts.items()):
+            if owner not in self.lineage(s['base']):continue
+            if argc is None:
+                if name not in s['fields']:continue
+                types.add(s['field_types'][name])
+            else:
+                count=self.signatures(path).get(name)
+                if count is None:continue
+                if argc!='reference' and not self.accepts(path,name,argc):
+                    incompatible.append(path)
+                    continue
+            targets.append(path)
+        if incompatible:
+            check(targets and not any(p in self.parents(bad) for p in targets for bad in incompatible),
+                  'SCRIPT_ARITY',where,owner+'.'+name)
+        if argc is None and targets:
+            check(len(types)==1 and next(iter(types)) not in ('','Nil','Variant'),
+                  'AMBIGUOUS_FIELD',where,owner+'.'+name)
+        return targets,next(iter(types),None)
+    def field_owners(self,owner,name):
+        # A child inherits the property from its declaring class. Import
+        # only that class, and only if a concrete subtype is in this program.
+        if owner=='Variant':owner='Node'
+        if owner not in self.classes or 'Node' not in self.lineage(owner):return []
+        candidates=self.node_types|{'Window'} if owner in ('Viewport','Window') else self.node_types
+        return sorted({base for t in candidates if t in self.classes and owner in self.lineage(t)
+                       for base in self.lineage(t) if base in self.classes and owner in self.lineage(base)
+                       and name in self.attributes[base]})
+    def native_properties(self,owner,name,where,write):
+        """A Node-typed receiver may be an instance of several native subclasses.
+        Accept only registered properties sharing one type, and guard the actual
+        object against that finite class list in the generated program.
+        """
+        if ',' in owner:
+            candidates=owner.split(',')
+            if not all(t in self.native and 'Resource' in self.lineage(t) for t in candidates):return [],None
+            owners=[t for t in candidates if t in self.classes and name in self.attributes[t]]
+        else:
+            owners=self.field_owners(owner,name)
+        if not owners:return [],None
+        types={self.prop(t,name,where,write) for t in owners}
+        check(len(types)==1,'AMBIGUOUS_FIELD',where,owner+'.'+name)
+        return owners,types.pop()
+    def signal_receivers(self,owner,name,where):
+        if owner=='Variant':owner='Node'
+        if owner not in self.classes or 'Node' not in self.lineage(owner):return [],None
+        candidates={p:s['signal_arity'][name] for p,s in sorted(self.scripts.items())
+                    if owner in self.lineage(s['base']) and name in s.get('signal_arity',{})}
+        if not candidates:return [],None
+        check(len(set(candidates.values()))==1,'AMBIGUOUS_SIGNAL',where,owner+'.'+name)
+        return list(candidates),next(iter(candidates.values()))
+    def prop(self,owner,name,where,write=False):
+        script=self.script(owner)
+        if script and name in script['fields']:
+            ty=script['field_types'][name]
+            return self.global_names.get(ty,ty or 'Variant')
+        for t in self.lineage(owner):
+            if name in self.attributes[t]:
+                self.use(t,where)
+                self.member(t,name,where)
+                if t=='CanvasItem' and name in ('modulate','self_modulate'):self.feature('tint',where)
+                check(not write or name not in self.classes[t][1].get('readonly','').split(),'READ_ONLY',where,t+'.'+name)
+                spec=next(p for p in self.native[t]['properties'] if p['name']==name)
+                declared=spec['type']
+                getter=self.methods.get((t,spec.get('getter')))
+                if getter and not write and declared=='Array':
+                    result=getter.get('return_value',{}).get('type','')
+                    if result in ('PackedStringArray','PackedInt32Array','PackedVector2Array'):return result
+                # Some read-only object properties are typed as Node even
+                # though their native getter guarantees a subclass (root).
+                if getter and not write and declared in self.native:
+                    result=getter.get('return_value',{}).get('type','')
+                    if declared in self.lineage(result):return result
+                return declared
+        raise Unsupported('MISSING_PROPERTY',where,owner+'.'+name)
+    def signal(self,owner,name,where,optional=False):
+        script=self.script(owner)
+        if script and name in script['signal_arity']:
+            return script['signal_arity'][name]
+        for t in self.lineage(owner):
+            if name in self.signals[t]:
+                self.use(t,where)
+                self.member(t,name,where)
+                if (t,name)==('Control','gui_input'):self.feature('touch',where)
+                return len(next(p for p in self.native[t]['signals'] if p['name']==name).get('arguments',[]))
+        if optional:return None
+        raise Unsupported('MISSING_SIGNAL',where,owner+'.'+name)
+    def check_listener(self,sender,signal,script,method,where,required=None):
+        # Use the same ClassDB declaration for editor connections and GDScript
+        # connect(). A typed node argument cannot be sent to e.g. an int slot.
+        owner=next((t for t in self.lineage(sender) if signal in self.signals[t]),None)
+        if not owner:return
+        supplied=next(p for p in self.native[owner]['signals'] if p['name']==signal).get('arguments',[])
+        if required is None:
+            path=next(p for p in self.parents(script) if method in self.parameters[p])
+            required=self.parameters[path][method]
+        for actual,formal in zip(supplied,required):
+            if 'Node' in self.lineage(actual['type']):
+                check(formal=='Variant' or formal in self.lineage(actual['type']),
+                      'CONNECTION_TYPE',where,method,actual['type']+' -> '+formal)
+    def utility(self,name,argc,where):
+        check(name in self.utilities,'MISSING_UTILITY',where,name)
+        mid,sig=self.utilities[name]
+        check(sig['is_vararg'] or len(sig.get('arguments',[]))==argc,'ARGC',where,name)
+        self.feature(mid,where)
+        key='@GlobalScope.'+name+'@'+str(sig['hash'])
+        self.uses[key]=dict(owner='@GlobalScope',name=name,kind='utility',hash=sig['hash'])
+        return sig.get('return_type','Nil')
+    def builtin(self,owner,name,args,where,*,static=False):
+        key=owner+'.'+name
+        check(key in self.builtins,'BUILTIN_METHOD',where,key)
+        module,desc=self.builtins[key]
+        check(desc['is_static']==static,'BUILTIN_RECEIVER',where,key)
+        self.feature(module,where)
+        params=desc.get('arguments',[])
+        check(desc['is_vararg'] or (sum('default_value' not in a for a in params)<=len(args)<=len(params)
+                and all(p['type'] in (arg['type'],'Variant') or static and arg['type']=='Variant' or
+                      p['type']=='float' and arg['type']=='int' or
+                      p['type']=='String' and arg['type']=='StringName' or
+                      p['type']=='Array' and arg['type'].startswith('Array[')
+                      for arg,p in zip(args,params))),
+              'BUILTIN_ARGS',where,key)
+        link=key+'@'+str(desc['hash'])
+        self.uses[link]={'owner':owner,'name':name,'kind':'builtin','hash':desc['hash']}
+        return link,desc.get('return_type','Nil')
+    def method(self,desc,argc,where):
+        owner=desc['class'];name=desc['name']
+        key=owner+'.'+name
+        sig=self.methods.get((owner,name))
+        check(sig and not sig['is_virtual'],'MISSING_METHOD',where,key,'implement and test the class method before enabling it')
+        expected=sig.get('arguments',[])
+        check(desc['signature']==sig['hash'] and desc['argc']==len(expected),'SIGNATURE',where,key)
+        required=sum('default_value' not in a for a in expected)
+        check(required<=argc and (sig['is_vararg'] or argc<=len(expected)),'ARGC',where,key)
+        self.use(owner,where)
+        self.member(owner,name,where)
+        link=key+'@'+str(sig['hash'])
+        self.uses[link]={'owner':owner,'name':name,'kind':'instance','hash':sig['hash'],'required':required,'maximum':None if sig['is_vararg'] else len(expected)}
+        return link
+    def verify_script(self,path,info):
+        check(set(info.get('statics',()))<=set(info['methods']),'STATIC_METHOD',path,'missing method declaration')
+        check('_static_init' not in info.get('statics',()),'STATIC_INIT',path,'custom initialization order')
+        check(set(info['signals'])==set(info.get('signal_arity',{})),'SCRIPT_SIGNAL',path,'missing arity')
+        self.use(info['base'],path)
+        for name in info['fields']+info['signals']:
+            symbol(name,path)
+        for name in info['methods']:
+            prop=accessor(info,name,path)
+            if prop:
+                check(self.signatures(path).get(name)==(1 if prop['mode']=='set' else 0),
+                      'SCRIPT_ACCESSOR',path,name)
+                continue
+            symbol(name,path)
+            for parent in self.lineage(info['base']):
+                sig=next((m for m in self.native[parent].get('methods',[]) if m['name']==name),None)
+                if sig is not None:
+                    if (parent,name)==('Object','is_class'):
+                        check(self.accepts(path,name,1) and (path,name) not in self.coroutines and
+                              self.results[path].get(name,'bool') in ('bool','Variant'),
+                              'UNSUPPORTED_OVERRIDE',path,parent+'.'+name)
+                        break
+                    check((parent,name) in self.methods and sig['is_virtual'],'UNSUPPORTED_OVERRIDE',path,parent+'.'+name)
+                    self.use(parent,path)
+                    self.member(parent,name,path)
+                    break
+    def plan(self):
+        result=[];done=set()
+        def provider(mid):
+            return 'physics' if mid=='space.empty' and 'physics' in self.needed else mid
+        def add(k):
+            k=provider(k)
+            if k in done:return
+            check(k not in self.disabled,'MODULE_DISABLED','resolved dependencies',k)
+            deps=list(dict.fromkeys(map(provider,self.features[k]['depends'])))
+            for dep in deps:add(dep)
+            done.add(k)
+            f=self.features[k]
+            limits=f.get('limits',[])
+            if 'physics' in self.needed and k in ('character','areas'):
+                limits=['See linked physics provider for contact and shape limits.']
+            result.append(dict(id=k,requires=deps,services=f.get('services',{}),why=sorted(self.needed[k]),limits=limits))
+        for k in sorted(self.needed):add(k)
+        return result

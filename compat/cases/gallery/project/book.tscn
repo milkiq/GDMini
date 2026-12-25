@@ -1,0 +1,5 @@
+[gd_scene format=3]
+[ext_resource type="Script" path="res://book.gd" id="1"]
+[node name="Counter" type="Node"]
+script = ExtResource("1")
+initial = 8

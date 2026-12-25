@@ -1,0 +1,19 @@
+{
+  "id": "animation_tree",
+  "depends": ["timeline_events"],
+  "types": {
+    "AnimationTree": {
+      "methods": "get_tree_root set_tree_root get_animation_player set_animation_player",
+      "properties": "tree_root anim_player"
+    },
+    "AnimationNode": {"abstract": true},
+    "AnimationRootNode": {"abstract": true},
+    "AnimationNodeBlendTree": {"abstract": true, "methods": "has_node get_node_list"},
+    "AnimationNodeSync": {"abstract": true},
+    "AnimationNodeOneShot": {"abstract": true}
+  },
+  "limits": [
+    "Read-only BlendTree graph. Supports Animation, Add2, Add3, Blend2, Blend3, OneShot and TimeScale. Custom timelines, random restart delays and custom fade curves are not exported.",
+    "AnimationTree uses the stock deterministic and force-continuous defaults. Active/disabled, manual advancement, filters and static parameter paths are per instance."
+  ]
+}

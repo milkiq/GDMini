@@ -1,0 +1,146 @@
+[gd_scene format=3]
+
+[ext_resource type="Texture2D" path="res://frames.png" id="1"]
+
+[sub_resource type="CanvasItemMaterial" id="Sheet"]
+light_mode = 1
+particles_animation = true
+particles_anim_h_frames = 2
+particles_anim_v_frames = 2
+particles_anim_loop = true
+
+[sub_resource type="CanvasItemMaterial" id="Clamp"]
+particles_animation = true
+particles_anim_h_frames = 2
+particles_anim_v_frames = 2
+particles_anim_loop = false
+
+[sub_resource type="Curve" id="Size"]
+_data = [Vector2(0, 0.6), 0.0, 0.0, 0, 0, Vector2(0.5, 1), 0.0, 0.0, 0, 0, Vector2(1, 0.4), 0.0, 0.0, 0, 0]
+point_count = 3
+
+[node name="Root" type="Node2D"]
+
+[node name="Dust0" type="CPUParticles2D" parent="."]
+material = SubResource("Sheet")
+position = Vector2(36.13,26.22)
+emitting = false
+amount = 5
+texture = ExtResource("1")
+lifetime = 1.0
+one_shot = true
+speed_scale = 0.0
+explosiveness = 1.0
+use_fixed_seed = true
+seed = 8931
+fixed_fps = 32
+local_coords = true
+emission_shape = 1
+emission_sphere_radius = 19.0
+direction = Vector2(1,0)
+spread = 180.0
+gravity = Vector2(0,10)
+initial_velocity_min = 2.0
+initial_velocity_max = 6.0
+angular_velocity_min = -75.0
+angular_velocity_max = 95.0
+orbit_velocity_min = -0.1
+orbit_velocity_max = 0.1
+tangential_accel_min = 2.0
+tangential_accel_max = 8.0
+scale_amount_curve = SubResource("Size")
+anim_speed_min = 1.3
+anim_speed_max = 1.3
+
+[node name="Dust1" type="CPUParticles2D" parent="."]
+material = SubResource("Clamp")
+position = Vector2(120.13,26.22)
+emitting = false
+amount = 5
+texture = ExtResource("1")
+lifetime = 1.0
+one_shot = true
+speed_scale = 0.0
+explosiveness = 1.0
+use_fixed_seed = true
+seed = 9422
+fixed_fps = 32
+local_coords = false
+emission_shape = 2
+emission_sphere_radius = 19.0
+direction = Vector2(1,0)
+spread = 180.0
+gravity = Vector2(0,10)
+initial_velocity_min = 2.0
+initial_velocity_max = 6.0
+angular_velocity_min = -75.0
+angular_velocity_max = 95.0
+orbit_velocity_min = -0.1
+orbit_velocity_max = 0.1
+tangential_accel_min = 2.0
+tangential_accel_max = 8.0
+scale_amount_curve = SubResource("Size")
+anim_speed_min = 1.3
+anim_speed_max = 1.3
+
+[node name="Dust2" type="CPUParticles2D" parent="."]
+material = SubResource("Sheet")
+position = Vector2(36.13,83.22)
+emitting = false
+amount = 5
+texture = ExtResource("1")
+lifetime = 1.0
+one_shot = true
+speed_scale = 0.0
+explosiveness = 1.0
+use_fixed_seed = true
+seed = 9913
+fixed_fps = 32
+local_coords = true
+emission_shape = 3
+emission_rect_extents = Vector2(22,14)
+direction = Vector2(1,0)
+spread = 180.0
+gravity = Vector2(0,10)
+initial_velocity_min = 2.0
+initial_velocity_max = 6.0
+angular_velocity_min = -75.0
+angular_velocity_max = 95.0
+orbit_velocity_min = -0.1
+orbit_velocity_max = 0.1
+tangential_accel_min = 2.0
+tangential_accel_max = 8.0
+scale_amount_curve = SubResource("Size")
+anim_speed_min = 1.3
+anim_speed_max = 1.3
+
+[node name="Dust3" type="CPUParticles2D" parent="."]
+material = SubResource("Clamp")
+position = Vector2(120.13,83.22)
+emitting = false
+amount = 1
+texture = ExtResource("1")
+lifetime = 1.0
+one_shot = true
+speed_scale = 0.0
+explosiveness = 1.0
+use_fixed_seed = true
+seed = 10404
+fixed_fps = 32
+local_coords = false
+emission_shape = 0
+
+direction = Vector2(1,0)
+spread = 180.0
+gravity = Vector2(0,10)
+initial_velocity_min = 2.0
+initial_velocity_max = 6.0
+angular_velocity_min = -75.0
+angular_velocity_max = 95.0
+orbit_velocity_min = -0.1
+orbit_velocity_max = 0.1
+tangential_accel_min = 2.0
+tangential_accel_max = 8.0
+scale_amount_curve = SubResource("Size")
+anim_speed_min = 1.3
+anim_speed_max = 1.3

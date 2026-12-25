@@ -1,0 +1,60 @@
+{
+  "id": "layout",
+  "watch": {
+    "x": [".","origin.x"],
+    "y": [".","origin.y"],
+    "w": [".","dim.x"],
+    "h": [".","dim.y"],
+    "cx": ["Frame/Crop/Pad","lx"],
+    "cy": ["Frame/Crop/Pad","ly"],
+    "hits": ["Frame/Crop/Pad","count"],
+    "clip": ["Frame","clip_contents"],
+    "min": ["Frame/Crop/Pad","custom_minimum_size.x"]
+  },
+  "signals": [
+    [".","changed",1]
+  ],
+  "compare": {"kind":"pixel"},
+  "behavior": {
+    "duration_ms": 575,
+    "reference_hz": 60,
+    "inputs": [
+      {"at_ms":50,"down":true,"logical":[160,52],"screen":[320,156]},
+      {"at_ms":100,"down":false,"logical":[160,52],"screen":[320,156]},
+      {"at_ms":150,"down":true,"logical":[202,52],"screen":[404,156]},
+      {"at_ms":200,"down":false,"logical":[202,52],"screen":[404,156]},
+      {"at_ms":250,"down":true,"logical":[202,52],"screen":[404,156]},
+      {"at_ms":300,"down":false,"logical":[202,52],"screen":[404,156]},
+      {"at_ms":350,"down":true,"logical":[168,64],"screen":[336,192]},
+      {"at_ms":400,"down":false,"logical":[168,64],"screen":[336,192]},
+      {"at_ms":450,"down":true,"logical":[160,64],"screen":[320,192]},
+      {"at_ms":500,"down":false,"logical":[160,64],"screen":[320,192]}
+    ],
+    "sequence": [
+      {"id":"press_grow","input":"down","before":true,"fields":{"hits":0,"clip":true,"min":48}},
+      {"id":"grow","signal":".:changed","args":[1],"fields":{"x":104,"y":28,"w":48,"h":40,"cx":28,"cy":24,"hits":1},"after":"press_grow","budget_ms":45,"drift_ms":30},
+      {"id":"up_grow","input":"up"},
+      {"id":"press_cropped","input":"down"},
+      {"id":"cropped","signal":".:changed","args":[2],"fields":{"clip":true,"hits":1},"after":"press_cropped","budget_ms":45,"drift_ms":30},
+      {"id":"up_cropped","input":"up"},
+      {"id":"press_unclip","input":"down"},
+      {"id":"unclip","signal":".:changed","args":[3],"fields":{"clip":false,"x":144,"y":48,"w":48,"h":56,"cx":29,"cy":4,"hits":2},"after":"press_unclip","budget_ms":45,"drift_ms":30},
+      {"id":"up_unclip","input":"up"},
+      {"id":"press_pivot","input":"down"},
+      {"id":"pivot","signal":".:changed","args":[4],"fields":{"clip":true,"x":200,"y":56,"cx":16,"cy":16,"hits":3},"after":"press_pivot","budget_ms":45,"drift_ms":30},
+      {"id":"up_pivot","input":"up"},
+      {"id":"press_restore","input":"down"},
+      {"id":"restore","signal":".:changed","args":[5],"fields":{"x":144,"y":48,"cx":8,"cy":16,"hits":4},"after":"press_restore","budget_ms":45,"drift_ms":30},
+      {"id":"up_restore","input":"up"}
+    ]
+  },
+  "epsilon": {
+    "x": 0.0001,
+    "y": 0.0001,
+    "cx": 0.0001,
+    "cy": 0.0001
+  },
+  "render_hz": 90,
+  "aspect": "ignore",
+  "screen": [512,432]
+}

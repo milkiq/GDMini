@@ -1,0 +1,4 @@
+[gd_scene format=3]
+[node name="Shape" type="Polygon2D"]
+color = Color(0.13, 0.89, 0.75, 1)
+polygon = PackedVector2Array(-25, -22, 30, 0, -25, 22)

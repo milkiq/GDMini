@@ -1,0 +1,7 @@
+{
+  "id":"custom_draw",
+  "depends":["visibility"],
+  "types":{},
+  "members":{"CanvasItem._draw":"custom_draw","CanvasItem.queue_redraw":"custom_draw","CanvasItem.draw_rect":"custom_draw","CanvasItem.draw":"custom_draw"},
+  "limits":["Cached local rectangle fills and outlines during the draw notification only. Antialiased strokes and other primitives are unsupported."]
+}

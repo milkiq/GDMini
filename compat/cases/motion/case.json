@@ -1,0 +1,15 @@
+{
+  "id": "motion",
+  "frames": 10,
+  "watch": {
+    "x": [".","position.x"],
+    "y": [".","position.y"],
+    "vx": [".","velocity.x"],
+    "last": [".","travel"],
+    "delta": [".","change"],
+    "hit": [".","collision"]
+  },
+  "capture": [1,5,10],
+  "compare": {"kind":"flat","regions":[[0,0,256,144]]},
+  "expect": [[1,"last",2],[1,"delta",-1],[1,"hit",false],[10,"x",68],[10,"y",54]]
+}

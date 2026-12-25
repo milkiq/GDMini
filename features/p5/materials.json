@@ -1,0 +1,15 @@
+{
+  "id":"materials",
+  "depends":["canvas","resources"],
+  "types":{
+    "Material":{"abstract":true},
+    "CanvasItemMaterial":{
+      "constructible":true,
+      "properties":"blend_mode",
+      "methods":"get_blend_mode set_blend_mode"
+    }
+  },
+  "limits":[
+    "Opaque viewport. CanvasItemMaterial MIX and ADD only. Default lighting, no shader, particles, next pass or render priority. Project resources must be shared and unscripted."
+  ]
+}

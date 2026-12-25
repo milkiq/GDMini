@@ -1,0 +1,53 @@
+{
+  "id": "action",
+  "watch": {"x":["Token","position.x"],"stage":[".","stage"],"pressed":[".","held"]},
+  "signals": [[".","hit",1],[".","moved",1],[".","arrived",1],[".","stopped",1]],
+  "compare": {"kind":"flat","regions":[[0,0,256,144]]},
+  "behavior": {
+    "duration_ms": 360,
+    "reference_hz": 60,
+    "invariants": [{"from":"hit","until":"arrive","field":"x","monotonic":"up"}, {"from":"hit","until":"stop","field":"pressed","equals":true}],
+    "inputs": [
+      {"at_ms":40,"down":true,"screen":[64,72],"logical":[64,72]},
+      {"at_ms":278,"down":false,"screen":[64,72],"logical":[64,72]}
+    ],
+    "sequence": [
+      {"id":"press","input":"down","before":true,"fields":{"x":64,"stage":0}},
+      {"id":"hit","signal":".:hit","args":[1],"fields":{"x":64,"stage":1,"pressed":true}},
+      {
+        "id": "move",
+        "signal": ".:moved",
+        "args": [1],
+        "fields": {"x":88,"stage":2},
+        "after": "press",
+        "budget_ms": 86,
+        "drift_ms": 35
+      },
+      {
+        "id": "arrive",
+        "signal": ".:arrived",
+        "args": [1],
+        "fields": {"x":136,"stage":3},
+        "after": "move",
+        "budget_ms": 110,
+        "drift_ms": 40
+      },
+      {"id":"release","input":"up"},
+      {
+        "id": "stop",
+        "signal": ".:stopped",
+        "args": [1],
+        "fields": {"x":136,"stage":4,"pressed":false},
+        "after": "release",
+        "budget_ms": 48,
+        "drift_ms": 32
+      }
+    ]
+  },
+  "variants": [
+    {"name":"fps30","render_hz":30},
+    {"name":"fps60","render_hz":60,"fault":{"kind":"response","delay_ms":100,"at":"move"}},
+    {"name":"fps120","render_hz":120},
+    {"name":"uneven","cadence_ms":[15,12,18,33,7,22,13,9,26,16,31,8]}
+  ]
+}

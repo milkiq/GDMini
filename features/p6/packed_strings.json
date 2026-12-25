@@ -1,0 +1,14 @@
+{
+  "id":"packed_strings",
+  "depends":["collections"],
+  "types":{},
+  "builtins":{
+    "PackedStringArray.size":3173160232,
+    "PackedStringArray.append":816187996
+  },
+  "helpers":{
+    "PackedStringArray.size":"arraySize",
+    "PackedStringArray.append":"packedStringAppend"
+  },
+  "limits":["PackedStringArray uses checked string elements with construction, assignment, size, append, indexing and iteration."]
+}

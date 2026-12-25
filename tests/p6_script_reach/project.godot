@@ -1,0 +1,7 @@
+config_version=5
+[application]
+run/main_scene="res://entry.tscn"
+[autoload]
+Store="*res://store.gd"
+[rendering]
+renderer/rendering_method="gl_compatibility"
