@@ -82,9 +82,10 @@ jobs:
             throw "Godot 4.8 zip SHA256 mismatch: $actual"
           }
           Expand-Archive -Path $zip -DestinationPath .local/godot-4.8 -Force
-          $console = ".local/godot-4.8/Godot_v4.8-stable_win64_console.exe"
+          $console = (Resolve-Path ".local/godot-4.8/Godot_v4.8-stable_win64_console.exe").Path
           Push-Location .local/godot-4.8
           & $console --headless --dump-extension-api
+          if ($LASTEXITCODE -ne 0) { throw "Godot --dump-extension-api failed with exit code $LASTEXITCODE" }
           Pop-Location
           Copy-Item .local/godot-4.8/extension_api.json .local/extension_api.json -Force
 
@@ -120,7 +121,20 @@ jobs:
           New-Item -ItemType Directory -Force -Path .local/src | Out-Null
           tar -xf $tar -C .local/src
           $srcRoot = (Get-ChildItem .local/src -Directory | Select-Object -First 1).FullName
-          python -X utf8 build/recorder/build_tool.py $srcRoot .local/recorder-out
+          if (-not (Test-Path (Join-Path $srcRoot ".git/HEAD"))) {
+            New-Item -ItemType Directory -Force -Path (Join-Path $srcRoot ".git") | Out-Null
+            Set-Content -Path (Join-Path $srcRoot ".git/HEAD") -Value $pin.commit -NoNewline -Encoding ascii
+          }
+          try {
+            python -X utf8 build/recorder/build_tool.py $srcRoot .local/recorder-out
+            if ($LASTEXITCODE -ne 0) { throw "build_tool.py exited with $LASTEXITCODE" }
+          } catch {
+            if (Test-Path ".local/recorder-out/build.log") {
+              Write-Host "=== Tail of recorder build.log ==="
+              Get-Content ".local/recorder-out/build.log" -Tail 120
+            }
+            throw
+          }
 
       - name: Assemble Godot Plugin packages (slim, full & standalone recorder)
         shell: pwsh
@@ -136,12 +150,16 @@ jobs:
         shell: pwsh
         run: |
           Expand-Archive -Path "release-dist/gdmini-godot-plugin-${{ steps.meta.outputs.tag }}-full-win64.zip" -DestinationPath .work/smoke-plugin -Force
-          $cli = ".work/smoke-plugin/addons/gdmini/sdk/build/cli.py"
-          $godot = ".local/godot-4.8/Godot_v4.8-stable_win64_console.exe"
+          $cli = (Resolve-Path ".work/smoke-plugin/addons/gdmini/sdk/build/cli.py").Path
+          $godot = (Resolve-Path ".local/godot-4.8/Godot_v4.8-stable_win64_console.exe").Path
           python -X utf8 $cli examples/route-lab --godot-exe $godot --target douyin --renderer webgl2 --physics planck --deploy-dir .work/smoke-douyin-planck
+          if ($LASTEXITCODE -ne 0) { throw "Douyin smoke failed" }
           python -X utf8 $cli examples/route-lab --godot-exe $godot --target wechat --renderer webgl2 --physics rapier --deploy-dir .work/smoke-wechat-rapier
+          if ($LASTEXITCODE -ne 0) { throw "WeChat Rapier smoke failed" }
           python -X utf8 $cli examples/route-lab --godot-exe $godot --target taptap --renderer webgl2 --physics planck --deploy-dir .work/smoke-taptap
+          if ($LASTEXITCODE -ne 0) { throw "TapTap smoke failed" }
           python -X utf8 $cli examples/route-lab --godot-exe $godot --target browser --renderer webgl2 --physics planck --deploy-dir .work/smoke-browser
+          if ($LASTEXITCODE -ne 0) { throw "Browser smoke failed" }
 
       - name: Publish GitHub Release
         if: github.event_name == 'push'
