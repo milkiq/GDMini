@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "target": "douyin",
+  "renderer": "webgl2",
+  "physics": "planck",
+  "output": {
+    "dir": "../gdmini-build/mygame-douyin",
+    "zip": true
+  },
+  "options": {
+    "single_package": false,
+    "trusted_plugins": false,
+    "touch_layout": "",
+    "resources": "",
+    "import_settings": ""
+  },
+  "platforms": {
+    "douyin": {
+      "appid": "ttxxxxxxxxxxxxxxxx",
+      "projectname": "MyGame",
+      "deviceOrientation": "landscape",
+      "showStatusBar": false,
+      "networkTimeout": {
+        "request": 10000,
+        "connectSocket": 10000,
+        "uploadFile": 10000,
+        "downloadFile": 10000
+      },
+      "setting": {
+        "urlCheck": true,
+        "es6": true,
+        "postcss": true,
+        "minified": true
+      },
+      "navigateToMiniGameAppIdList": []
+    },
+    "wechat": {
+      "appid": "wxxxxxxxxxxxxxxxxx",
+      "projectname": "MyGame",
+      "libVersion": "latest",
+      "deviceOrientation": "landscape",
+      "showStatusBar": false,
+      "openDataContext": "",
+      "networkTimeout": {
+        "request": 10000,
+        "connectSocket": 10000,
+        "uploadFile": 10000,
+        "downloadFile": 10000
+      },
+      "setting": {
+        "urlCheck": true,
+        "es6": true,
+        "enhance": true,
+        "postcss": true,
+        "minified": true,
+        "bigPackageSizeSupport": false
+      },
+      "navigateToMiniGameAppIdList": []
+    },
+    "taptap": {
+      "appid": "tap_app_id",
+      "client_id": "tap_client_id",
+      "projectname": "MyGame",
+      "deviceOrientation": "landscape",
+      "showStatusBar": false,
+      "iOSHighPerformance": true,
+      "networkTimeout": {
+        "request": 10000,
+        "connectSocket": 10000,
+        "uploadFile": 10000,
+        "downloadFile": 10000
+      },
+      "setting": {
+        "urlCheck": true,
+        "es6": true,
+        "minified": true
+      }
+    },
+    "browser": {
+      "title": "MyGame",
+      "backgroundColor": "#101820"
+    }
+  },
+  "packages": {
+    "version": 1,
+    "strict": true,
+    "main_budget": 3900000,
+    "total_budget": 19900000,
+    "media": {
+      "images": {
+        "jpeg_quality": 82,
+        "rgb_bits": 6,
+        "min_bytes": 65536
+      },
+      "audio": {
+        "mp3_kbps": 96,
+        "wav_rate": 22050
+      }
+    },
+    "packages": []
+  }
+}
