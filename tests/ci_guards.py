@@ -1,0 +1,134 @@
+"""Fast failure controls for compatibility inputs and CI distribution gates."""
+from contextlib import redirect_stdout
+from io import StringIO
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+import xml.etree.ElementTree as ET
+from zipfile import ZipFile
+
+import ci_plugin
+import ci_recorder
+import verify
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'compat'))
+import p5_inputs
+import p6_ci
+from source import HOME, PIN, Unsupported, read, save, sha
+
+
+class CompatibilityGuards(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def test_current_checkout_inputs(self):
+        files = p5_inputs.inputs()['files']
+        for name in ('README.md', 'package-lock.json', 'tests/verify.py', 'compat/p6/reference/index.json'):
+            self.assertEqual(files[name], sha((HOME / name).read_bytes()))
+
+    def test_missing_required_input_and_optional_holdout_identity(self):
+        for key in ('compat', 'tests', 'examples'):
+            (self.root / key).mkdir()
+        for key in ('package.json', 'package-lock.json', 'tsconfig.json'):
+            (self.root / key).touch()
+        with patch.object(p5_inputs, 'HOME', self.root):
+            with self.assertRaisesRegex(ValueError, 'git restore -- README.md'):
+                p5_inputs.inputs()
+            (self.root / 'README.md').touch()
+            original = p5_inputs.inputs()
+            save(self.root / 'holdout/oracle.json', {})
+            self.assertNotEqual(p5_inputs.inputs()['sha256'], original['sha256'])
+
+    def test_only_an_absent_optional_holdout_is_skipped(self):
+        self.assertIsNone(verify.load_holdout(self.root))
+        with self.assertRaisesRegex(ValueError, '--holdout'):
+            verify.load_holdout(self.root, required=True)
+        oracle = verify.oracle(60, ('.', 'total', 9))
+        save(self.root / 'oracle.json', oracle)
+        with self.assertRaisesRegex(ValueError, 'project.godot'):
+            verify.load_holdout(self.root)
+        (self.root / 'game').mkdir()
+        (self.root / 'game/project.godot').touch()
+        self.assertEqual(verify.load_holdout(self.root), (self.root.resolve() / 'game', oracle))
+        for data in ('{', '{"ticks":1,"checks":[]}', '{"ticks":0,"checks":[{}]}'):
+            (self.root / 'oracle.json').write_text(data, 'utf8')
+            with self.assertRaisesRegex(ValueError, 'Invalid'):
+                verify.load_holdout(self.root)
+        (self.root / 'oracle.json').unlink()
+        with self.assertRaisesRegex(ValueError, 'oracle.json'):
+            verify.load_holdout(self.root)
+
+    def test_missing_prerequisites_write_failure_reports_and_block_recheck(self):
+        out = self.root / 'run'
+        with patch.object(p6_ci, 'inputs', return_value={'sha256': 'test'}), \
+             patch.object(p6_ci, 'toolcheck', side_effect=Unsupported('MISSING_RECORDER', 'test', '4.8')), \
+             patch.object(p6_ci, 'golden', side_effect=FileNotFoundError('reference/index.json')), \
+             patch.object(p6_ci, 'commands') as commands, redirect_stdout(StringIO()):
+            self.assertNotEqual(p6_ci.run(out), 0)
+            commands.assert_not_called()
+        summary = read(out / 'summary.json')
+        self.assertFalse(summary['passed'])
+        self.assertIn('official', summary['not_run'])
+        self.assertNotIn('official', summary['jobs'])
+        self.assertEqual(ET.parse(out / 'junit.xml').getroot().get('failures'), '1')
+        log = (out / 'prerequisites.log').read_text('utf8')
+        self.assertIn('GDMINI_RECORDER_ZIP', log)
+        self.assertIn('reference/index.json', log)
+        with self.assertRaisesRegex(AssertionError, 'not a complete P6 run'):
+            p6_ci.recheck(out)
+
+    def test_wrong_or_missing_api_blocks_even_a_valid_zip(self):
+        path = self.root / 'plugin.zip'
+        sdk = ci_plugin.SDK
+        for api in (None, b'wrong', b'pinned'):
+            with ZipFile(path, 'w') as archive:
+                archive.write(HOME / 'build/toolchain.json', sdk + 'build/toolchain.json')
+                if api is not None:
+                    archive.writestr(sdk + 'tools/extension_api.json', api)
+            with ZipFile(path) as archive, patch.dict(PIN, api_sha256=sha(b'pinned')):
+                if api != b'pinned':
+                    with self.assertRaisesRegex(ValueError, 'extension_api.json'):
+                        ci_plugin.check_plugin(archive, False)
+                else:
+                    ci_plugin.check_plugin(archive, False)
+                    with self.assertRaisesRegex(ValueError, 'bin/'):
+                        ci_plugin.check_plugin(archive, True)
+
+    def test_only_missing_optional_recorder_may_skip(self):
+        cache = self.root / 'cache'
+        with patch.object(ci_recorder, 'RECORDER', cache), patch.dict(os.environ, GITHUB_STEP_SUMMARY=''), \
+             redirect_stdout(StringIO()) as log:
+            self.assertFalse(ci_recorder.prepare(True, None, None))
+            self.assertIn('not verified', log.getvalue())
+            with self.assertRaisesRegex(SystemExit, 'GDMINI_RECORDER_URL'):
+                ci_recorder.prepare(False, None, None)
+            cache.mkdir()
+            with patch.object(ci_recorder, 'toolcheck', side_effect=Unsupported('MISSING_RECORDER', 'test', '4.8')):
+                with self.assertRaises(Unsupported):
+                    ci_recorder.prepare(True, None, None)
+
+    def test_cold_cache_verifies_both_binaries_before_writing(self):
+        cache = self.root / 'cache'
+        path = self.root / 'recorder.zip'
+        pin = {name: sha(name.encode()) for name in PIN['binaries']}
+        with patch.object(ci_recorder, 'RECORDER', cache), patch.dict(PIN, binaries=pin):
+            for broken in [*pin, None]:
+                with ZipFile(path, 'w') as archive:
+                    for name in pin:
+                        archive.writestr('gdmini-recorder-4.8/' + name, b'wrong' if name == broken else name.encode())
+                if broken:
+                    with self.assertRaisesRegex(ValueError, 'SHA-256'):
+                        ci_recorder.install(path)
+                    self.assertFalse(cache.exists())
+                else:
+                    ci_recorder.install(path)
+                    self.assertEqual({p.name: sha(p.read_bytes()) for p in cache.iterdir()}, pin)
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

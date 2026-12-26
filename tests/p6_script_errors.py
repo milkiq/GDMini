@@ -43,8 +43,10 @@ def verify(module,ir,raw,records,dest):
     try:invoke(STOCK,src,dest/'stock',['--script','res://__probe.gd','--quit-after','600'])
     except Unsupported as error:
         detail=error.issue['detail']
-        assert error.issue['code']=='FRONTEND' and 'SCRIPT ERROR:' in detail and 'hide' in detail
-        assert detail=="SCRIPT ERROR: Invalid call. Nonexistent function 'hide' in base 'Nil'.",detail
+        assert error.issue['code']=='FRONTEND',error.issue
+        message,_,context=detail.partition(' | ')
+        assert message=="SCRIPT ERROR: Invalid call. Nonexistent function 'hide' in base 'Nil'.",detail
+        assert not context or (context.startswith('at: hide_icon (res://entry.gd:10)') and 'ERROR:' not in context),detail
     else:raise AssertionError('stock did not reject the null receiver')
     log=(dest/'stock/run.log').read_text('utf8')
     assert 'hide_icon (res://entry.gd:10)' in log,log[-500:]

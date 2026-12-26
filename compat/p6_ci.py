@@ -1,13 +1,13 @@
 """Exercise one frozen SDK, replay shipped games and recheck the evidence offline."""
 from pathlib import Path
-import argparse,datetime,os,re,subprocess,sys,time,xml.etree.ElementTree as ET
-from suite import HOME,HERE,save,read,sha
+import argparse,datetime,os,re,shutil,subprocess,sys,time,xml.etree.ElementTree as ET
+from suite import HOME,HERE,save,read,sha,toolcheck
+from source import Unsupported
 from cli import tree_hash
 from p5_inputs import inputs
 BASE=HERE/'p6'
 sys.path.insert(0,str(BASE))
 from evidence import need,golden,verify_official
-import builds,hosts,web
 
 PY=[sys.executable,'-B','-X','utf8']
 CORE=('typescript','unit','boundaries','official','matrix','sdk','gestures','negative','editor','import_settings',
@@ -16,6 +16,34 @@ CORE=('typescript','unit','boundaries','official','matrix','sdk','gestures','neg
 
 def groups(mode):
     return list(CORE)+(['application'] if mode.get('application') else [])
+
+
+def prerequisites(env,project,required):
+    problems=[]
+    node=shutil.which('node')
+    if not node or not all((HOME/'node_modules'/path).is_file() for path in
+            ('typescript/lib/tsc.js','esbuild/package.json','planck/dist/planck.mjs','@dimforge/rapier2d/dist/rapier2d.mjs')):
+        problems.append('Install Node.js and run npm ci in the repository root.')
+    if node and subprocess.run([node,'-e','require.resolve(process.env.PW_CORE)'],cwd=HOME,
+                               env=env,capture_output=True,timeout=30).returncode:
+        problems.append('Run npm ci --prefix compat --ignore-scripts or set PW_CORE to playwright-core.')
+    if not shutil.which(env.get('CHROME','C:/Program Files/Google/Chrome/Application/chrome.exe')):
+        problems.append('Install Chrome and set CHROME to its executable.')
+    if not shutil.which('ffmpeg'):
+        problems.append('Install FFmpeg with libmp3lame and put ffmpeg on PATH.')
+    try:toolcheck()
+    except Unsupported as exc:
+        problems.append(f'{exc}. Run npm run setup:godot and python -B -X utf8 tests/ci_recorder.py '
+                        'with GDMINI_RECORDER_ZIP set to a matching ZIP (see compat/README.md).')
+    if project and not (project/'project.godot').is_file():
+        problems.append('Point --project to a trusted directory containing project.godot.')
+    for name in required:
+        key={'douyin':'GDMINI_RSPUCK','taptap':'GDMINI_TAPTAP'}[name]
+        if not Path(env.get(key,'')).is_file():problems.append(f'Set {key} to the requested {name} tool.')
+    try:golden()
+    except (OSError,AssertionError,ValueError,ImportError) as exc:
+        problems.append(f'P6 reference: {exc}. Check the locked compat/p6 and examples/island-hop files in this checkout.')
+    if problems:raise ValueError('\n'.join(problems))
 
 
 def commands(out,live,samples,project=None,application=False):
@@ -41,6 +69,7 @@ def commands(out,live,samples,project=None,application=False):
 
 
 def evidence(out,mode):
+    import builds,hosts,web
     ref=golden()
     live,samples=mode['live'],mode['samples']
     native=verify_official(out/'official',live)
@@ -120,14 +149,13 @@ def run(out,live=False,samples=3,project=None,required=(),application=False):
     if project:need(not out.is_relative_to(project),'choose a build folder outside the application')
     out.mkdir(parents=True,exist_ok=False)
     (HOME/'.work').mkdir(exist_ok=True)
-    fixture=inputs()['sha256']
     need(not application or (live and project),'--application requires --live and --project')
     mode=dict(live=live,samples=samples,external=bool(project),application=application,required_sdks=sorted(set(required)))
     env=dict(os.environ,CI='true',PYTHONUTF8='1')
     env.setdefault('PW_CORE',str(HERE/'node_modules/playwright-core'))
     suite=ET.Element('testsuite',name='gdmini.p6')
     jobs={}
-    sdk=None
+    sdk=fixture=None
     def record(name,status,start,details=''):
         seconds=round(time.monotonic()-start,3)
         ok=status==0
@@ -139,6 +167,26 @@ def run(out,live=False,samples=3,project=None,required=(),application=False):
             print('FAIL',name,tail[-650:],flush=True)
         else:print('PASS',name,seconds,flush=True)
         save(out/'progress.json',jobs)
+    def finish():
+        failures=len(suite.findall('testcase/failure'))
+        suite.set('tests',str(len(suite)))
+        suite.set('failures',str(failures))
+        ET.indent(suite)
+        ET.ElementTree(suite).write(out/'junit.xml',encoding='utf8',xml_declaration=True)
+        save(out/'receipts.json',sealed_files(out))
+        save(out/'summary.json',dict(schema=1,phase='P6',sdk=sdk,inputs=fixture,mode=mode,jobs=jobs,passed=not failures,
+                                    not_run=[k for k in groups(mode)+['evidence'] if k not in jobs],
+                                    receipts=sha((out/'receipts.json').read_bytes())))
+        if not failures:recheck(out)
+        return int(bool(failures))
+    start=time.monotonic()
+    try:
+        fixture=inputs()['sha256']
+        prerequisites(env,project,required)
+    except (ValueError,OSError,subprocess.TimeoutExpired) as exc:
+        (out/'prerequisites.log').write_text(str(exc),'utf8')
+        record('prerequisites',2,start,str(exc))
+        return finish()
     for key,command,timeout in commands(out,live,samples,project,application):
         print('RUN',key,flush=True)
         log=out/(key+'.log')
@@ -164,16 +212,7 @@ def run(out,live=False,samples=3,project=None,required=(),application=False):
         message=traceback.format_exc()
         (out/'evidence.log').write_text(message,'utf8')
         record('evidence',1,start,message)
-    failures=len(suite.findall('testcase/failure'))
-    suite.set('tests',str(len(suite)))
-    suite.set('failures',str(failures))
-    ET.indent(suite)
-    ET.ElementTree(suite).write(out/'junit.xml',encoding='utf8',xml_declaration=True)
-    save(out/'receipts.json',sealed_files(out))
-    save(out/'summary.json',dict(schema=1,phase='P6',sdk=sdk,inputs=fixture,mode=mode,jobs=jobs,passed=not failures,
-                                receipts=sha((out/'receipts.json').read_bytes())))
-    if not failures:recheck(out)
-    return int(bool(failures))
+    return finish()
 
 
 if __name__=='__main__':

@@ -15,24 +15,8 @@ permissions:
   contents: write
 
 jobs:
-  test:
-    name: Verify Engine & Guard Suites
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: npm ci
-      - run: npm run test:all
-
   release-win64:
-    name: Build Godot Plugin & Publish Release (win64)
-    needs: test
+    name: Verify P6, build and publish the tested plugin (win64)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -40,12 +24,15 @@ jobs:
       - name: Resolve release version
         id: meta
         shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
-          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") {
-            "v" + ("${{ inputs.version }}" -replace '^v', '')
+          $tag = if ($env:GITHUB_EVENT_NAME -eq "workflow_dispatch") {
+            "v" + ($env:VERSION -replace '^v', '')
           } else {
-            "${{ github.ref_name }}"
+            $env:GITHUB_REF_NAME
           }
+          if ($tag -notmatch '^v[0-9][0-9A-Za-z.+-]*$') { throw "Invalid release tag" }
           $ver = $tag -replace '^v', ''
           echo "tag=$tag" >> $env:GITHUB_OUTPUT
           echo "version=$ver" >> $env:GITHUB_OUTPUT
@@ -59,36 +46,68 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install JS & Python build dependencies
+      - run: npm ci
+      - run: npm ci --prefix compat --ignore-scripts
+      - run: python -m pip install -r compat/requirements.txt
+      - name: Ensure FFmpeg is available for the P6 media tests
         shell: pwsh
         run: |
-          npm ci
-          npm run build
-          python -m pip install --upgrade pip pillow
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg --yes --no-progress
+          }
 
       - name: Setup pinned official Godot 4.8-stable & extension_api.json
         shell: pwsh
         run: npm run setup:godot
 
       - name: Restore cached custom GDScript Recorder (4.8)
-        id: recorder-cache
         uses: actions/cache@v4
         with:
           path: .local/recorders
           key: gdmini-recorder-win64-${{ hashFiles('build/toolchain.json', 'build/recorder/**') }}
 
-      - name: Build custom GDScript Recorder (on cache miss)
-        if: steps.recorder-cache.outputs.cache-hit != 'true'
-        shell: pwsh
-        run: python -X utf8 build/setup_tools.py recorder --install-deps --accept-existing
+      - name: Require pinned Recorder binaries from cache or a trusted ZIP
+        env:
+          GDMINI_RECORDER_URL: ${{ vars.GDMINI_RECORDER_URL }}
+        run: python -B -X utf8 tests/ci_recorder.py
+
+      - name: Run guards and complete headless P6 against the SDK to be packaged
+        id: p6
+        run: npm run test:release -- --out .work/release-p6
+
+      - name: Retain P6 reports and diagnostic logs
+        if: always() && steps.p6.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gdmini-p6-reports
+          path: |
+            .work/release-p6/**/junit.xml
+            .work/release-p6/**/summary.json
+            .work/release-p6/**/report.json
+            .work/release-p6/*.json
+            .work/release-p6/**/*.log
+          include-hidden-files: true
+          retention-days: 7
 
       - name: Assemble Godot Plugin packages (slim, full & standalone recorder)
         shell: pwsh
         run: |
           python -X utf8 build/package_plugin.py `
             --version "${{ steps.meta.outputs.version }}" `
+            --api .local/extension_api.json `
             --with-recorder `
             --out release-dist
+
+      - name: Verify standalone Recorder and run unpacked slim plugin
+        run: >-
+          python -B -X utf8 tests/ci_plugin.py
+          "release-dist/gdmini-godot-plugin-${{ steps.meta.outputs.tag }}-win64.zip"
+          --recorder-zip release-dist/gdmini-recorder-4.8-win64.zip
+
+      - name: Verify embedded API and Recorder and run unpacked full plugin
+        run: >-
+          python -B -X utf8 tests/ci_plugin.py
+          "release-dist/gdmini-godot-plugin-${{ steps.meta.outputs.tag }}-full-win64.zip" --full
 
       - name: End-to-end 4-platform smoke test on unpacked full plugin
         shell: pwsh
@@ -97,12 +116,13 @@ jobs:
             --plugin-zip "release-dist/gdmini-godot-plugin-${{ steps.meta.outputs.tag }}-full-win64.zip"
 
       - name: Publish GitHub Release
-        if: github.event_name == 'push'
+        if: success() && github.event_name == 'push' && steps.p6.outcome == 'success'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: GDMini ${{ steps.meta.outputs.tag }}
           generate_release_notes: true
+          fail_on_unmatched_files: true
           body: |
             ## GDMini ${{ steps.meta.outputs.tag }} (Godot 4.8-stable)
 

@@ -7,7 +7,9 @@ const api=await import(pathToFileURL(file).href)
 const stage=api.instantiateScene(),scene=api.entryNode(stage)
 const rail=scene.get_node('Rail'),mount=rail.get_node('Mount')
 const snapshot=()=>[mount.count,mount.center.x,mount.center.y,mount.view_scale,mount.relative.x,mount.relative.y,
-  mount.writes,mount.reads,mount.authored,mount.reads]
+  mount.writes,mount.reads,mount.authored,mount.reads,
+  mount.unchecked('..')===rail,mount.unchecked('/root')===stage,
+  mount.unchecked_else('/root/Arena/Rail')===null,mount.unchecked_other('..','/root/Arena')===scene]
 api.createGame(stage)
 const rows=[snapshot()]
 mount.authored=9
@@ -25,7 +27,12 @@ assert.throws(()=>{mount.spare=1},/PROFILE_ACCESSOR/)
 assert.equal(mount.find_rail('..'),rail)
 assert.equal(mount.find_rail('/root/Arena/Rail'),rail)
 assert.equal(mount.find_rail('../Missing'),null)
-for(const path of ['/external','res://asset.tres','../Rail:position','%'])assert.throws(()=>mount.find_rail(path),TypeError)
+for(const path of ['/external','res://asset.tres','../Rail:position','%']){
+  assert.throws(()=>mount.find_rail(path),TypeError)
+  assert.throws(()=>mount.unchecked(path),TypeError)
+  assert.throws(()=>mount.unchecked_else(path),TypeError)
+  assert.throws(()=>mount.unchecked_other('..',path),TypeError)
+}
 mount._flat=false
 assert.throws(()=>mount.sample(),/PROFILE_GUARD/)
 mount._flat=true

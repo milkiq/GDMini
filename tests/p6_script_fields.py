@@ -83,16 +83,22 @@ def verify(dest,raw,records):
     compare(got,expected)
     assert all(all(row[1:]) for row in got)
     rejected={}
-    for label,code in [('unknown-property','MISSING_PROPERTY'),('readonly','READ_ONLY'),('unsafe','SYMBOL'),
+    for label,code in [('unknown-property','MISSING_PROPERTY'),('node-time-left','MISSING_PROPERTY'),
+                       ('readonly','READ_ONLY'),('unsafe','SYMBOL'),
                        ('wrong-value','SCRIPT_FIELD_TYPE'),('disabled','MODULE_DISABLED')]:
         changed=deepcopy(records)
-        method=next(r['events'] for r in changed if r['events'][0]['function_name']=='set_index')
+        name='native_value' if label=='readonly' else 'set_index'
+        method=next(r['events'] for r in changed if r['events'][0]['function_name']==name)
         write=next(e for e in method if e['op']=='write_set_named')
         if label=='wrong-value':write['source']=dict(m='arg',i=3,t='int')
-        elif label!='disabled':write['name']={'unknown-property':'missing_slot','readonly':'time_left','unsafe':'__proto__'}[label]
+        elif label=='readonly':
+            method[1]['type']=write['target']['t']='Timer'
+            write['name']='time_left'
+        elif label!='disabled':write['name']={'unknown-property':'missing_slot','node-time-left':'time_left','unsafe':'__proto__'}[label]
         try:issues=link(PROJECT,raw,changed,['ui_texture'] if label=='disabled' else [])[2]
         except Unsupported as ex:issues=[ex.issue]
-        assert any(i['code']==code for i in issues),(label,issues)
+        feature={'node-time-left':'Node.time_left','readonly':'Timer.time_left'}.get(label)
+        assert any(i['code']==code and (not feature or i['feature']==feature) for i in issues),(label,issues)
         rejected[label]=code
     save(dest/'summary.json',dict(status='pass',reference=PIN['editor_version'],events=len(got),
                                  rejected=rejected,runtime_type_errors=18))

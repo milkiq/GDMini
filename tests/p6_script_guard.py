@@ -52,7 +52,8 @@ def verify(dest,raw,records):
         assert 'res://entry.gd::fallback' not in variant['scriptProfile']['omitted'],case
         try:errors=link(PROJECT,variant,events)[2]
         except Unsupported as ex:errors=[ex.issue]
-        assert any(e['where'].startswith('res://entry.gd:7') for e in errors),(case,errors)
+        assert any(e['code']=='MISSING_METHOD' and e['feature']=='OS.get_model_name' and
+                   e['where']=='res://entry.gd:7' for e in errors),(case,errors)
         rejected[case]=[e['code'] for e in errors]
     for case in ('stale-report','stale-condition','receiver-type','changed-scope','malformed-guard'):
         variant,events=deepcopy((project,rows))
