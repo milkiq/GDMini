@@ -253,6 +253,31 @@ class Packaging(unittest.TestCase):
             self.assertEqual('INTERNAL_SQL' in first['optional'], single)
             self.assertEqual('INTERNAL_SQL' in second['optional'], single)
 
+    def test_mixed_literal_records_keep_case_conversions_local(self):
+        script = 'res://branch.gd'
+        owners = {LAZY: 'rooms', script: 'rooms'}
+        raw = {'scenes': {path: {'nodes': [{'type': 'Label', 'path': '.', 'props': [['text', text]]}]}
+                          for path, text in ((ENTRY, 'Home'), (LAZY, 'Late'))}}
+        events = [
+            dict(path=script, events=[
+                {'op': 'write_set_named', 'name': 'text', 'target': {'t': 'Label'}},
+                {'op': 'add_or_get_constant', 'out': 0, 'constant': {'t': 'String', 'v': 'Room'}},
+                {'op': 'add_or_get_constant', 'constant': {'t': 'String', 'v': 'Door\nWindow'}},
+                {'op': 'write_call_builtin_type', 'method': 'to_upper', 'base': {'m': 'const', 'i': 0}}]),
+            dict(path=script, events=[
+                {'op': 'write_call_builtin_type', 'method': 'to_lower', 'base': {'m': 'const', 'i': 0}},
+                {'op': 'add_or_get_constant', 'out': 1, 'constant': {'t': 'String', 'v': 'Key'}},
+                {'op': 'write_call_builtin_type', 'method': 'to_lower', 'base': {'m': 'const', 'i': 1}}])]
+        with patch.object(ui, 'settings', return_value={}), patch.object(ui, 'bake') as bake:
+            ui.prepare(Path('.'), raw, Mock(), events, owners)
+            jobs = bake.call_args.args[1]
+        main = next(job for job in jobs if 'Home' in job['required'])
+        late = next(job for job in jobs if 'Late' in job['required'])
+        expected = {'Room', 'ROOM', 'Door', 'Window', 'Key', 'key'}
+        self.assertTrue(expected.issubset(late['optional']))
+        self.assertTrue(expected.isdisjoint(main['optional']))
+        self.assertTrue({'room', 'DOOR', 'WINDOW'}.isdisjoint(late['optional']))
+
     def test_package_without_text_sink_does_not_rasterize_unrelated_scripts(self):
         raw = {'scenes': {ENTRY: {'nodes':[{'type':'Label','path':'.','props':[['text','HOME']]}]}}}
         events = [dict(path='res://store.gd',events=[
