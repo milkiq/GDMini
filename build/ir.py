@@ -290,7 +290,7 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
             store(e['dst'],dict(kind='autoload',name=key,type=reg.autoloads[key]))
             continue
         if op in ('write_call_native_static','write_call_native_static_validated'):
-            store(e['target'],native_calls.static_call(reg,e,[operand(v) for v in e['arguments']],loc,path,name))
+            store(e['target'],native_calls.static_call(reg,e,[operand(v) for v in e['arguments']],loc,path,name,body))
             continue
         if op=='write_call_builtin_type_static':
             owner=symbol(e['type'],loc)

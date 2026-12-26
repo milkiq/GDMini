@@ -3,7 +3,7 @@ from pathlib import PurePosixPath
 import copy,math
 from image_files import texture
 from registry import Registry,symbol
-from source import check, Unsupported, sha, FOCUS_ACTIONS
+from source import check, Unsupported, sha, FOCUS_ACTIONS, files as project_files
 from ir import normalize
 from domains import calls,verify_phases
 from native_calls import verify_patterns,verify_interpolators
@@ -356,6 +356,48 @@ def touch_zones(layout,reg):
     reg.feature('zones','--touch-layout')
     return zones
 
+def collect_data_files(project,scripts,scope,warnings):
+    """Only normalized FileAccess calls can request bytes from the staging inventory."""
+    declared=set((scope or {}).get('dataFiles',()))
+    requested={key:'gdmini.resources.json' for key in declared}
+    probes=[]
+    for path,script in scripts.items():
+        for function in script['functions']:
+            for line,call in calls(function['body']):
+                if not call.get('data_files') or call.get('dynamic_file') or call.get('resource_scope'):continue
+                key=call['args'][0]['value']
+                if call['name']=='file_exists':probes.append((call,key))
+                else:requested.setdefault(key,f'{path}:{line}')
+    needed=requested.keys()|{key for _,key in probes}
+    if not needed:return {}
+    allowed={key:file for file in project_files(project)
+             if (key:='res://'+file.relative_to(project).as_posix()) in needed}
+    # A literal existence query must not publish the file's contents.
+    for call,key in probes:
+        call.clear()
+        call.update(kind='literal',type='bool',value=key in allowed)
+    result={}
+    root=project.resolve()
+    for key,where in sorted(requested.items()):
+        if key not in allowed:
+            check(not (project/key[6:]).exists(),'FILE_SCOPE',where,key,'file is excluded from project export')
+            check(key not in declared,'FILE_MISSING',where,key,'declared data file does not exist')
+            warnings.append(dict(code='FILE_MISSING',where=where,feature=key,
+                                 detail='open returns null and get_file_as_string returns an empty string'))
+            continue
+        try:
+            check(allowed[key].resolve()==root/key[6:],'FILE_SCOPE',where,key,'file redirects outside its project path')
+            data=allowed[key].read_bytes()
+            text=data.decode('utf-8-sig')
+        except UnicodeDecodeError as error:
+            raise Unsupported('FILE_ENCODING',where,key,'expected UTF-8 text') from error
+        except OSError as error:
+            raise Unsupported('FILE_READ',where,key,str(error)) from error
+        check('\0' not in text,'FILE_ENCODING',where,key,'binary data containing NUL is unsupported')
+        result[key]=dict(text=text,bytes=len(data))
+        if key in declared:result[key]['declared']=True
+    return result
+
 def link(project,raw,events,disabled=(),layout=None,rules=None):
     reg=Registry(disabled);problems=[]
     from p6_scene_contracts import verify_capture,verify_attachments
@@ -475,23 +517,9 @@ def link(project,raw,events,disabled=(),layout=None,rules=None):
         result['bases']={s['kind']:[t for t in reg.lineage(s['kind']) if t in reg.classes and t not in (s['kind'],'Resource','Object')]
                          for s in raw['catalog'].values()}
     if raw.get('ui'):result['ui']=raw['ui']
-    if any(k.startswith(('FileAccess.open@','FileAccess.get_file_as_string@')) for k in reg.uses):
-        data_files={}
-        proj_root=project.resolve()
-        for row in events:
-            if row.get('path') not in raw['scripts']:continue
-            for ev in row['events']:
-                if ev['op'] not in ('add_or_get_constant','add_local_constant'):continue
-                c=ev.get('constant',{})
-                if c.get('t') in ('String','StringName') and isinstance(c.get('v'),str):
-                    val=c['v']
-                    if val.startswith('res://') and '..' not in val.split('/') and '\\' not in val:
-                        ext=val.rsplit('.',1)[-1].lower() if '.' in val[6:] else ''
-                        if ext in ('json','txt','csv','cfg','ini','xml','dat','md','yaml','yml'):
-                            fp=(proj_root/val[6:]).resolve()
-                            if fp.is_relative_to(proj_root) and fp.is_file():
-                                data_files[val]=fp.read_text('utf-8-sig')
-        if data_files:result['data_files']=data_files
+    if any(k.startswith(('FileAccess.open@','FileAccess.get_file_as_string@','FileAccess.file_exists@')) for k in reg.uses):
+        try:result['data_files']=collect_data_files(project,scripts,reg.resource_scope,raw.setdefault('warnings',[]))
+        except Unsupported as error:problems.append(error.issue)
     if raw.get('warnings'):
         warnings={tuple(sorted(w.items())):w for w in raw['warnings']}
         result['warnings']=[warnings[k] for k in sorted(warnings)]

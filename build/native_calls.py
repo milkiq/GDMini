@@ -30,7 +30,19 @@ console.log(JSON.stringify(errors))"""
         check(False,'REGEX_PATTERN',reg.regex_patterns[value],'RegEx','outside the portable PCRE2 subset')
 
 
-def static_call(reg,event,args,where,path,name):
+def file_operand(arg,body):
+    """Follow copies of scalar literals within the current straight-line block."""
+    value=arg
+    for statement in reversed(body):
+        if value['kind']!='register':break
+        if statement['op'] in ('if','for','while','default'):break
+        dst=statement.get('dst',{})
+        if dst.get('kind')=='register' and dst['id']==value['id']:
+            value=statement['expr']
+    return value if value['kind']=='literal' else arg
+
+
+def static_call(reg,event,args,where,path,name,body=()):
     validated=event['op']=='write_call_native_static_validated'
     desc=event['method'] if validated else dict(name=event['method'],**{'class':event['class']})
     owner,method=desc['class'],desc['name']
@@ -51,15 +63,26 @@ def static_call(reg,event,args,where,path,name):
     if key=='RegEx.create_from_string':
         pattern(reg,args,where)
         check(len(args)==1 or args[1]['type']=='bool','STATIC_ARGUMENT',where,key)
-    elif key=='FileAccess.file_exists':
-        check(reg.resource_scope and args[0]['type'] in ('String','StringName','Variant'),
-              'RESOURCE_SCOPE',where,key,'an explicit project data scope is required')
-        reg.scoped_loads.add(where)
-        result['resource_scope']=True
-    elif key in ('FileAccess.open','FileAccess.get_file_as_string'):
+    elif key in ('FileAccess.file_exists','FileAccess.open','FileAccess.get_file_as_string'):
+        from p6_script_resources import data_path,text_path
+        args[0]=file_operand(args[0],body)
         check(args[0]['type'] in ('String','StringName','Variant'),'STATIC_ARGUMENT',where,key)
         if key=='FileAccess.open':
-            check(len(args)>=2 and (args[1]['type'] in ('int','Variant') or args[1]['type'].startswith('enum::')),'STATIC_ARGUMENT',where,key)
+            flags=file_operand(args[1],body)
+            check(flags['kind']=='literal' and flags['type']=='int' and flags['value']==1,
+                  'FILE_MODE',where,key,'expected FileAccess.READ (1), got '+str(flags.get('value','a dynamic mode')))
+        declared=(reg.resource_scope or {}).get('dataFiles')
+        if key=='FileAccess.file_exists' and not text_path(args[0].get('value')):
+            check(reg.resource_scope,'RESOURCE_SCOPE',where,key,'an explicit project data scope is required')
+            reg.scoped_loads.add(where)
+            result['resource_scope']=True
+            if declared:result['data_files']=True
+            return result
+        if args[0]['kind']=='literal':
+            data_path(args[0]['value'],where)
+        else:
+            check(declared,'FILE_SCOPE',where,key,'declare dynamic paths in gdmini.resources.json dataFiles')
+            result['dynamic_file']=True
         result['data_files']=True
     elif key in ('JSON.parse_string','JSON.stringify'):
         result['type']='Variant' if key=='JSON.parse_string' else 'String'

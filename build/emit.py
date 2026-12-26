@@ -257,6 +257,7 @@ def compile_js(ir):
             if v.get('integral'):arguments.append('true')
             if v.get('resource_scope'):arguments.append('resourceScope')
             if v.get('data_files'):arguments.append('dataFiles')
+            if v.get('dynamic_file'):arguments.append('true')
             if 'node_issue' in v:
                 arguments.append('detail=>reportScriptError({...'+q(v['node_issue'])+',detail})')
             call=expr(v['base'])+'.'+v['name']+'('+', '.join(arguments)+')'
@@ -368,7 +369,8 @@ def compile_js(ir):
                       '  }'])
     if random:lines.append('  const random=new '+imp('RandomStream')+'(config.seed);')
     if 'script_time' in services_used:lines.append('  const scriptClock=new '+imp('Time')+'(display?.now?.bind(display));')
-    if ir.get('data_files'):lines.append('const dataFiles='+q(ir['data_files'])+';')
+    if any(k.startswith('FileAccess.') for k in ir['bindings']):
+        lines.append('  const dataFiles='+q(ir.get('data_files',{}))+';')
     if 'engine_state' in services_used:
         version=',config.engine_version' if 'engine_version' in cfg else ''
         lines.append('  const scriptEngine=new '+imp('Engine')+'(config.physics_interpolation?0:config.jitter'+version+');')
