@@ -5,8 +5,10 @@ from pathlib import Path
 import shutil
 import tempfile
 import urllib.request
+from zipfile import BadZipFile
 
 from ci_plugin import HOME, RECORDER, recorder_files, toolcheck
+from source import Unsupported
 
 
 def install(archive):
@@ -50,7 +52,11 @@ def prepare(optional, url, local):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--optional', action='store_true', help='PR checks only. Never used for releases.')
-    ready = prepare(parser.parse_args().optional, os.getenv('GDMINI_RECORDER_URL'), os.getenv('GDMINI_RECORDER_ZIP'))
+    try:
+        ready = prepare(parser.parse_args().optional, os.getenv('GDMINI_RECORDER_URL'), os.getenv('GDMINI_RECORDER_ZIP'))
+    except (BadZipFile, OSError, ValueError, Unsupported) as exc:
+        parser.error(f'{exc}. Use a clean GDMINI_TOOLS directory, run npm run setup:godot, then retry with '
+                     'a GDMINI_RECORDER_ZIP matching build/toolchain.json. See compat/README.md.')
     if os.getenv('GITHUB_OUTPUT'):
         with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf8') as output:
             print('ready=' + str(ready).lower(), file=output)

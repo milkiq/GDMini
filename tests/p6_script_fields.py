@@ -92,7 +92,9 @@ def verify(dest,raw,records):
         write=next(e for e in method if e['op']=='write_set_named')
         if label=='wrong-value':write['source']=dict(m='arg',i=3,t='int')
         elif label=='readonly':
-            method[1]['type']=write['target']['t']='Timer'
+            item=next(e for e in method if e['op']=='add_parameter' and e['name']=='item')
+            read=next(e for e in method if e['op']=='write_get_named')
+            item['type']=write['target']['t']=read['source']['t']='Timer'
             write['name']='time_left'
         elif label!='disabled':write['name']={'unknown-property':'missing_slot','node-time-left':'time_left','unsafe':'__proto__'}[label]
         try:issues=link(PROJECT,raw,changed,['ui_texture'] if label=='disabled' else [])[2]

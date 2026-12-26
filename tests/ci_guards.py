@@ -82,6 +82,29 @@ class CompatibilityGuards(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, 'not a complete P6 run'):
             p6_ci.recheck(out)
 
+    def test_optional_subchecks_do_not_hide_a_group_failure(self):
+        def commands(out, *_):
+            save(out / 'sdk/review.json', {'douyin': {'assets': 3}, 'physical_device': None})
+            save(out / 'scripts/summary.json', {'cases': {'script': {'status': 'pass'},
+                                                         'script_plugin': {'status': 'not_run'}}})
+            save(out / 'space/summary.json', {'skipped': ['input']})
+            for name in ('sdk', 'scripts', 'space'):
+                yield name, [sys.executable, '-B', '-c', 'pass'], 30
+            yield 'paths', [sys.executable, '-B', '-c', 'raise SystemExit(3)'], 30
+
+        out = self.root / 'run'
+        with patch.object(p6_ci, 'inputs', return_value={'sha256': 'test'}), \
+             patch.object(p6_ci, 'prerequisites'), patch.object(p6_ci, 'commands', commands), \
+             redirect_stdout(StringIO()) as log:
+            self.assertNotEqual(p6_ci.run(out), 0)
+        summary = read(out / 'summary.json')
+        self.assertFalse(summary['passed'])
+        self.assertEqual(summary['jobs']['paths']['exit'], 3)
+        for name, case in [('sdk', 'physical_device'), ('scripts', 'script_plugin'), ('space', 'input')]:
+            self.assertEqual(summary['jobs'][name]['not_run'], [case])
+            self.assertIn(f'SKIP {name} (not verified): {case}', log.getvalue())
+            self.assertIn(case, (out / 'junit.xml').read_text('utf8'))
+
     def test_wrong_or_missing_api_blocks_even_a_valid_zip(self):
         path = self.root / 'plugin.zip'
         sdk = ci_plugin.SDK

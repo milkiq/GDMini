@@ -51,8 +51,11 @@ def preflight(root, full):
     deployment.mkdir()
     sentinel = deployment / 'keep.txt'
     sentinel.write_bytes(b'previous build')
-    save(config, dict(target='module', physics='planck', renderer='canvas2d',
-                      output=dict(dir=deployment.as_posix())))
+    previous_zip = deployment.with_suffix('.zip')
+    previous_zip.write_bytes(b'previous archive')
+    save(config, dict(version=1, target='module', physics='rapier', renderer='canvas2d',
+                      output=dict(dir=deployment.as_posix(), zip=True)))
+    original = config.read_bytes()
     project = HOME / 'tests/meter'
     cli = [sys.executable, '-B', '-X', 'utf8', sdk / 'build/cli.py', project,
            '--godot-exe', STOCK, '--config', config]
@@ -64,10 +67,12 @@ def preflight(root, full):
         if proc.returncode:
             raise RuntimeError(f'Unpacked CLI exited {proc.returncode}: {proc.stdout.decode("utf8", "replace")[-1500:]}')
         report = json.loads(proc.stdout)
-        if report['status'] != status or report['issues'] or report['target'] != 'module':
+        if (report['status'] != status or report['issues'] or report['target'] != 'module'
+                or report['physics'] != 'rapier' or report['renderer'] != 'none'):
             raise AssertionError(report)
-        if list(deployment.iterdir()) != [sentinel] or sentinel.read_bytes() != b'previous build':
-            raise AssertionError('Review or explicit --out modified the configured deployment')
+        if (config.read_bytes() != original or list(deployment.iterdir()) != [sentinel]
+                or sentinel.read_bytes() != b'previous build' or previous_zip.read_bytes() != b'previous archive'):
+            raise AssertionError('Review or explicit --out modified the config or previous deployment')
     dual(project, dest / 'payload/game.mjs', cases['meter'])
 
 
@@ -87,8 +92,8 @@ def main():
         if args.inspect:
             print('Checked archive pins only. Unpacked export and startup not verified.')
             return
-        (HOME / '.work').mkdir(exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=HOME / '.work', prefix='zip-') as tmp:
+        # Extract outside the checkout so Node cannot fall back to its node_modules.
+        with tempfile.TemporaryDirectory(prefix='gdmini-plugin-') as tmp:
             archive.extractall(tmp)
             preflight(Path(tmp), args.full)
     print('PASS', args.zip.name, 'pinned API, unpacked preflight, export and 60-tick Godot/JS comparison')

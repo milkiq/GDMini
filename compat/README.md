@@ -4,7 +4,9 @@
 
 ## 快速检查与 P6 发布验证
 
-在 SDK 根目录运行。普通检出可用 Node.js 22 和 Python 3.12 执行 `npm ci`、`npm run test:all`。这组快速检查包括编译、模块边界、单元测试、脚本运行时和失败用例。单元入口已收集 `p5_bench.test.cjs`。编辑器和原生对照另列。
+源码开发和 CI 使用 Node.js 24 和 Python 3.12。锁文件中 Planck 的对等依赖 `stage-js@1.0.2` 要求 Node.js 24 或以上。使用已打包插件的环境要求仍见[插件说明](../README.md)。
+
+在 SDK 根目录执行 `npm ci`、`npm run test:all`。快速检查包括编译、模块边界、单元测试、脚本运行时和失败用例。单元入口已收集 `p5_bench.test.cjs`。快速检查在单元组执行 `p6_aim.test.mjs`，完整 P6 在空间组执行它，每次只运行一遍。编辑器和原生对照另列。
 
 ```powershell
 # Windows x64，在快速检查完成后运行
@@ -27,11 +29,11 @@ python -B -X utf8 compat/p6_ci.py --recheck --out .work/release-p6
 python -B -X utf8 compat/p6_ci.py --live --samples 5 --out .work/release
 ```
 
-每次采集选择新目录。`test:release` 运行失败用例和 `python -B -X utf8 compat/p6_ci.py` 的全部默认分组，包括官方无头 Godot、浏览器、编辑器、脚本、媒体和空间对照。可用 `CHROME` 和 `PW_CORE` 指定 Chrome 可执行文件和 playwright-core 包。必需项缺失会产生非零退出码，查看 `prerequisites.log`、`summary.json` 和 `junit.xml`。未启动的分组列在 `not_run`。未指定外部工程时，脚本与空间报告单列跳过的附加检查。
+每次采集选择新目录。`test:release` 运行失败用例和 `python -B -X utf8 compat/p6_ci.py` 的全部默认分组，包括官方无头 Godot、浏览器、编辑器、脚本、媒体和空间对照。可用 `CHROME` 和 `PW_CORE` 指定 Chrome 可执行文件和 playwright-core 包。必需项缺失会产生非零退出码，查看 `prerequisites.log`、`summary.json` 和 `junit.xml`。未启动的分组列在 `not_run`。SDK、脚本和空间分组成功时会在 `jobs.<分组>.not_run` 中列出未验证的可选项，控制台和 JUnit 也会输出 `SKIP`。
 
 ### Recorder 和 CI 制品
 
-- 在 [工具链锁](../build/toolchain.json) 的 `recorder_dir` 下准备 `binaries` 中的两份 Windows 文件。默认工具根为 `.local`，也可设置 `GDMINI_TOOLS`。独立 ZIP 的文件放在 `gdmini-recorder-4.8/`。版本名相同无法保证哈希一致，v1.0.0 发布的 ZIP 与当前锁不同。缓存中的损坏或不匹配文件会阻断检查。请改用全新的工具目录并重新运行 `npm run setup:godot` 与上述安装命令。
+- 在 [工具链锁](../build/toolchain.json) 的 `recorder_dir` 下准备 `binaries` 中的两份 Windows 文件。默认工具根为 `.local`，也可设置 `GDMINI_TOOLS`。独立 ZIP 的文件放在 `gdmini-recorder-4.8/`。相同版本的源码在不同环境编译可能产生不同哈希，v1.0.0 发布的 ZIP 也与当前锁不同。缓存中的损坏或不匹配文件会阻断检查。请改用全新的工具目录并重新运行 `npm run setup:godot` 与上述安装命令。
 - GitHub Actions 冷缓存需要设置仓库变量 `GDMINI_RECORDER_URL`，指向允许向 CI 参与者分发的独立 ZIP 的 HTTPS 地址。变量和缓存中不要放访问凭据或私有项目。安装前逐个校验两个成员，恢复缓存后同样执行完整工具校验。工作流不会自动更新哈希。
 - PR 始终运行快速检查。Windows 额外运行官方 Godot 的颜色、音频时钟对照和 ZIP 内的 API 校验。未提供 Recorder 且无缓存时，CI 摘要标记 `SKIP`，不运行依赖 Recorder 的编辑器和脚本等检查，也不上传插件。已提供的制品校验失败会使 CI 失败。只有解压后的轻量插件预检、导出和 60 步原生对照通过，才上传该 ZIP。使用轻量包仍要另配 Recorder。Linux 仅检查 ZIP 结构，产物不提供给用户。
 - 发布必须具备锁定的工具。默认 P6、两个插件的解压验证、独立 Recorder 校验和完整包的四端冒烟测试均通过后才可发布。无头运行不包含 `--live` 的原生窗口截图或真机验证。
