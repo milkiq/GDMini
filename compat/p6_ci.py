@@ -2,7 +2,7 @@
 from pathlib import Path
 import argparse,datetime,os,re,shutil,subprocess,sys,time,xml.etree.ElementTree as ET
 from suite import HOME,HERE,save,read,sha,toolcheck
-from source import Unsupported
+from source import RECORDER,Unsupported
 from cli import tree_hash
 from p5_inputs import inputs
 BASE=HERE/'p6'
@@ -41,7 +41,8 @@ def prerequisites(env,project,required):
         key={'douyin':'GDMINI_RSPUCK','taptap':'GDMINI_TAPTAP'}[name]
         if not Path(env.get(key,'')).is_file():problems.append(f'Set {key} to the requested {name} tool.')
     try:golden()
-    except (OSError,AssertionError,ValueError,ImportError) as exc:
+    except ImportError as exc:problems.append(str(exc))
+    except (OSError,AssertionError,ValueError) as exc:
         problems.append(f'P6 reference: {exc}. Check the locked compat/p6 and examples/island-hop files in this checkout.')
     if problems:raise ValueError('\n'.join(problems))
 
@@ -50,7 +51,7 @@ def commands(out,live,samples,project=None,application=False):
     matrix=out/'matrix'
     args=[] if live else ['--no-visual']
     yield 'typescript',['node','node_modules/typescript/lib/tsc.js','-p','tsconfig.json'],120
-    yield 'unit',['node','tests/unit.mjs'],180
+    yield 'unit',['node','tests/unit.mjs','--p6'],180
     yield 'boundaries',['node','tests/boundaries.mjs',out/'boundaries.json'],120
     yield 'official',PY+[BASE/'native.py',out/'official',*([] if live else ['--headless'])],400
     yield 'matrix',PY+[BASE/'builds.py',matrix],1200
@@ -66,6 +67,15 @@ def commands(out,live,samples,project=None,application=False):
     yield 'space',PY+['tests/p6_space_ci.py',out/'space',*(['--desktop'] if live else []),
                       *(['--project',project] if project else [])],3600
     if application:yield 'application',PY+[BASE/'application.py',out/'application','--project',project],2400
+
+
+def unverified(out,name):
+    if name=='sdk':
+        return [k for k,v in read(out/'sdk/review.json').items() if v is None]
+    if name=='scripts':
+        return [k for k,v in read(out/'scripts/summary.json')['cases'].items() if v['status']=='not_run']
+    if name=='space':return read(out/'space/summary.json')['skipped']
+    return []
 
 
 def evidence(out,mode):
@@ -133,6 +143,8 @@ def recheck(out,required=()):
     data=read(out/'summary.json')
     need(data['passed'] is True and data['schema']==1 and data['phase']=='P6','not a complete P6 run')
     need(list(data['jobs'])==groups(data['mode'])+['evidence'] and all(job['passed'] for job in data['jobs'].values()),'incomplete P6 jobs')
+    need(not data['not_run'] and all(job.get('not_run',[])==unverified(out,name)
+         for name,job in data['jobs'].items()),'inconsistent P6 skips')
     need(data['sdk']==tree_hash()[0] and data['inputs']==inputs()['sha256'],'code or fixtures changed')
     hashes=sealed_files(out)
     need(hashes==read(out/'receipts.json') and sha((out/'receipts.json').read_bytes())==data['receipts'],'changed files')
@@ -156,7 +168,7 @@ def run(out,live=False,samples=3,project=None,required=(),application=False):
     suite=ET.Element('testsuite',name='gdmini.p6')
     jobs={}
     sdk=fixture=None
-    def record(name,status,start,details=''):
+    def record(name,status,start,details='',skipped=()):
         seconds=round(time.monotonic()-start,3)
         ok=status==0
         jobs[name]=dict(passed=ok,exit=status,seconds=seconds)
@@ -164,8 +176,13 @@ def run(out,live=False,samples=3,project=None,required=(),application=False):
         if not ok:
             tail=re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f]','',details[-2000:])
             ET.SubElement(entry,'failure',message='See '+name+'.log').text=tail
-            print('FAIL',name,tail[-650:],flush=True)
-        else:print('PASS',name,seconds,flush=True)
+            print('FAIL',name,details if name=='prerequisites' else tail[-650:],flush=True)
+        else:print('PASS','sdk inventory' if name=='sdk' else name,seconds,flush=True)
+        if skipped:
+            jobs[name]['not_run']=skipped
+            note=f'SKIP {name} (not verified): '+', '.join(skipped)
+            ET.SubElement(entry,'system-out').text=note
+            print(note,flush=True)
         save(out/'progress.json',jobs)
     def finish():
         failures=len(suite.findall('testcase/failure'))
@@ -191,11 +208,16 @@ def run(out,live=False,samples=3,project=None,required=(),application=False):
         print('RUN',key,flush=True)
         log=out/(key+'.log')
         start=time.monotonic()
+        # The editor plugin does not resolve a custom GDMINI_TOOLS on its own.
+        child_env=dict(env,GDMINI_RECORDER=str(RECORDER)) if key=='editor' else env
+        skipped=[]
         with log.open('wb') as stream:
-            try:rc=subprocess.run(command,cwd=HOME,env=env,timeout=timeout,stdout=stream,stderr=subprocess.STDOUT).returncode
-            except (subprocess.TimeoutExpired,OSError) as exc:
+            try:
+                rc=subprocess.run(command,cwd=HOME,env=child_env,timeout=timeout,stdout=stream,stderr=subprocess.STDOUT).returncode
+                if not rc:skipped=unverified(out,key)
+            except (subprocess.TimeoutExpired,OSError,ValueError,KeyError,TypeError) as exc:
                 stream.write(str(exc).encode('utf8'));rc=-1
-        record(key,rc,start,log.read_text('utf8','replace')[-2000:] if rc else '')
+        record(key,rc,start,log.read_text('utf8','replace')[-2000:] if rc else '',skipped)
         if key=='typescript':
             if rc:break
             sdk=tree_hash()[0]
