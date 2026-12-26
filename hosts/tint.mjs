@@ -31,6 +31,7 @@ export function tintCache(createSurface){
     return surface
   }
   if(typeof GDMINI_PACKAGES==='undefined'||GDMINI_PACKAGES||
+     typeof GDMINI_FONTS==='undefined'||GDMINI_FONTS||
      typeof GDMINI_GRADIENT_TEXTURE==='undefined'||GDMINI_GRADIENT_TEXTURE){
     tint.release=key=>{
       for(const [name,image] of cache){

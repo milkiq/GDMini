@@ -1,6 +1,6 @@
 import {tintCache,filterCache} from './tint.mjs'
 import {createWebGL} from './webgl.mjs'
-import {Canvas2DRenderer,ViewportMapping,setTextMeasurer} from '@gdmini/engine2d'
+import {Canvas2DRenderer,GlyphCache,ViewportMapping,setTextMeasurer} from '@gdmini/engine2d'
 
 // A host owns its surface, image I/O and presentation clock. Geometry is
 // derived from the actual backing store, including fractional DPR rounding.
@@ -38,6 +38,7 @@ function createCanvas2D(canvas,lookup,clear,createSurface){
     return shade&&color?shade(key,image,color):image
   }
   const renderer=new Canvas2DRenderer(ctx,resolve,clear,filter,createSurface)
+  if(typeof GDMINI_FONTS==='undefined'||GDMINI_FONTS)renderer.releaseGlyph=shade?.release
   if(offscreen){
     const draw=renderer.present.bind(renderer)
     renderer.present=(view,items)=>{
@@ -76,15 +77,15 @@ function createCanvas2D(canvas,lookup,clear,createSurface){
   }
   return renderer
 }
-export function canvasTarget(canvas,createImage,config,createSurface,images,locale,platform){
-  const cache=new Map()
-  const hasFonts=typeof GDMINI_FONTS==='undefined'||GDMINI_FONTS
-  const glyphCache=hasFonts?new Map():null
+function createGlyphs(createSurface,release){
+  // WebGL retains the uploaded pixels itself. Reuse one staging canvas within
+  // a frame instead of keeping a second copy of each resident texture.
+  const glyphCache=typeof GDMINI_WEBGL2==='undefined'||!GDMINI_WEBGL2?new GlyphCache(release):null
+  const widths=new GlyphCache()
+  let staging,mctx,unregister
   const fontFamily='600 {size}px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif'
-  if(hasFonts&&createSurface){
-    const widths=new Map()
-    let mctx
-    setTextMeasurer((ch,size)=>{
+  if(createSurface){
+    unregister=setTextMeasurer((ch,size)=>{
       const k=size+':'+ch
       const hit=widths.get(k)
       if(hit!==undefined)return hit
@@ -93,15 +94,15 @@ export function canvasTarget(canvas,createImage,config,createSurface,images,loca
         s.width=4;s.height=4
         mctx=s.getContext('2d')
       }
-      if(!mctx)return 0
+      if(!mctx?.measureText)return 0
       mctx.font=fontFamily.replace('{size}',String(size))
       const w=mctx.measureText(ch).width
       widths.set(k,w)
       return w
-    })
+    },true)
   }
   function glyphImage(key){
-    const hit=glyphCache.get(key)
+    const hit=glyphCache?.get(key)
     if(hit)return hit
     if(!createSurface)throw Error('Dynamic font requires an offscreen canvas')
     const p1=key.indexOf(':',3),p2=key.indexOf(':',p1+1),p3=key.indexOf(':',p2+1),
@@ -110,7 +111,7 @@ export function canvasTarget(canvas,createImage,config,createSurface,images,loca
       w=Number(key.slice(p2+1,p3)),h=Number(key.slice(p3+1,p4)),
       pad=Number(key.slice(p4+1,p5)),baseline=Number(key.slice(p5+1,p6)),
       ch=key.slice(p6+1)
-    const surface=createSurface()
+    const surface=glyphCache?createSurface():(staging??=createSurface())
     surface.width=w;surface.height=h
     const ctx=surface.getContext('2d')
     if(!ctx)throw Error('Dynamic font requires Canvas2D context')
@@ -127,18 +128,31 @@ export function canvasTarget(canvas,createImage,config,createSurface,images,loca
       ctx.fillStyle='#ffffff'
       ctx.fillText(ch,pad,pad+baseline)
     }
-    glyphCache.set(key,surface)
+    glyphCache?.set(key,surface,w*h)
     return surface
   }
+  return {glyphImage,
+    endFrame(){staging=undefined;glyphCache?.trim()},
+    dispose(){
+      unregister?.()
+      unregister=mctx=staging=undefined
+      widths.clear()
+      glyphCache?.clear()
+    }}
+}
+export function canvasTarget(canvas,createImage,config,createSurface,images,locale,platform){
+  const cache=new Map()
+  // Keep both gates inline so the bundler drops unused renderers and fonts.
+  const renderer=typeof GDMINI_WEBGL2!=='undefined'&&GDMINI_WEBGL2
+    ? createWebGL(canvas,lookup,config.background.v)
+    : createCanvas2D(canvas,lookup,config.background.v,createSurface)
+  const glyphs=typeof GDMINI_FONTS==='undefined'||GDMINI_FONTS?createGlyphs(createSurface,renderer.releaseGlyph):null
   function lookup(key){
-    if(hasFonts&&key.startsWith('\0g:'))return glyphImage(key)
+    if(glyphs&&key.startsWith('\0g:'))return glyphs.glyphImage(key)
     const entry=cache.get(key)
     if(!entry)throw Error('Texture not loaded: '+key)
     return entry.image
   }
-  const renderer=typeof GDMINI_WEBGL2!=='undefined'&&GDMINI_WEBGL2
-    ? createWebGL(canvas,lookup,config.background.v)
-    : createCanvas2D(canvas,lookup,config.background.v,createSurface)
   let current
   function mapping(){
     if(!current||current.pixelWidth!==canvas.width||current.pixelHeight!==canvas.height){
@@ -167,10 +181,18 @@ export function canvasTarget(canvas,createImage,config,createSurface,images,loca
     cache.set(key,{image,ready})
     return ready
   }
-  return {point,mapping,loadImage,present:items=>renderer.present(mapping(),items),
+  return {point,mapping,loadImage,
+    present(items){
+      try{return renderer.present(mapping(),items)}
+      finally{glyphs?.endFrame()}
+    },
     releaseImage:typeof GDMINI_PACKAGES==='undefined'||GDMINI_PACKAGES?
       key=>{cache.delete(key);renderer.releaseTexture?.(key)}:undefined,
-    dispose:()=>{renderer.dispose?.();cache.clear();glyphCache?.clear()}}
+    dispose(){
+      glyphs?.dispose()
+      cache.clear()
+      renderer.dispose?.()
+    }}
 }
 // Recover an exact integral refresh rate only when timestamp subtraction is
 // indistinguishable from it at the precision of the *original* milliseconds.

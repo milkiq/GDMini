@@ -31,6 +31,45 @@ export type Affine=readonly [number,number,number,number,number,number]
 /** Pixel rectangle in the underlying image. Logical size may differ from that rectangle. */
 export type RuntimePixels={id:string;width:number;height:number;data:Uint8Array}
 export type Texture={asset:string;width:number;height:number;source?:readonly [number,number,number,number];filterClip?:boolean;repeat?:number;runtimePixels?():RuntimePixels|undefined}
+// The active backend owns the glyph pixels, either a canvas or a GPU texture.
+// Widths use the same entry limit but have no pixel cost.
+export class GlyphCache<T> {
+  private readonly entries=new Map<string,{value:T;pixels:number}>()
+  private pixels=0
+  constructor(private readonly release?:(key:string,value:T)=>void){}
+  get size(){return this.entries.size}
+  get(key:string){
+    const entry=this.entries.get(key)
+    if(!entry)return
+    this.entries.delete(key)
+    this.entries.set(key,entry)
+    return entry.value
+  }
+  set(key:string,value:T,pixels=0){
+    this.delete(key)
+    this.entries.set(key,{value,pixels})
+    this.pixels+=pixels
+    // An oversized glyph may stay alive only through its current draw.
+    this.trim(1)
+  }
+  trim(keep=0){
+    while(this.entries.size>keep&&(this.entries.size>512||this.pixels>2**20))
+      this.delete(this.entries.keys().next().value)
+  }
+  delete(key:string){
+    const entry=this.entries.get(key)
+    if(!entry)return false
+    this.entries.delete(key)
+    this.pixels-=entry.pixels
+    this.release?.(key,entry.value)
+    return true
+  }
+  clear(release=true){
+    if(release&&this.release)for(const [key,entry] of this.entries)this.release(key,entry.value)
+    this.entries.clear()
+    this.pixels=0
+  }
+}
 export type SurfacePass={asset:string;width:number;height:number;transparent:boolean;samples:number;items:readonly DrawCommand[];always:boolean}
 export type FrameCommands=DrawCommand[] & {passes?:readonly SurfacePass[]}
 // Indexed triangles with per-vertex attributes. Every buffer is in local
