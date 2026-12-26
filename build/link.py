@@ -5,6 +5,7 @@ from image_files import texture
 from registry import Registry,symbol
 from source import check, Unsupported, sha, FOCUS_ACTIONS
 from ir import normalize
+from p6_script_numbers import link_numbers
 from domains import calls,verify_phases
 from native_calls import verify_patterns,verify_interpolators
 from dependencies import dependencies
@@ -393,6 +394,7 @@ def link(project,raw,events,disabled=(),layout=None,rules=None):
     reg.index_nodes(scenes,resolve_node)
     verify_attachments(raw,reg)
     scripts=normalize(raw['scripts'],events,reg,problems)
+    if not problems:link_numbers(scripts,raw.setdefault('warnings',[]))
     try:verify_patterns(reg)
     except Unsupported as error:problems.append(error.issue)
     check(not raw['project'].get('translation_catalog'),'TRANSLATION_CATALOG','project.godot',

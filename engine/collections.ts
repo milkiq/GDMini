@@ -1,11 +1,12 @@
 // Godot Array and Dictionary use reference semantics. Keep array identity
 // observable by the rest of the runtime; never encode Dictionary as a JS object.
-import {Color,Rect2,Rect2i,Vector2,Vector2i,safeInteger,markPacked,packedType} from './value.js'
+import {Color,Rect2,Rect2i,Vector2,Vector2i,safeInteger,markPacked,packedType,stringFind} from './value.js'
 import {arrayAt} from './variants.js'
-import {GDObject,alive,dispose,methodCallable} from './object.js'
+import {GDObject,Signal,alive,dispose,methodCallable} from './object.js'
 
 type List=unknown[]
 type Dict=Map<unknown,unknown>
+type RandomSource={randi():number}
 
 function pristine(target:unknown,owner:new()=>GDObject){
   if(!(target instanceof GDObject)||!target[alive]||Object.getPrototypeOf(target)!==owner.prototype)
@@ -236,7 +237,7 @@ export function variantGet(target:unknown,key:unknown,fallback:unknown=null){
 }
 export function variantFind(target:unknown,value:unknown,start=0){
   if(Array.isArray(target))return arrayFind(target,value,start)
-  if(typeof target==='string'&&typeof value==='string')return target.indexOf(value,start)
+  if(typeof target==='string'&&typeof value==='string')return stringFind(target,value,start)
   throw TypeError('Expected an Array or String for find')
 }
 export function variantRemoveAt(target:unknown,index:unknown){
@@ -248,13 +249,16 @@ export function variantReplace(target:unknown,what:unknown,withValue:unknown){
     return what?target.split(what).join(withValue):target
   throw TypeError('Expected String operands for replace')
 }
-export function variantShuffle(target:unknown){
-  if(Array.isArray(target)){arrayShuffle(target);return}
-  throw TypeError('Expected an Array for shuffle')
+export function variantShuffle(target:unknown,random:RandomSource){
+  arrayShuffle(scriptArray(target),random)
 }
-export function variantPickRandom(target:unknown){
-  if(Array.isArray(target))return arrayPickRandom(target)
-  throw TypeError('Expected an Array for pick_random')
+export function variantPickRandom(target:unknown,random:RandomSource){
+  return arrayPickRandom(scriptArray(target),random)
+}
+// Packed arrays also use JS arrays but do not expose Array's full API.
+export function scriptArray(value:unknown):List{
+  if(!Array.isArray(value)||packedType(value)!==28)throw TypeError('Expected an Array')
+  return value
 }
 export function packedStrings(value:unknown):string[]{return markPacked(collectionArray(value).map(checkedString),34)}
 export function collectionArray(value:unknown):List{
@@ -275,7 +279,10 @@ export function collectionDictionary(value:unknown):Dict{
   if(!(value instanceof Map))throw TypeError('Expected a Dictionary')
   return value
 }
-export function arrayJoinCopy(a:List,b:List){return collectionArray(a).concat(collectionArray(b))}
+export function arrayJoinCopy(a:List,b:List){
+  const result=collectionArray(a).concat(collectionArray(b))
+  return arrayElements?.get(a)===arrayElements?.get(b)?copyArrayType(a,result):result
+}
 export function arrayEquals(a:List,b:List){
   return a===b||a.length===b.length&&a.every((v,i)=>equal(v,b[i]))
 }
@@ -290,8 +297,18 @@ export function integerShift(a:number,b:number,op:'<<'|'>>'){
 }
 // Keep the untyped arithmetic path separate from statically lowered numeric
 // code. No JS object, array or string receives implicit number coercion.
-export function variantArithmetic(a:unknown,b:unknown,op:'+'|'-'|'*'|'/'){
+type NumericKind='int'|'float'|undefined
+export function arithmeticKind(a:NumericKind,b:NumericKind):NumericKind{
+  if(a==='float'||b==='float')return 'float'
+  return a==='int'&&b==='int'?'int':undefined
+}
+export function variantArithmetic(a:unknown,b:unknown,op:'+'|'-'|'*'|'/',kind?:NumericKind){
   if(typeof a==='number'&&typeof b==='number'){
+    if(op==='/'&&kind==='int'){
+      if(b===0)throw RangeError('Integer division by zero')
+      return Math.trunc(safeInteger(a)/safeInteger(b))||0
+    }
+    if(op==='/'&&kind!=='float')throw TypeError('Ambiguous numeric Variant in division')
     const n=op==='+'?a+b:op==='-'?a-b:op==='*'?a*b:a/b
     if(!Number.isFinite(n)||Math.abs(n)>Number.MAX_SAFE_INTEGER)
       throw RangeError('Dynamic arithmetic outside the supported number domain')
@@ -321,13 +338,14 @@ export function variantArithmetic(a:unknown,b:unknown,op:'+'|'-'|'*'|'/'){
   if(b instanceof Vector2i&&typeof a==='number'&&op==='*')return b.times(a)
   throw TypeError('Unsupported Variant arithmetic operands')
 }
-export function variantDivideInteger(value:unknown,divisor:number){
-  return variantArithmetic(value,safeInteger(divisor),'/')
+export function variantDivideInteger(value:unknown,divisor:number,kind?:NumericKind){
+  return variantArithmetic(value,safeInteger(divisor),'/',kind)
 }
-export function variantDivide(a:unknown,b:unknown){
-  return variantArithmetic(a,b,'/')
+export function variantDivide(a:unknown,b:unknown,kind?:NumericKind){
+  return variantArithmetic(a,b,'/',kind)
 }
-export function variantRemainder(a:unknown,b:unknown){
+export function variantRemainder(a:unknown,b:unknown,kind?:NumericKind){
+  if(kind!=='int')throw TypeError('Expected integer operands for modulo')
   const divisor=checkedInteger(b)
   if(divisor===0)throw RangeError('Integer modulo by zero')
   return checkedInteger(a)%divisor||0
@@ -374,11 +392,11 @@ export function arrayPopBack(a:List){return a.length?a.pop():null}
 export function arrayRemoveAt(a:List,index:number){a.splice(indexOf(a,index),1)}
 export function arrayClear(a:List){a.length=0}
 export function arrayDuplicate(a:List,deep=false){
-  return deep?deepCopy(a) as List:a.slice()
+  return deep?deepCopy(a) as List:copyArrayType(a,a.slice())
 }
 function deepCopy(value:unknown,depth=0):unknown{
   if(depth>100)throw RangeError('Cannot copy a cyclic or deeply nested collection')
-  if(Array.isArray(value))return value.map(item=>deepCopy(item,depth+1))
+  if(Array.isArray(value))return copyArrayType(value,value.map(item=>deepCopy(item,depth+1)))
   if(value instanceof Map){
     const copy=new Map()
     for(const [key,item] of value)copy.set(checkedKey(deepCopy(key,depth+1)),deepCopy(item,depth+1))
@@ -484,15 +502,17 @@ export function dictionaryFindKey(d:Dict,value:unknown){
   return null
 }
 export function arrayFront(a:List){return arrayAt(a,0)}
-export function arrayShuffle(a:List){
+// Array uses one global rand() modulo the current length per draw. Using
+// randi_range would change the stream for a singleton and on rejection.
+export function arrayShuffle(a:List,random:RandomSource){
   for(let i=a.length-1;i>0;i--){
-    const j=Math.floor(Math.random()*(i+1))
+    const j=random.randi()%(i+1)
     const tmp=a[i];a[i]=a[j];a[j]=tmp
   }
 }
-export function arrayPickRandom(a:List){
+export function arrayPickRandom(a:List,random:RandomSource){
   if(!a.length)return null
-  return a[Math.floor(Math.random()*a.length)]
+  return a[random.randi()%a.length]
 }
 export function arrayCount(a:List,value:unknown){
   let n=0
@@ -519,18 +539,48 @@ export function arrayMin(a:List){
   for(let i=1;i<a.length;i++)if((a[i] as number)<(best as number))best=a[i]
   return best
 }
-export function arrayResize(a:List,size:number){
+// The element type belongs to the array, including when it is accessed
+// through an untyped alias. Leave its JS identity and indices unchanged.
+let arrayElements:WeakMap<List,string>|undefined
+export function typedArray<T>(items:T[],element:string){
+  arrayElements??=new WeakMap()
+  arrayElements.set(items,element)
+  return items
+}
+export function copyArrayType(source:List,items:List){
+  const element=arrayElements?.get(source)
+  return element?typedArray(items,element):items
+}
+function defaultElement(type:string|undefined){
+  switch(type){
+    case 'int':case 'float':return 0
+    case 'bool':return false
+    case 'String':case 'StringName':case 'NodePath':return ''
+    case 'Array':return []
+    case 'Dictionary':return new Map()
+    case 'Vector2':return new Vector2()
+    case 'Vector2i':return new Vector2i()
+    case 'Rect2':return new Rect2()
+    case 'Rect2i':return new Rect2i()
+    case 'Color':return new Color()
+    case 'Signal':return new Signal()
+    default:return null
+  }
+}
+export function arrayResize(a:List,size:number,element=arrayElements?.get(a)){
   safeInteger(size)
   if(size<0)return 1
   const old=a.length
   a.length=size
-  for(let i=old;i<size;i++)a[i]=null
+  for(let i=old;i<size;i++)a[i]=defaultElement(element)
   return 0
 }
 export function arrayFill(a:List,value:unknown){a.fill(value)}
 export function arrayAssign(a:List,other:List){
+  scriptArray(other)
+  if(a===other)return
   a.length=0
-  for(let i=0;i<other.length;i++)a.push(other[i])
+  arrayAppendAll(a,other)
 }
 export function dictionaryHasAll(d:Dict,keys:List){
   for(const k of collectionArray(keys))if(!dictionaryHas(d,k))return false
@@ -547,7 +597,7 @@ export function arraySlice(a:List,begin:number,end=2147483647,step=1,deep=false)
   safeInteger(begin);safeInteger(end);safeInteger(step)
   if(step===0)throw RangeError('Array.slice cannot use a zero step')
   const size=a.length
-  const result:List=[]
+  const result=copyArrayType(a,[])
   if(!size||step<0&&begin< -size||step>0&&begin>=size)return result
   begin=Math.max(-size,Math.min(size-1,begin))
   end=Math.max(-size-1,Math.min(size,end))
