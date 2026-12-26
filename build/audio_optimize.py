@@ -1,11 +1,11 @@
 """Optional, build-time audio delivery variants. The linked Godot API stays intact."""
 from collections import defaultdict
+from functools import cached_property
 import io
 import math
 from pathlib import Path
 import shutil
 import subprocess
-import tempfile
 import wave
 
 import source
@@ -17,40 +17,57 @@ _LOCATION='packages.media.audio'
 
 
 def validate_audio_options(options):
-    check(isinstance(options,dict) and not set(options)-{'mp3_kbps','wav_rate','wav_to_mp3_kbps'},
-          'AUDIO_OPTIMIZE_OPTIONS',_LOCATION,'expected mp3_kbps, wav_rate and/or wav_to_mp3_kbps')
-    if 'mp3_kbps' in options:
-        rate=options['mp3_kbps']
+    check(isinstance(options,dict) and not set(options)-{'enabled','mp3_kbps','wav_rate','wav_to_mp3_kbps'},
+          'AUDIO_OPTIMIZE_OPTIONS',_LOCATION,'expected enabled, mp3_kbps, wav_rate and/or wav_to_mp3_kbps')
+    check(type(options.get('enabled',True)) is bool,'AUDIO_OPTIMIZE_OPTIONS',_LOCATION,
+          'enabled','expected a boolean')
+    for name in ('mp3_kbps','wav_to_mp3_kbps'):
+        if name not in options:
+            continue
+        rate=options[name]
         check(type(rate) is int and rate in _BITRATES,'AUDIO_OPTIMIZE_OPTIONS',_LOCATION,
-              'mp3_kbps','expected one of '+', '.join(map(str,_BITRATES)))
-    if 'wav_to_mp3_kbps' in options:
-        rate=options['wav_to_mp3_kbps']
-        check(type(rate) is int and rate in _BITRATES,'AUDIO_OPTIMIZE_OPTIONS',_LOCATION,
-              'wav_to_mp3_kbps','expected one of '+', '.join(map(str,_BITRATES)))
+              name,'expected one of '+', '.join(map(str,_BITRATES)))
     if 'wav_rate' in options:
         rate=options['wav_rate']
         check(type(rate) is int and 8000<=rate<=48000,'AUDIO_OPTIMIZE_OPTIONS',_LOCATION,
               'wav_rate','expected an integer from 8000 through 48000 Hz')
 
 
-def _run(tool,key,args,stdin=b''):
-    try:
-        result=subprocess.run([tool,'-nostdin','-hide_banner','-v','error','-xerror',*args],
-                              input=stdin,capture_output=True,timeout=240,
-                              creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-    except (OSError,subprocess.TimeoutExpired) as e:
-        check(False,'AUDIO_OPTIMIZE_TOOL',key,'ffmpeg',str(e)[:350])
-    check(result.returncode==0,'AUDIO_OPTIMIZE_CODEC',key,'ffmpeg',
-          result.stderr.decode('utf8','replace').strip()[:500])
-    return result.stdout
+class _FFmpeg:
+    """Resolve the encoder once per export, only for eligible streams."""
+    @cached_property
+    def path(self):
+        tool=shutil.which('ffmpeg')
+        check(tool,'AUDIO_OPTIMIZE_TOOL',_LOCATION,'ffmpeg',
+              'Add ffmpeg to PATH (with libmp3lame for MP3) or set packages.media.audio.enabled to false')
+        return tool
+
+    @cached_property
+    def version(self):
+        header=self.run(_LOCATION,['-version']).decode('utf8','replace').splitlines()
+        fields=header[0].split() if header else []
+        check(len(fields)>=3 and fields[:2]==['ffmpeg','version'],'AUDIO_OPTIMIZE_TOOL',
+              _LOCATION,'ffmpeg','Could not determine ffmpeg version')
+        return fields[2]
+
+    def run(self,key,args,stdin=b''):
+        try:
+            result=subprocess.run([self.path,'-nostdin','-hide_banner','-v','error','-xerror',*args],
+                                  input=stdin,capture_output=True,timeout=240,
+                                  creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        except (OSError,subprocess.TimeoutExpired) as e:
+            check(False,'AUDIO_OPTIMIZE_TOOL',key,'ffmpeg',str(e)[:350])
+        code='AUDIO_OPTIMIZE_TOOL' if args==['-version'] else 'AUDIO_OPTIMIZE_CODEC'
+        check(result.returncode==0,code,key,'ffmpeg',result.stderr.decode('utf8','replace').strip()[:500])
+        return result.stdout
 
 
 def _decoded_frames(tool,key,path,rate,channels):
     # Never infer playback duration from bitrate or container duration.
     # The MP3 decoder consumes gapless delay and padding only on seekable
     # input. Count PCM samples without storing the full track in memory.
-    rows=_run(tool,key,['-protocol_whitelist','file','-f','mp3','-i',path,'-map','0:a:0',
-                        '-c:a','pcm_s16le','-f','framecrc','pipe:1']).splitlines()
+    rows=tool.run(key,['-protocol_whitelist','file','-f','mp3','-i',path,'-map','0:a:0',
+                       '-c:a','pcm_s16le','-f','framecrc','pipe:1']).splitlines()
     valid=('#tb 0: 1/'+str(rate)).encode() in rows
     total=0
     for row in rows:
@@ -66,6 +83,34 @@ def _decoded_frames(tool,key,path,rate,channels):
     return total
 
 
+def _smaller_encoding(row,data,rate,frames,reason):
+    if len(data)>=row['before']:
+        row['candidate_bytes']=len(data)
+        return None,'no_savings'
+    row.update(output_rate=rate,output_frames=frames,output_duration=frames/rate)
+    return data,reason
+
+
+def _encode_mp3(tool,key,original,rate,frames,kbps,row):
+    channels=row['channels']
+    output=original.with_name('output.mp3')
+    # Report the exact output options, without machine-specific temporary paths.
+    params=['-map_metadata','-1','-map_chapters','-1','-c:a','libmp3lame',
+            '-ar',str(rate),'-ac',str(channels),'-b:a',str(kbps)+'k',
+            '-write_xing','1','-bitexact','-f','mp3']
+    row.update(encoder='libmp3lame',ffmpeg_version=tool.version,parameters=params,mp3_kbps=kbps)
+    tool.run(key,['-protocol_whitelist','file','-f',original.suffix[1:],'-i',original,
+                  '-map','0:a:0',*params,output])
+    check(output.is_file(),'AUDIO_OPTIMIZE_CODEC',key,'ffmpeg produced no MP3')
+    data=output.read_bytes()
+    check(_shape(key,'.mp3',data)==(rate,channels),'AUDIO_OPTIMIZE_VERIFY',key,'MP3 format changed')
+    delivered=_decoded_frames(tool,key,output,rate,channels)
+    if delivered!=frames:
+        row.update(candidate_frames=delivered,expected_frames=frames)
+        return None,'duration_changed'
+    return _smaller_encoding(row,data,rate,delivered,'wav_to_mp3' if original.suffix=='.wav' else 'mp3_bitrate')
+
+
 def _mp3(tool,key,content,specs,kbps,row):
     if kbps is None:
         return None,'disabled'
@@ -77,7 +122,6 @@ def _mp3(tool,key,content,specs,kbps,row):
     check(_shape(key,'.mp3',content)==(rate,channels),'AUDIO_OPTIMIZE_DATA',key,'MP3 channel count or rate')
     with source.temp_dir(prefix='mp3-') as temp:
         original=Path(temp)/'original.mp3'
-        output=Path(temp)/'output.mp3'
         original.write_bytes(content)
         frames=_decoded_frames(tool,key,original,rate,channels)
         row.update(decoded_frames=frames,mp3_kbps=kbps)
@@ -87,18 +131,7 @@ def _mp3(tool,key,content,specs,kbps,row):
             return None,'loop_offset'
         if len(content)*8*rate<=kbps*1000*frames:
             return None,'no_savings'
-        _run(tool,key,['-protocol_whitelist','file','-f','mp3','-i',original,'-map','0:a:0',
-                       '-map_metadata','-1','-map_chapters','-1','-c:a','libmp3lame',
-                       '-ar',str(rate),'-ac',str(channels),'-b:a',str(kbps)+'k',
-                       '-write_xing','1','-bitexact','-f','mp3',output])
-        check(output.is_file(),'AUDIO_OPTIMIZE_CODEC',key,'ffmpeg produced no MP3')
-        data=output.read_bytes()
-        check(_shape(key,'.mp3',data)==(rate,channels),'AUDIO_OPTIMIZE_VERIFY',key,'MP3 format changed')
-        delivered=_decoded_frames(tool,key,output,rate,channels)
-        if delivered!=frames:
-            return None,'duration_changed'
-        row.update(output_rate=rate,output_frames=delivered,output_duration=delivered/rate)
-        return data,'mp3_bitrate'
+        return _encode_mp3(tool,key,original,rate,frames,kbps,row)
 
 
 def _timed_wav(data):
@@ -113,36 +146,27 @@ def _timed_wav(data):
     return False
 
 
-def _wav_to_mp3(tool,key,content,specs,kbps,row):
-    if kbps is None:
+def _wav(tool,key,content,specs,options,row):
+    kbps=options.get('wav_to_mp3_kbps')
+    hz=options.get('wav_rate')
+    if kbps is None and hz is None:
         return None,'disabled'
-    if len(content)<262144:
-        return None,'small_wav'
-    rate,channels=row['rate'],row['channels']
-    target_rate=rate if rate in (32000,44100,48000) else 44100
-    with source.temp_dir(prefix='wav2mp3-') as temp:
-        original=Path(temp)/'original.wav'
-        output=Path(temp)/'output.mp3'
-        original.write_bytes(content)
-        _run(tool,key,['-protocol_whitelist','file','-f','wav','-i',original,'-map','0:a:0',
-                       '-map_metadata','-1','-map_chapters','-1','-c:a','libmp3lame',
-                       '-ar',str(target_rate),'-ac',str(channels),'-b:a',str(kbps)+'k',
-                       '-write_xing','1','-bitexact','-f','mp3',output])
-        check(output.is_file(),'AUDIO_OPTIMIZE_CODEC',key,'ffmpeg produced no MP3')
-        data=output.read_bytes()
-        check(_shape(key,'.mp3',data)==(target_rate,channels),'AUDIO_OPTIMIZE_VERIFY',key,'transcoded MP3 format invalid')
-        delivered=_decoded_frames(tool,key,output,target_rate,channels)
-        row.update(mp3_kbps=kbps,output_rate=target_rate,output_frames=delivered,output_duration=delivered/target_rate)
-        return data,'wav_to_mp3'
-
-
-def _wav(tool,key,content,specs,hz,row):
-    if hz is None:
-        return None,'disabled'
-    if hz>=row['rate']:
-        return None,'no_upsampling'
     if any(s['loop'] or s['begin'] or s['end'] for s in specs) or _timed_wav(content):
         return None,'wav_timing_metadata'
+    # Choose at most one encoding per original. Smaller clips can still use
+    # an explicitly requested WAV downsample when MP3 is ineligible.
+    if kbps is not None and len(content)>=262144:
+        rate=row['rate']
+        target_rate=rate if rate in (32000,44100,48000) else 44100
+        frames=(row['frames']*target_rate+rate//2)//rate
+        with source.temp_dir(prefix='wav2mp3-') as temp:
+            original=Path(temp)/'original.wav'
+            original.write_bytes(content)
+            return _encode_mp3(tool,key,original,target_rate,frames,kbps,row)
+    if hz is None:
+        return None,'small_wav'
+    if hz>=row['rate']:
+        return None,'no_upsampling'
     try:
         with wave.open(io.BytesIO(content),'rb') as wav:
             channels,width,rate,frames,codec,_=wav.getparams()
@@ -159,17 +183,29 @@ def _wav(tool,key,content,specs,hz,row):
         return None,'short_wav'
     fmt='u8' if width==1 else 's16le'
     filters=f'aresample={hz},apad=whole_len={target},atrim=end_sample={target}'
-    output=_run(tool,key,['-protocol_whitelist','pipe','-f',fmt,'-ar',str(rate),
-                          '-ac',str(channels),'-i','pipe:0','-map','0:a:0','-af',filters,
-                          '-ar',str(hz),'-ac',str(channels),'-f',fmt,'pipe:1'],samples)
+    encoder='pcm_'+fmt
+    params=['-af',filters,'-ar',str(hz),'-ac',str(channels),'-c:a',encoder,'-f',fmt]
+    row.update(encoder=encoder,ffmpeg_version=tool.version,parameters=params)
+    output=tool.run(key,['-protocol_whitelist','pipe','-f',fmt,'-ar',str(rate),
+                         '-ac',str(channels),'-i','pipe:0','-map','0:a:0',*params,'pipe:1'],samples)
     check(len(output)==target*channels*width and 2*abs(target*rate-frames*hz)<=rate,
           'AUDIO_OPTIMIZE_VERIFY',key,'WAV resampling changed the expected duration')
     result=io.BytesIO()
     with wave.open(result,'wb') as wav:
         wav.setparams((channels,width,hz,0,'NONE','not compressed'))
         wav.writeframes(output)
-    row.update(output_rate=hz,output_frames=target,output_duration=target/hz,pcm_bits=width*8)
-    return result.getvalue(),'wav_resample'
+    row['pcm_bits']=width*8
+    return _smaller_encoding(row,result.getvalue(),hz,target,'wav_resample')
+
+
+def _delivery_format(key,spec):
+    # Different originals may converge on one delivery file. Compare the
+    # physical format, without changing the Godot stream's class or timing.
+    ext=_EXTENSIONS[spec['kind']]
+    timing=spec.get('delivery',spec)
+    if 'delivery' in spec and ext=='.wav' and key.endswith('.mp3'):
+        ext='.mp3'
+    return ext,timing['rate'],timing['frames'],timing['duration'],spec['stereo']
 
 
 def optimize_audio(ir,files,options):
@@ -179,12 +215,10 @@ def optimize_audio(ir,files,options):
     invalid stream or a failed external tool cannot leave a half-updated IR.
     """
     validate_audio_options(options)
-    if not options:
+    if not options.get('enabled',True) or options.keys()<={'enabled'}:
         return []
-    tool=shutil.which('ffmpeg')
-    check(tool,'AUDIO_OPTIMIZE_TOOL',_LOCATION,'ffmpeg',
-          'Add ffmpeg with libmp3lame to PATH or disable audio optimization')
     check('package_manifest' not in ir,'AUDIO_OPTIMIZE_ORDER',_LOCATION,'run before package planning')
+    tool=_FFmpeg()
     groups=defaultdict(list)
     for path,spec in sorted(ir.get('catalog',{}).items()):
         if spec['kind'] in _EXTENSIONS:
@@ -195,38 +229,28 @@ def optimize_audio(ir,files,options):
         spec=refs[0][1]
         content=files.get(key)
         kind=spec['kind']
-        ext=_EXTENSIONS[kind]
+        specs=[s for _,s in refs]
+        shape=_delivery_format(key,spec)
+        ext,rate,frames,duration,stereo=shape
         check(isinstance(content,bytes) and key=='assets/'+sha(content)+ext,
               'AUDIO_OPTIMIZE_DATA',key,'invalid or missing content-addressed audio')
-        specs=[s for _,s in refs]
-        fields=('kind','rate','frames','stereo','duration')
-        check(all(all(s[k]==spec[k] for k in fields) for s in specs) and
-              spec['rate']>0 and spec['frames']>0 and math.isfinite(spec['duration']) and spec['duration']>0,
+        check(all(_delivery_format(key,s)==shape for s in specs) and
+              rate>0 and frames>0 and math.isfinite(duration) and duration>0,
               'AUDIO_OPTIMIZE_DATA',key,'inconsistent audio metadata')
         row=dict(asset=key,output=key,kind=kind,sources=[p for p,_ in refs],
                  before=len(content),after=len(content),saved=0,status='skipped',
-                 rate=spec['rate'],channels=2 if spec['stereo'] else 1,
-                 frames=spec['frames'],duration=spec['duration'])
-        out_ext=ext
+                 rate=rate,channels=2 if stereo else 1,frames=frames,duration=duration)
         if any('delivery' in s for s in specs):
             data,reason=None,'already_optimized'
         elif kind=='AudioStreamMP3':
             data,reason=_mp3(tool,key,content,specs,options.get('mp3_kbps'),row)
         elif kind=='AudioStreamWAV':
-            if options.get('wav_to_mp3_kbps') is not None:
-                data,reason=_wav_to_mp3(tool,key,content,specs,options.get('wav_to_mp3_kbps'),row)
-                if data is not None:
-                    out_ext='.mp3'
-            if (options.get('wav_to_mp3_kbps') is None or data is None) and options.get('wav_rate') is not None:
-                data,reason=_wav(tool,key,content,specs,options.get('wav_rate'),row)
-            elif options.get('wav_to_mp3_kbps') is None:
-                data,reason=None,'disabled'
+            data,reason=_wav(tool,key,content,specs,options,row)
         else:
             data,reason=None,'preserve_ogg'
-        if data is not None and len(data)>=len(content):
-            data,reason=None,'no_savings'
         row['reason']=reason
         if data is not None:
+            out_ext='.mp3' if reason=='wav_to_mp3' else ext
             target='assets/'+sha(data)+out_ext
             check(target not in files or files[target]==data,'AUDIO_OPTIMIZE_DATA',target,'asset collision')
             row.update(output=target,after=len(data),status='optimized',saved=len(content)-len(data))
