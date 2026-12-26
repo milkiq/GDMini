@@ -138,9 +138,9 @@ export class Area2D extends CollisionObject2D {
     if(!space.size){space.dispose();tree[physicsSystems].delete(space);spaces.delete(tree)}
     super[leaving]()
   }
-  [report](next:Set<Area2D>){
+  [report](next:Set<Area2D>,reentered?:Set<Area2D>){
     for(const peer of [...this.#seen]){
-      if(next.has(peer))continue
+      if(next.has(peer)&&!reentered?.has(peer))continue
       if(this.#seen.delete(peer))this.area_exited.emit(peer)
     }
     for(const peer of next){
@@ -172,7 +172,11 @@ type SplitBodyQuery=((box:Boundary2D,mask:number)=>Iterable<Node2D>)&{
 }
 type BodyQueries={bodyQuery?(tree:SceneTree):SplitBodyQuery}
 
-type AreaProxy={uid:number;treeId:number;node:Area2D;shape:ShapeOwner;box:Boundary2D}
+type ShapeKey={resource:Primitive|null;nextPiece?:ShapeKey;detached?:boolean}
+type AreaProxy={
+  uid:number;treeId:number;node:Area2D;owner:ShapeOwner;shape:ShapeKey;box:Boundary2D
+  contacts?:ShapeKey|Set<ShapeKey>
+}
 type PairState={peer:Area2D;enabled:boolean;touching:boolean}
 type AreaRecord={
   monitoring:boolean
@@ -181,6 +185,7 @@ type AreaRecord={
   mask:number
   proxies:AreaProxy[]
   staticBodies?:Node2D[]
+  hadContacts?:boolean
 }
 
 function boxesOverlap(a:Boundary2D,b:Boundary2D){
@@ -299,9 +304,10 @@ class AreaSpace implements PhysicsSystem {
   #orderedAreas:Area2D[]=[]
   #areaOrder=new Map<Area2D,number>()
   #collidersRef?:readonly unknown[]
-  #pending=new Map<Area2D,Set<Area2D>>()
+  #pending=new Map<Area2D,{hits:Set<Area2D>;reentered?:Set<Area2D>}>()
   #bodyPairs=new Map<Area2D,Set<Node2D>>()
   #records=new Map<Area2D,AreaRecord>()
+  #shapeKeys=new WeakMap<ShapeOwner,ShapeKey>()
   #pairs=new Map<AreaProxy,Map<AreaProxy,PairState>>()
   // Keep peers affected by cancel() until step() recomputes their contacts, even if they never move.
   #affectedAreas=new Set<Area2D>()
@@ -342,8 +348,27 @@ class AreaSpace implements PhysicsSystem {
 
   add(area:Area2D){
     this.#nodes.add(area)
+    area.child_exiting_tree.connect(this.#shapeLeaving)
     this.#collidersRef=undefined
     this.#areasDirty=true
+  }
+
+  // A shape can leave and return to the same slot before the next sample.
+  #shapeLeaving=(child:unknown)=>{
+    if(!isShapeOwner(child))return
+    const key=this.#shapeKeys.get(child)
+    if(key)key.detached=true
+  }
+
+  // The same owner can get a new resource, and different owners can share one.
+  // Keep the key stable when monitoring alone recreates an area's proxies.
+  #shapeKey(owner:ShapeOwner,previous?:AreaProxy):ShapeKey{
+    // visitShapes yields a polygon's convex pieces consecutively.
+    if(previous?.owner===owner)return previous.shape.nextPiece??={resource:null}
+    const resource=owner instanceof CollisionShape2D?owner.shape:null
+    let key=this.#shapeKeys.get(owner)
+    if(!key||key.detached||key.resource!==resource)this.#shapeKeys.set(owner,key={resource})
+    return key
   }
 
   #detachProxy(proxy:AreaProxy,index:AreaBroadIndex){
@@ -371,10 +396,11 @@ class AreaSpace implements PhysicsSystem {
 
   remove(area:Area2D){
     this.#nodes.delete(area)
+    area.child_exiting_tree.disconnect(this.#shapeLeaving)
     this.#affectedAreas.delete(area)
     this.#collidersRef=undefined
     this.cancel(area)
-    for(const contacts of this.#pending.values())contacts.delete(area)
+    for(const {hits} of this.#pending.values())hits.delete(area)
     for(const peer of this.#nodes){
       if(peer.overlaps_area(area))peer[report](new Set(peer.get_overlapping_areas().filter(n=>n!==area)))
     }
@@ -386,7 +412,7 @@ class AreaSpace implements PhysicsSystem {
     this.flushing=true
     try{
       for(const [area,next] of this.#bodyPairs)area[reportBodies](next)
-      for(const [area,next] of this.#pending)area[report](next)
+      for(const [area,{hits,reentered}] of this.#pending)area[report](hits,reentered)
     }finally{
       this.#pending.clear()
       this.#bodyPairs.clear()
@@ -433,54 +459,48 @@ class AreaSpace implements PhysicsSystem {
       tmpShapes.length=0;tmpBoxes.length=0
       visitShapes(node,(shape,box)=>{tmpShapes.push(shape);tmpBoxes.push(box)})
       let rec=this.#records.get(node)
+      let geomChanged=!rec
       if(!rec){
-        const proxies:AreaProxy[]=[]
-        for(let k=0;k<tmpBoxes.length;k++){
-          const p:AreaProxy={uid:this.#nextUid++,treeId:0,node,shape:tmpShapes[k],box:tmpBoxes[k]}
-          p.treeId=index.insert(p)
-          proxies.push(p)
-          changedProxies.add(p)
-        }
         rec={monitoring:node.monitoring,monitorable:node.monitorable,
-             layer:node.collision_layer,mask:node.collision_mask,proxies}
+             layer:node.collision_layer,mask:node.collision_mask,proxies:[]}
         this.#records.set(node,rec)
-        movedAreas.add(node)
-        if(node.monitoring)affectedAreas.add(node)
-        continue
       }
-      let geomChanged=false
       const proxies=rec.proxies
-      if(proxies.length===tmpBoxes.length){
-        for(let k=0;k<tmpBoxes.length;k++){
-          const p=proxies[k]
-          if(p.box!==tmpBoxes[k]||p.shape!==tmpShapes[k]){
-            const prevBox=p.box
-            p.box=tmpBoxes[k];p.shape=tmpShapes[k]
-            index.update(p.treeId,p,prevBox)
-            changedProxies.add(p)
-            geomChanged=true
-          }
+      let displaced:Map<ShapeKey,AreaProxy>|undefined
+      for(let k=0;k<tmpBoxes.length;k++){
+        const owner=tmpShapes[k],box=tmpBoxes[k]
+        const current=proxies[k]
+        if(current&&current.box===box&&current.owner===owner&&!current.shape.detached)continue
+        const shape=this.#shapeKey(owner,k?proxies[k-1]:undefined)
+        // Disabling a shape compacts the active list. Match only the displaced
+        // suffix by owner so existing pairs keep their monitorable flags.
+        if(current&&current.shape!==shape){
+          displaced=new Map()
+          for(let j=k;j<proxies.length;j++)displaced.set(proxies[j].shape,proxies[j])
+          proxies.length=k
+          geomChanged=true
         }
-      }else{
-        geomChanged=true
-        const common=Math.min(proxies.length,tmpBoxes.length)
-        for(let k=0;k<common;k++){
-          const p=proxies[k]
-          if(p.box!==tmpBoxes[k]||p.shape!==tmpShapes[k]){
-            const prevBox=p.box
-            p.box=tmpBoxes[k];p.shape=tmpShapes[k]
-            index.update(p.treeId,p,prevBox)
-          }
-          changedProxies.add(p)
-        }
-        for(let k=common;k<proxies.length;k++)this.#detachProxy(proxies[k],index)
-        proxies.length=common
-        for(let k=common;k<tmpBoxes.length;k++){
-          const p:AreaProxy={uid:this.#nextUid++,treeId:0,node,shape:tmpShapes[k],box:tmpBoxes[k]}
+        let p=proxies[k]??displaced?.get(shape)
+        displaced?.delete(shape)
+        if(!p){
+          p={uid:this.#nextUid++,treeId:0,node,owner,shape,box}
           p.treeId=index.insert(p)
-          proxies.push(p)
           changedProxies.add(p)
+          geomChanged=true
+        }else if(p.box!==box){
+          const prevBox=p.box
+          p.box=box
+          index.update(p.treeId,p,prevBox)
+          changedProxies.add(p)
+          geomChanged=true
         }
+        proxies[k]=p
+      }
+      if(displaced)for(const p of displaced.values())this.#detachProxy(p,index)
+      if(proxies.length>tmpBoxes.length){
+        for(let k=tmpBoxes.length;k<proxies.length;k++)this.#detachProxy(proxies[k],index)
+        proxies.length=tmpBoxes.length
+        geomChanged=true
       }
       if(geomChanged){
         movedAreas.add(node)
@@ -594,7 +614,8 @@ class AreaSpace implements PhysicsSystem {
       for(let i=0;i<candidates.length;i++){
         const b=candidates[i]
         const touching=overlap(a.box,b.box)
-        const enAB=oldAB?.get(b)??b.node.monitorable
+        // Two changed proxies can be saved in scene order but queried in UID order.
+        const enAB=oldAB?.get(b)??savedBA.get(b)?.get(a)??b.node.monitorable
         const enBA=oldBA?.get(b)??savedAB.get(b)?.get(a)??a.node.monitorable
         let peersA=this.#pairs.get(a)
         if(!peersA)this.#pairs.set(a,peersA=new Map())
@@ -612,26 +633,33 @@ class AreaSpace implements PhysicsSystem {
       const rec=this.#records.get(area)
       if(!rec)continue
       const mask=area.collision_mask
-      let hits:Set<Area2D>|undefined
-      if(mask){
-        for(let k=0;k<rec.proxies.length;k++){
-          const peers=this.#pairs.get(rec.proxies[k])
-          if(!peers)continue
-          for(const st of peers.values()){
-            if(st.enabled&&st.touching&&(mask&st.peer.collision_layer)!==0){
-              hits??=new Set()
-              hits.add(st.peer)
-            }
+      let hits:Set<Area2D>|undefined,reentered:Set<Area2D>|undefined
+      for(let k=0;k<rec.proxies.length;k++){
+        const proxy=rec.proxies[k],previous=proxy.contacts
+        proxy.contacts=undefined
+        const peers=mask&&this.#pairs.get(proxy)
+        if(!peers)continue
+        for(const [other,st] of peers){
+          if(!st.enabled||!st.touching||!(mask&st.peer.collision_layer))continue
+          hits??=new Set()
+          // A single surviving shape pair keeps the area contact continuous.
+          if(previous===other.shape||previous instanceof Set&&previous.has(other.shape)){
+            reentered?.delete(st.peer)
+          }else if(rec.hadContacts&&!hits.has(st.peer)&&area.overlaps_area(st.peer)){
+            (reentered??=new Set()).add(st.peer)
           }
+          hits.add(st.peer)
+          if(!proxy.contacts)proxy.contacts=other.shape
+          else if(proxy.contacts instanceof Set)proxy.contacts.add(other.shape)
+          else proxy.contacts=new Set([proxy.contacts,other.shape])
         }
       }
+      rec.hadContacts=!!hits
       if(!hits){
-        if(area[currentAreaCount]()>0||this.#pending.has(area))this.#pending.set(area,new Set())
-      }else if(hits.size>1){
-        const sorted=[...hits].sort((x,y)=>(this.#areaOrder.get(x)??0)-(this.#areaOrder.get(y)??0))
-        this.#pending.set(area,new Set(sorted))
+        if(area[currentAreaCount]()>0||this.#pending.has(area))this.#pending.set(area,{hits:new Set()})
       }else{
-        this.#pending.set(area,hits)
+        if(hits.size>1)hits=new Set([...hits].sort((x,y)=>(this.#areaOrder.get(x)??0)-(this.#areaOrder.get(y)??0)))
+        this.#pending.set(area,{hits,reentered})
       }
     }
     affectedAreas.clear()
