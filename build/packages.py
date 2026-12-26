@@ -154,6 +154,10 @@ def package_owners(ir, rules):
 def font_users(ir):
     """Read synthesized style slots, including controls inside expanded instances."""
     users = defaultdict(set)
+    for path, spec in ir.get('catalog', {}).items():
+        if spec['kind'] == 'FontFile':
+            for index in spec.get('fontIndices', ()):
+                users[index].add(path)
     for script,constructors in ir.get('ui',{}).get('constructors',{}).items():
         for spec in constructors.values():
             users[spec['fontIndex']].add(script)
@@ -182,6 +186,11 @@ def _uses(ir, resources, files):
 
     for path, texture in sorted(ir.get('textures', {}).items()):
         add(texture['asset'], 'image', 'texture', [path], texture['width'] * texture['height'] * 4)
+        if 'alpha_asset' in texture:
+            # Temporary WeChat alpha plane. Its bytes are already included in RGBA above.
+            add(texture['alpha_asset'], 'image', 'alpha', [path])
+    for path, font in sorted(ir.get('font_files', {}).items()):
+        add(font, 'font', 'font', [path])
     for path, spec in sorted(ir.get('catalog', {}).items()):
         if spec['kind'] in ('AudioStreamWAV', 'AudioStreamMP3', 'AudioStreamOggVorbis'):
             frames = spec.get('delivery',spec).get('frames')

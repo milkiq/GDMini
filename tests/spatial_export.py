@@ -1,0 +1,176 @@
+"""Stock editor + pinned Recorder, without a dependency on a private game."""
+import json
+from io import BytesIO
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'build'))
+from cli import project_build
+from source import HOME, Unsupported, read, toolcheck
+from spatial import shader_includes
+from spatial_media import deliver
+
+
+def check_wechat_images(root):
+    from PIL import Image, ImageChops
+    from p6_image_optimize import png
+    from spatial_media import wechat_image
+
+    # The mini-game packager filters WebP even when the source image was
+    # already WebP and the user opted out of lossy compression.
+    image = Image.open(BytesIO(png(alpha=True)))
+    encoded = BytesIO()
+    image.save(encoded, 'WEBP', lossless=True)
+    texture = 'res://sprite.webp'
+    dimensions = dict(zip(('width', 'height'), image.size))
+    suffix, body, mask = wechat_image(encoded.getvalue(), texture, dimensions, '.webp', False)
+    assert suffix == '.png' and mask is None
+    assert Image.open(BytesIO(body)).convert('RGBA').tobytes() == Image.open(BytesIO(encoded.getvalue())).convert('RGBA').tobytes()
+
+    source = root / 'sprite.webp'
+    source.write_bytes(encoded.getvalue())
+    entry = 'res://main.tscn'
+    ir = dict(project={'entry': entry}, scenes={entry: {'nodes': []}}, textures={texture: dimensions.copy()}, catalog={})
+    files, report = deliver(ir, '', {}, {texture: source}, 'wechat', {}, False, True)
+    item = ir['textures'][texture]
+    assert item['file'].endswith('.jpg') and item['alpha_file'].endswith('.png')
+    assert Image.open(BytesIO(files[item['file']])).size == image.size
+    alpha = Image.open(BytesIO(files[item['alpha_file']]))
+    assert alpha.mode == 'L' and not ImageChops.difference(alpha, image.getchannel('A')).getbbox()
+    assert all(Path(f).suffix in ('.js', '.jpg', '.png') for f in files)
+    assert report['total_bytes'] == sum(map(len, files.values()))
+    assert sum(group['decoded_bytes'] for group in report['packages'].values()) == image.width * image.height * 4
+    assert source.read_bytes() == encoded.getvalue()
+    print('PASS WeChat JPEG + exact alpha, PNG fallback and package accounting')
+
+
+def check_wechat_rejection(root):
+    # Test the actual packer, including files it does not bundle itself.
+    stage = root / 'wechat'
+    pack = stage / 'payload/packs/probe'
+    pack.mkdir(parents=True)
+    for name, content, reason in [('game.js', 'log(value?.name ?? null)', 'WeChat ES2015 syntax'),
+                                  ('sprite.webp', 'unused', 'Unsupported WeChat 3D file type'),
+                                  ('font.otf', 'unused', 'Unsupported WeChat 3D file type')]:
+        file = pack / name
+        file.write_text(content, 'utf8')
+        result = subprocess.run(['node', HOME / 'build/pack.mjs', stage, 'wechat', 'webgl3d'],
+                                cwd=HOME, capture_output=True, text=True, encoding='utf8', timeout=45)
+        assert result.returncode and reason in result.stderr and name in result.stderr, result.stderr[:520]
+        file.unlink()
+    print('PASS WeChat preflight rejects incompatible subpackage script and media')
+
+
+def run():
+    toolcheck()
+    parent = HOME / '.work/spatial'
+    parent.mkdir(parents=True, exist_ok=True)
+    sample = HOME / 'examples/spatial'
+    with tempfile.TemporaryDirectory(dir=parent) as work:
+        root = Path(work)
+
+        def build(label, target, src=sample, **kwargs):
+            output = root / label
+            result = project_build(src, output, target, renderer='webgl3d', **kwargs)
+            assert result['profile'] == 'spatial' and result['physics'] == 'none'
+            if result['status'] != 'built':
+                assert not (output / 'payload').exists() and not (output / 'export.zip').exists()
+            else:
+                with zipfile.ZipFile(output / 'export.zip') as files:
+                    assert not files.testzip()
+                    assert sorted(files.namelist()) == sorted(result['files'])
+                    assert not any(Path(f).suffix in ('.gd', '.tscn', '.gdshader', '.wasm') for f in files.namelist())
+            return result
+
+        mod = build('module', 'module')
+        assert mod['status'] == 'built', mod['issues']
+        assert mod['spatial']['meshes'] == 2 and mod['spatial']['shaders'] == 1
+        assert 'dist/spatial/renderer.js' not in mod['modules']
+        assert mod['renderer'] == 'none'
+        subprocess.run(['node', '--input-type=module', '-e', '''
+            import assert from 'node:assert/strict'
+            import {pathToFileURL} from 'node:url'
+            const game=await import(pathToFileURL(process.argv[1]))
+            const a=game.createGame().startGame(),b=game.createGame().startGame()
+            const orbit=a.tree.current_scene,root=b.tree.current_scene
+            assert.equal(orbit.rotor.get_child_count(),9)
+            assert.equal(orbit.lens.current,true)
+            assert.equal(orbit.get_node('Base').mesh.size.x,Math.fround(6.2))
+            assert.ok(orbit.rotor.get_node('Core').mesh.get_surfaces()[0][0].length>100)
+            assert.equal(orbit.rotor.get_child(1).mesh,orbit.rotor.get_child(2).mesh)
+            assert.notEqual(orbit.rotor.get_child(1).mesh,root.rotor.get_child(1).mesh)
+            for(let i=0;i<10;i++)a.step(1/60)
+            assert.ok(orbit.rotor.rotation.y>0)
+            assert.equal(root.rotor.rotation.y,0)
+            a.dispatch(new game.InputEventScreenTouch(new game.Vector2(300,200),0,true))
+            assert.equal(orbit.direction,-1)
+            assert.equal(root.direction,1)
+            for(let i=0;i<10;i++)a.step(1/60)
+            assert.ok(Math.abs(orbit.rotor.rotation.y)<.00001)
+        ''', root / 'module/payload/game.mjs'], check=True)
+        print('PASS module, scene resources, script-created meshes, touch and isolated sessions')
+
+        review = build('review', 'wechat', only_check=True)
+        assert review['status'] == 'checked', review['issues']
+        assert review['spatial']['compact'] and review['renderer'] == 'webgl3d'
+        assert 'dist/spatial/renderer.js' in review['modules']
+        assert review['packages']['main']['bytes'] > 0
+        wx = build('wechat', 'wechat')
+        assert wx['status'] == 'built', wx['issues']
+        assert wx['packages']['main']['bytes'] == review['packages']['main']['bytes']
+        assert not any('acorn' in name for name in wx['modules'])
+        subprocess.run(['node', '--input-type=module', '-e', '''
+            import {readFileSync} from 'node:fs'
+            import {parse} from 'acorn'
+            parse(readFileSync(process.argv[1], 'utf8'), {ecmaVersion:2015, sourceType:'script'})
+        ''', root / 'wechat/payload/game.js'], cwd=HOME, check=True)
+        print('PASS WeChat device-debug syntax in a complete spatial build')
+        check_wechat_images(root)
+        check_wechat_rejection(root)
+        budget = build('limited', 'wechat', rules_override={'main_budget': 10})
+        assert budget['status'] == 'blocked' and budget['issues'][0]['code'] == 'PACKAGE_BUDGET', budget['issues']
+        layout = read(root / 'limited/report/packages.json')
+        assert layout['main_bytes'] == review['packages']['main']['bytes']
+        assert layout['main_bytes'] == sum(entry['bytes'] for entry in layout['members'].values())
+        bad = build('bad', 'browser', physics='rapier')
+        assert bad['status'] == 'blocked' and bad['issues'][0]['code'] == 'SPATIAL_OPTIONS'
+        for invalid in (['images'], 'png', {'images': {'quality': 70}}):
+            try:
+                deliver({}, '', {}, {}, 'wechat', {'media': invalid}, False, True)
+            except Unsupported as error:
+                assert error.issue['code'] == 'PACKAGE_RULE'
+            else:
+                raise AssertionError('accepted invalid 2D media settings')
+        print('PASS actual preflight size, blocked oversize package and conflicting 2D options')
+
+        tiny = root / 'tiny'
+        tiny.mkdir()
+        (tiny / 'project.godot').write_text((sample / 'project.godot').read_text('utf8'), 'utf8')
+        scene = tiny / 'main.tscn'
+        scene.write_text('[gd_scene format=3]\n[node name="Root" type="Node3D"]\n', 'utf8')
+        empty = build('empty', 'browser', tiny)
+        assert empty['status'] == 'built', empty['issues']
+        assert empty['scripts'] == 0 and empty['spatial']['textures'] == 0
+        assert read(root / 'empty/report/linked.json')['catalog'] == {}
+        scene.write_text('[gd_scene format=3]\n[node name="Body" type="RigidBody3D"]\n', 'utf8')
+        body = build('body', 'browser', tiny)
+        assert body['status'] == 'blocked' and 'RigidBody3D' in json.dumps(body['issues']), body['issues']
+        print('PASS empty 3D project and unsupported physics node')
+
+        inc = tiny / 'first.gdshaderinc'
+        inc.write_text('#include "first.gdshaderinc"\n', 'utf8')
+        for name in ('first.gdshaderinc', '../outside.gdshaderinc'):
+            try:
+                shader_includes(f'#include "{name}"', 'res://test.gdshader', {'res://first.gdshaderinc': inc})
+            except Unsupported as error:
+                assert error.issue['code'] == 'SPATIAL_SHADER'
+            else:
+                raise AssertionError('accepted invalid include ' + name)
+        print('PASS shader include scope and cycle detection')
+
+
+if __name__ == '__main__':
+    run()

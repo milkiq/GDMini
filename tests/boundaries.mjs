@@ -93,11 +93,14 @@ const allowed={
   public:[...new Set(Object.values(layer).filter(k=>k!=='public'))]
 }
 const files=list('engine','.ts')
+const spatialFiles=list('engine/spatial','.ts')
+const shared=new Set(['affine','async','color-static','object','ports','random','tree','tween','value','viewport','webgl'])
 assert.deepEqual(files.map(f=>f.slice(0,-3)).sort(),Object.keys(layer).sort())
 const edges=[]
 function walk(node,visit){visit(node);ts.forEachChild(node,c=>walk(c,visit))}
 function checkFile(file,text){
   const id=file.slice(0,-3)
+  const spatial=id.startsWith('spatial/')
   const sf=ts.createSourceFile(file,text,ts.ScriptTarget.ES2020,true)
   const refs=[]
   walk(sf,n=>{
@@ -108,21 +111,30 @@ function checkFile(file,text){
         assert.ok(['overlap.ts','physics-geometry.ts','physics-space.ts','area.ts'].includes(file),'external dependency: '+file)
         return
       }
+      if(spatial){
+        assert.ok(ts.isStringLiteral(spec)&&/^\.\.?\/[a-z-]+\.js$/.test(spec.text),'external dependency: '+file)
+        const local=spec.text.startsWith('./'),target=spec.text.split('/')[1].slice(0,-3)
+        assert.ok(local?spatialFiles.includes(target+'.ts'):shared.has(target),'layer violation '+id+' -> '+target)
+        refs.push({from:id,to:local?'spatial/'+target:target})
+        return
+      }
       assert.ok(ts.isStringLiteral(spec)&&/^\.\/[a-z-]+\.js$/.test(spec.text),'external dependency: '+file)
       const target=spec.text.slice(2,-3)
       assert.ok(allowed[layer[id]].includes(layer[target]),'layer violation '+id+' -> '+target)
       refs.push({from:id,to:target})
     }
-    if(ts.isCallExpression(n))assert.ok(n.expression.kind!==ts.SyntaxKind.ImportKeyword&&
+    if(ts.isCallExpression(n)||ts.isNewExpression(n))assert.ok(n.expression.kind!==ts.SyntaxKind.ImportKeyword&&
         !['require','eval','Function'].includes(n.expression.getText(sf)),'dynamic dependency '+file)
-    if(ts.isIdentifier(n)&&n.parent.name!==n)assert.ok(!['tt','wx','window','document','process','globalThis','requestAnimationFrame'].includes(n.text),'host global '+n.text)
+    if(ts.isIdentifier(n)&&n.parent.name!==n)assert.ok(!['tt','wx','tap','window','document','process','globalThis','requestAnimationFrame'].includes(n.text),'host global '+n.text)
     // ResourceScope parses the URI scheme. Never allow an asset path in engine code.
     if(ts.isStringLiteralLike(n))assert.ok((file==='resources.ts'&&['res://','uid://'].includes(n.text))||
+        (file==='spatial/services.ts'&&['res://','user://'].includes(n.text))||
         !/^(?:res|user|uid):\/\//.test(n.text),'resource path in engine')
   })
   return refs
 }
 for(const f of files)edges.push(...checkFile(f,read('engine/'+f)))
+const spatialEdges=spatialFiles.flatMap(f=>checkFile('spatial/'+f,read('engine/spatial/'+f)))
 // The standalone library must type-check without DOM, Node, JSB, tt or wx global declarations.
 const config=ts.readConfigFile(path.join(home,'tsconfig.json'),ts.sys.readFile)
 const spec=ts.parseJsonConfigFileContent(config.config,ts.sys,home)
@@ -194,11 +206,15 @@ assert.throws(()=>checkFile('resources.ts',"const p='res://anything.png'"),/reso
 assert.throws(()=>checkFile('resources.ts',"const p='uid://example'"),/resource path in engine/)
 assert.throws(()=>checkFile('renderer.ts',"import {Camera2D} from './camera.js'"),/layer violation/)
 assert.throws(()=>checkFile('viewport.ts',"import {Node} from './tree.js'"),/layer violation/)
+assert.throws(()=>checkFile('spatial/math.ts',"import '../physics-space.js'"),/layer violation/)
+assert.throws(()=>checkFile('spatial/runtime.ts',"new Function('return 42')"),/dynamic dependency/)
+assert.throws(()=>checkFile('spatial/renderer.ts',"const ctx=tap.createCanvas()"),/host global/)
 assert.throws(()=>checkFile('raster.ts',"import {Control} from './control.js'"),/layer violation/)
 assert.throws(()=>surface('Node2D',{methods:'missing_implementation'}),/Node2D.missing_implementation/)
 const report={status:'passed',typescript:ts.version,standardLibrary:'ES2020, no DOM or platform declarations',
               sourceDependencies:edges,files:files.length,layers:layer,declaredConcreteNodes:exported.sort(),
-              declaredSymbols:symbols.length,symbols,services,negativeFixtures:10,
+              spatial:{files:spatialFiles.length,sourceDependencies:spatialEdges},
+              declaredSymbols:symbols.length,symbols,services,negativeFixtures:13,
               scope:'Source dependencies, direct globals and surface presence only. Behavior requires differential tests.'}
 const output=path.resolve(process.argv[2]??path.join(home,'records/p4/boundaries.json'))
 fs.mkdirSync(path.dirname(output),{recursive:true})

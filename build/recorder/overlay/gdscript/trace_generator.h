@@ -296,6 +296,39 @@ class GDMiniTraceGenerator final : public GDScriptByteCodeGenerator {
                 d["v"] = xyz;
                 break;
             }
+            case Variant::VECTOR3I: {
+                const Vector3i x = v;
+                Array a; a.push_back(x.x); a.push_back(x.y); a.push_back(x.z);
+                d["v"] = a;
+                break;
+            }
+            case Variant::BASIS:
+            case Variant::TRANSFORM3D:
+            case Variant::AABB: {
+                Array a;
+                auto push_vector = [&a](const Vector3 &x) {
+                    a.push_back(component(x.x));
+                    a.push_back(component(x.y));
+                    a.push_back(component(x.z));
+                };
+                if (v.get_type() == Variant::AABB) {
+                    const AABB box = v;
+                    push_vector(box.position);
+                    push_vector(box.size);
+                } else {
+                    // Match Transform2D and Basis.x/y/z: basis columns, then origin.
+                    if (v.get_type() == Variant::BASIS) {
+                        const Basis basis = v;
+                        for (int i = 0; i < 3; ++i) push_vector(basis.get_column(i));
+                    } else {
+                        const Transform3D x = v;
+                        for (int i = 0; i < 3; ++i) push_vector(x.basis.get_column(i));
+                        push_vector(x.origin);
+                    }
+                }
+                d["v"] = a;
+                break;
+            }
             case Variant::DICTIONARY: {
                 const Dictionary dict = v;
                 Array items;
@@ -316,6 +349,8 @@ class GDMiniTraceGenerator final : public GDScriptByteCodeGenerator {
             case Variant::PACKED_FLOAT32_ARRAY:
             case Variant::PACKED_FLOAT64_ARRAY:
             case Variant::PACKED_COLOR_ARRAY:
+            case Variant::PACKED_VECTOR3_ARRAY:
+            case Variant::PACKED_VECTOR4_ARRAY:
             case Variant::PACKED_VECTOR2_ARRAY: {
                 const Array values = v;
                 Array items;

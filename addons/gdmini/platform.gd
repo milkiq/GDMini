@@ -2,31 +2,43 @@
 extends EditorExportPlatformExtension
 
 const Locator = preload("res://addons/gdmini/sdk_locator.gd")
+const SPATIAL_RENDERER := "webgl3d"
+
+var spatial := false
+
+func _init(use_3d := false):
+    spatial = use_3d
 
 static func renderer_for(host: String, renderer: String) -> String:
-    # The packer still takes a backend argument for renderer-free ESM modules.
-    return "canvas2d" if host == "module" else renderer
+    # ESM omits the renderer, but the compiler still needs the 3D profile.
+    return "canvas2d" if host == "module" and renderer != SPATIAL_RENDERER else renderer
 
 func _get_name() -> String:
-    return "GDMini 2D"
+    return "GDMini 3D" if spatial else "GDMini 2D"
 
 func _get_os_name() -> String:
     return "GDMini"
 
 func _get_logo() -> Texture2D:
-    return EditorInterface.get_base_control().get_theme_icon("Script", "EditorIcons")
+    return EditorInterface.get_base_control().get_theme_icon("Node3D" if spatial else "Script", "EditorIcons")
 
 func _get_export_options() -> Array[Dictionary]:
-    return [
+    var options: Array[Dictionary] = [
         {"name": "gdmini/host", "type": TYPE_STRING, "hint": PROPERTY_HINT_ENUM, "hint_string": "douyin,wechat,taptap,browser,module", "default_value": "douyin"},
-        {"name": "gdmini/renderer", "type": TYPE_STRING, "hint": PROPERTY_HINT_ENUM, "hint_string": "webgl2,canvas2d", "default_value": "webgl2"},
-        {"name": "gdmini/physics", "type": TYPE_STRING, "hint": PROPERTY_HINT_ENUM, "hint_string": "planck,rapier", "default_value": "planck"},
+    ]
+    if spatial:
+        options.append({"name": "gdmini/compact_3d", "type": TYPE_STRING, "hint": PROPERTY_HINT_ENUM, "hint_string": "auto,on,off", "default_value": "auto"})
+    else:
+        options.append({"name": "gdmini/renderer", "type": TYPE_STRING, "hint": PROPERTY_HINT_ENUM, "hint_string": "webgl2,canvas2d", "default_value": "webgl2"})
+        options.append({"name": "gdmini/physics", "type": TYPE_STRING, "hint": PROPERTY_HINT_ENUM, "hint_string": "planck,rapier", "default_value": "planck"})
+        options.append({"name": "gdmini/touch_layout", "type": TYPE_STRING, "hint": PROPERTY_HINT_GLOBAL_FILE, "hint_string": "*.json", "default_value": ""})
+    options.append_array([
         {"name": "gdmini/config", "type": TYPE_STRING, "hint": PROPERTY_HINT_FILE, "hint_string": "*.json", "default_value": "res://gdmini.json"},
         {"name": "gdmini/packages", "type": TYPE_STRING, "hint": PROPERTY_HINT_GLOBAL_FILE, "hint_string": "*.json", "default_value": ""},
         {"name": "gdmini/single_package", "type": TYPE_BOOL, "default_value": false},
         {"name": "gdmini/trusted_plugins", "type": TYPE_BOOL, "default_value": false},
-        {"name": "gdmini/touch_layout", "type": TYPE_STRING, "hint": PROPERTY_HINT_GLOBAL_FILE, "hint_string": "*.json", "default_value": ""},
-    ]
+    ])
+    return options
 
 func _get_preset_features(preset: EditorExportPreset) -> PackedStringArray:
     return PackedStringArray(["gdmini", str(preset.get("gdmini/host"))])
@@ -74,13 +86,20 @@ func _export_project(preset: EditorExportPreset, debug: bool, path: String, _fla
     var cfg_path := str(preset.get("gdmini/config"))
     if not cfg_path.is_empty() and FileAccess.file_exists(cfg_path):
         args.append_array(PackedStringArray(["--config", ProjectSettings.globalize_path(cfg_path)]))
-    args.append_array(PackedStringArray(["--renderer", renderer_for(host, str(preset.get("gdmini/renderer")))]))
-    var phys := str(preset.get("gdmini/physics"))
-    if phys in ["planck", "rapier"]:
-        args.append_array(PackedStringArray(["--physics", phys]))
-    var layout := str(preset.get("gdmini/touch_layout"))
-    if not layout.is_empty():
-        args.append_array(PackedStringArray(["--touch-layout", ProjectSettings.globalize_path(layout)]))
+    var renderer := SPATIAL_RENDERER if spatial else str(preset.get("gdmini/renderer"))
+    args.append_array(PackedStringArray(["--renderer", renderer_for(host, renderer)]))
+    if spatial:
+        # Auto inherits gdmini.json, then the host-specific CLI default.
+        match preset.get("gdmini/compact_3d"):
+            "on": args.append("--compact-3d")
+            "off": args.append("--no-compact-3d")
+    else:
+        var phys := str(preset.get("gdmini/physics"))
+        if phys in ["planck", "rapier"]:
+            args.append_array(PackedStringArray(["--physics", phys]))
+        var layout := str(preset.get("gdmini/touch_layout"))
+        if not layout.is_empty():
+            args.append_array(PackedStringArray(["--touch-layout", ProjectSettings.globalize_path(layout)]))
     var rules = preset.get("gdmini/packages")
     if preset.get("gdmini/single_package") == true:
         args.append("--single-package")
@@ -91,7 +110,11 @@ func _export_project(preset: EditorExportPreset, debug: bool, path: String, _fla
     var output: Array = []
     var rc := OS.execute("python", args, output, true)
     if rc != 0:
-        push_error("GDMini 构建失败：\n" + "\n".join(output))
+        var info := Locator.parse_result("\n".join(output), rc)
+        var details := PackedStringArray()
+        for issue in info.get("issues", []):
+            details.append(Locator.explain_issue(issue, spatial))
+        push_error("GDMini 构建失败：\n" + "\n".join(details if not details.is_empty() else output))
         return FAILED
     print("GDMINI_EXPORT_OK ", host, " ", path)
     return OK

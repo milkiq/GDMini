@@ -74,11 +74,61 @@ class Packaging(Tools):
         write(self.plugin / 'plugin.cfg', '[plugin]\nname="GDMini"\nversion="0"\n')
         for name in ('plugin.gd', 'sdk_locator.gd', 'workbench.gd', 'dependency_dialog.gd', 'platform.gd'):
             write(self.plugin / name)
-        for name in ('Godot-MIT.txt', 'dist/index.js', 'build/cli.py', 'node_modules/planck/package.json',
+        for name in ('Godot-MIT.txt', 'dist/index.js', 'build/cli.py', 'docs/spatial-editor.md',
+                     'dist/spatial/runtime.js', 'hosts/spatial.mjs', 'build/spatial_read.gd',
+                     'node_modules/acorn/package.json', 'node_modules/acorn/dist/acorn.mjs', 'node_modules/acorn/LICENSE',
+                     'node_modules/planck/package.json',
                      'node_modules/planck/dist/planck.mjs', 'node_modules/@dimforge/rapier2d/package.json',
                      'node_modules/@dimforge/rapier2d/dist/rapier2d.mjs',
                      'node_modules/@dimforge/rapier2d/rapier_wasm2d_bg.wasm'):
             write(self.home / name)
+
+    def test_spatial_files_and_optional_pure_python_fonttools(self):
+        deps = self.tools / 'spatial-tools'
+        write(deps / 'fontTools/__init__.py')
+        write(deps / 'fontTools/subset/__init__.py')
+        write(deps / 'fontTools/compiled.pyd')
+        write(deps / 'fontTools/generated.c')
+        write(deps / 'other/__init__.py')
+        for name in ('LICENSE', 'LICENSE.external'):
+            write(deps / 'fonttools-4.69.1.dist-info/licenses' / name)
+        self.package('--with-recorder', '--fonttools-dir', deps)
+        sdk = 'addons/gdmini/sdk/'
+        for variant in ('', '-full'):
+            with zipfile.ZipFile(self.out / f'gdmini-godot-plugin-v1.10.0{variant}-win64.zip') as archive:
+                for name in ('docs/spatial-editor.md', 'dist/spatial/runtime.js', 'hosts/spatial.mjs', 'build/spatial_read.gd',
+                             'node_modules/acorn/package.json', 'node_modules/acorn/dist/acorn.mjs', 'node_modules/acorn/LICENSE'):
+                    self.assertIn(sdk + name, archive.namelist())
+                prefix = sdk + 'tools/fonttools/'
+                actual = {p[len(prefix):] for p in archive.namelist() if p.startswith(prefix)}
+                expected = {'fontTools/__init__.py', 'fontTools/subset/__init__.py', 'LICENSE',
+                            'LICENSE.external', 'VERSION'} if variant else set()
+                self.assertEqual(actual, expected)
+        original = snapshot(self.out)
+        with self.assertRaises(ValueError):
+            self.package('--with-recorder', '--fonttools-dir', self.root)
+        self.assertEqual(snapshot(self.out), original)
+
+    def test_smoke_propagates_spatial_startup_failure(self):
+        self.package('--with-recorder')
+        modes = []
+        drivers = []
+
+        def run(argv, **kwargs):
+            if argv[0] == 'node':
+                drivers.append(argv[1].name)
+                self.assertTrue(kwargs['check'])
+                if argv[1].name == 'spatial.cjs':
+                    raise subprocess.CalledProcessError(1, argv)
+            else:
+                self.assertEqual(argv[argv.index('--recorder') + 1], argv[4].parents[1] / 'bin')
+                modes.append((argv[argv.index('--target') + 1], argv[argv.index('--renderer') + 1]))
+            return subprocess.CompletedProcess(argv, 0)
+
+        with patch.object(setup.subprocess, 'run', run), self.assertRaises(subprocess.CalledProcessError):
+            self.setup_command('smoke')
+        self.assertEqual(drivers, ['plugin_smoke.cjs', 'spatial.cjs'])
+        self.assertEqual(modes[-1], ('browser', 'webgl3d'))
 
     def test_repeated_packages_preserve_neighbors_and_exclude_unpinned_files(self):
         for name in ('addons/mine/plugin.cfg', 'stage-slim/private', 'stage-full/file', 'stage-recorder/mine'):

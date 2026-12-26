@@ -14,7 +14,7 @@ _JSON_TYPES = {dict: 'object', list: 'array', str: 'string', bool: 'boolean', in
 
 def renderer_for(target, renderer):
     # pack.mjs takes a backend argument, but emits neither backend for modules.
-    return 'canvas2d' if target == 'module' else renderer
+    return 'canvas2d' if target == 'module' and renderer != 'webgl3d' else renderer
 
 
 def browser_color(value):
@@ -39,7 +39,7 @@ def validate_config(data):
     check(data.get('target', 'browser') in TARGETS, 'CONFIG', 'target', 'unknown host')
     check(data.get('physics', 'planck') in ('planck', 'rapier'), 'CONFIG', 'physics', 'choose planck or rapier')
     opts = data.get('options', {})
-    _fields(opts, 'options.', ('trusted_plugins', 'single_package'), bool)
+    _fields(opts, 'options.', ('trusted_plugins', 'single_package', 'compact_3d'), bool)
     _fields(opts, 'options.', ('touch_layout', 'resources', 'import_settings'), str)
     output = data.get('output', {})
     _fields(output, 'output.', ('zip',), bool)

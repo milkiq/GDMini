@@ -22,10 +22,18 @@ GDMini incorporates or bundles the following third-party open-source components:
 - **Website**: https://github.com/evanw/esbuild
 - **Usage**: JavaScript/ESM bundler and dead-code tree-shaker used during mini-game export.
 
+## Acorn
+
+The exporter uses [Acorn](https://github.com/acornjs/acorn) to validate WeChat JavaScript syntax during packaging. The plugin includes the MIT license in `addons/gdmini/sdk/node_modules/acorn/LICENSE`. Exported games do not include Acorn.
+
 ## TypeScript
 - **License**: Apache License 2.0
 - **Website**: https://github.com/microsoft/TypeScript
 - **Usage**: Development-time type checking and compilation of `@gdmini/engine2d`.
+
+## fontTools
+
+The full editor plugin optionally includes the pure Python modules of [fontTools](https://github.com/fonttools/fonttools) for build-time font subsetting. It is distributed under the MIT license. Packages built with `--fonttools-dir` include its license, external notices and version under `addons/gdmini/sdk/tools/fonttools/`. These tools are excluded from the generated games.
 
 ## Embedded Algorithms & Fonts
 - **FastNoiseLite** (MIT License): 2D procedural noise implementation in `engine/noise.ts`.

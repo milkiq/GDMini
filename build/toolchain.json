@@ -34,8 +34,8 @@
   ],
   "recorder_methods": 89,
   "binaries": {
-    "godot.windows.template_debug.x86_64.console.exe": "77b801ee9bae3a7fe5662c30f39ef494fcffe7d057fa417f4bcaf718b15f3968",
-    "godot.windows.template_debug.x86_64.exe": "7bf4168753db4fa759e7700ef1fedcb3b60d29cd17117087447671bac43cd3e1"
+    "godot.windows.template_debug.x86_64.console.exe": "20603f3107b0463a8072f275d3f03343432e33ef151a03a7500874ff12a4c18f",
+    "godot.windows.template_debug.x86_64.exe": "02da09c76b091f0d7173544edb77229433b2fefc8d765a7b7556680738730058"
   },
   "editor": {
     "Godot_v4.8-stable_win64.exe": "8c7728414c31641c0ce9411dc0e00f2f06915890d7fbf94e63b6592379ee491c",
@@ -60,5 +60,5 @@
   "api_name": "Godot Engine v4.8.stable.official",
   "protocol": 6,
   "python_zstandard": "0.25.0",
-  "recorder_dir": "recorders/4.8-p6-v6-accessors"
+  "recorder_dir": "recorders/4.8-p6-v6-spatial"
 }
