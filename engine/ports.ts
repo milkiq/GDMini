@@ -112,6 +112,7 @@ export class InputEventScreenTouch extends InputEvent {
   get_position(){return this.position}
   get_index(){return this.index}
 }
+type PointerSpace={relative?:Vector2;globalPosition?:Vector2}
 export class InputEventScreenDrag extends InputEvent {
   readonly canceled=false
   readonly pressed=false
@@ -120,7 +121,9 @@ export class InputEventScreenDrag extends InputEvent {
   get_position(){return this.position}
   get_index(){return this.index}
   get_relative(){return this.relative}
-  withPosition(p:Vector2){return new InputEventScreenDrag(p,this.index,this.relative,this.emulatesMouse)}
+  withPosition(p:Vector2,space?:PointerSpace){
+    return new InputEventScreenDrag(p,this.index,space?.relative??this.relative,this.emulatesMouse)
+  }
 }
 export abstract class InputEventMouse extends InputEvent {
   readonly index=-1
@@ -138,9 +141,9 @@ export class InputEventMouseButton extends InputEventMouse {
     super(position,mask,emulated,globalPosition)
   }
   get_button_index(){return this.button_index}
-  withPosition(p:Vector2){
+  withPosition(p:Vector2,space?:PointerSpace){
     const copy=new InputEventMouseButton(p,this.button_index,this.pressed,this.canceled,this.emulated,
-      this.global_position,this.button_mask,this.modifiers)
+      space?.globalPosition??this.global_position,this.button_mask,this.modifiers)
     if(typeof GDMINI_EVENT_ACTIONS==='undefined'||GDMINI_EVENT_ACTIONS)copy.actionMap=this.actionMap
     return copy
   }
@@ -152,6 +155,9 @@ export class InputEventMouseMotion extends InputEventMouse {
     super(position,mask,emulated,globalPosition)
   }
   get_relative(){return this.relative}
-  withPosition(p:Vector2){return new InputEventMouseMotion(p,this.relative,this.button_mask,this.emulated,this.global_position)}
+  withPosition(p:Vector2,space?:PointerSpace){
+    return new InputEventMouseMotion(p,space?.relative??this.relative,this.button_mask,this.emulated,
+      space?.globalPosition??this.global_position)
+  }
 }
 export type PointerEvent2D=InputEventScreenTouch|InputEventScreenDrag|InputEventMouseButton|InputEventMouseMotion
