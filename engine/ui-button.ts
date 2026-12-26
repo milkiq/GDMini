@@ -94,8 +94,10 @@ export abstract class BaseButton extends Control {
     if(this.#down){this.#down=false;this.button_up.emit()}
   }
   nativeGuiInput(event:PointerEvent2D){
+    // Both events reach gui_input. Activate on the original so a script can
+    // still accept the touch after observing its emulated mouse event.
     if(this.disabled||'button_index' in event&&event.button_index!==1||
-       'emulatesMouse' in event&&event.emulatesMouse)return
+       ('emulated' in event?event.emulated:event.emulatesMouse))return
     if(!this.is_visible_in_tree()){this.#touch=null;this.#down=false;this.#inside=false;return}
     if('relative' in event){
       if(this.#touch===event.index)this.#inside=this[guiHit](event.position)

@@ -1,8 +1,8 @@
-import {Control,childOrderChanged,childrenOf,containerQueueSort,fitChildRect,flushLayoutSort,invalidateMinSize,isContainer,leaving,queueLayoutSort,canvasViewport,Signal} from './control.js'
+import {Control,childOrderChanged,childrenOf,containerQueueSort,entered,fitChildRect,flushLayoutSort,invalidateMinSize,isContainer,leaving,queueLayoutSort,canvasViewport,viewportInput,Signal} from './control.js'
 import {Color,Rect2,Vector2,Vector2i} from './value.js'
 import {compose} from './affine.js'
 import {cropSprite} from './sprite-region.js'
-import type {Affine,DrawCommand,Texture} from './ports.js'
+import type {Affine,DrawCommand,PointerEvent2D,Services,Texture} from './ports.js'
 
 export type FlatBox={
   margins:readonly [number,number,number,number]
@@ -536,15 +536,39 @@ export class TextureProgressBar extends Range {
 }
 
 type ChildSubViewport={
-  [canvasViewport]:unknown
+  [canvasViewport]:NonNullable<Services['viewport']>
+  handle_input_locally:boolean
   get_texture():Texture
   set_size(size:Vector2i):void
   size:Vector2i
+}
+function isChildSubViewport(node:object):node is ChildSubViewport{
+  return canvasViewport in node&&'get_texture' in node
 }
 export class SubViewportContainer extends Container {
   #stretch=false
   #shrink=1
   mouse_target=false
+  override [entered](){
+    super[entered]()
+    // Godot sets this on tree entry. A script can opt back into local handling.
+    for(const child of childrenOf(this))if(isChildSubViewport(child))child.handle_input_locally=false
+  }
+  override nativeGuiInput(event:PointerEvent2D){
+    // GUI routing already localized the position and motion to the container.
+    // The child viewport also uses this new origin for global mouse positions.
+    const scale=this.#stretch?1/this.#shrink:1
+    const point=event.position.times(scale)
+    const forwarded=event.withPosition(point,{globalPosition:point,
+      relative:'relative' in event?event.relative.times(scale):undefined})
+    for(const child of childrenOf(this)){
+      if(!isChildSubViewport(child))continue
+      const view=child[canvasViewport]
+      this.get_tree()[viewportInput](forwarded,view)
+      if(!this.is_inside_tree())return
+      if(!child.handle_input_locally&&view.is_input_handled())this.accept_event()
+    }
+  }
   get stretch(){return this.#stretch}
   set stretch(v:boolean){if(this.#stretch!==v){this.#stretch=v;this[containerQueueSort]()}}
   set_stretch(v:boolean){this.stretch=v}
@@ -555,9 +579,8 @@ export class SubViewportContainer extends Container {
     if(this.#stretch)return new Vector2()
     let w=0,h=0
     for(const child of childrenOf(this)){
-      if(canvasViewport in child){
-        const vp=child as unknown as ChildSubViewport
-        w=Math.max(w,vp.size.x);h=Math.max(h,vp.size.y)
+      if(isChildSubViewport(child)){
+        w=Math.max(w,child.size.x);h=Math.max(h,child.size.y)
       }
     }
     return new Vector2(w,h)
@@ -567,17 +590,13 @@ export class SubViewportContainer extends Container {
     const w=Math.max(2,Math.floor(this.size.x/this.#shrink))
     const h=Math.max(2,Math.floor(this.size.y/this.#shrink))
     for(const child of childrenOf(this)){
-      if(canvasViewport in child){
-        const vp=child as unknown as ChildSubViewport
-        if(vp.size.x!==w||vp.size.y!==h)vp.set_size(new Vector2i(w,h))
-      }
+      if(isChildSubViewport(child)&&(child.size.x!==w||child.size.y!==h))child.set_size(new Vector2i(w,h))
     }
   }
   drawCommands(m:Affine,out:DrawCommand[]){
     for(const child of childrenOf(this)){
-      if(canvasViewport in child){
-        const vp=child as unknown as ChildSubViewport
-        const tex=vp.get_texture()
+      if(isChildSubViewport(child)){
+        const tex=child.get_texture()
         const s=this.#stretch?this.size:new Vector2(tex.width,tex.height)
         if(s.x>0&&s.y>0)out.push({kind:'image',texture:tex,transform:m,offset:new Vector2(),size:s})
       }

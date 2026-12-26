@@ -14,11 +14,13 @@ export function host(config){
     if(height!==canvas.height)canvas.height=height
   }
   resize();window.addEventListener('resize',resize)
+  const touchscreen=window.navigator?.maxTouchPoints>0
   const sink=canvasTarget(canvas,()=>new Image(),config,()=>document.createElement('canvas'),GDMINI_IMAGES,
-    typeof GDMINI_TRANSLATION!=='undefined'&&GDMINI_TRANSLATION?window.navigator?.language:undefined)
+    typeof GDMINI_TRANSLATION!=='undefined'&&GDMINI_TRANSLATION?window.navigator?.language:undefined,
+    {features:['web'],touchscreen})
   let controls
   if(typeof GDMINI_TOUCH_CONTROLS!=='undefined'&&GDMINI_TOUCH_CONTROLS){
-    controls=touchControls(sink,config.touch_controls,window.navigator?.maxTouchPoints>0)
+    controls=touchControls(sink,config.touch_controls,touchscreen)
     window.addEventListener('resize',controls.cancel)
   }
   return {...sink,audio:typeof GDMINI_AUDIO!=='undefined'&&GDMINI_AUDIO?browserAudio():undefined,start(frame,input,dispatch,scene){

@@ -1,11 +1,11 @@
 import {CanvasItem,computeLocalMatrixSymbol,dynamicTransform,invalidateLocalTransform,layerOf,localVisibilityHook} from './canvas.js'
 import {Color,Rect2,Vector2} from './value.js'
 import {Signal} from './object.js'
-import {childOrderChanged,childrenOf,entered,flushLayoutSort,leaving,nodeGroups,nodeViewport,queueLayoutSort,reparentPose,canvasViewport,type Node,type SceneTree} from './tree.js'
+import {childOrderChanged,childrenOf,entered,flushLayoutSort,leaving,nodeGroups,nodeViewport,queueLayoutSort,reparentPose,canvasViewport,viewportInput,type Node,type SceneTree} from './tree.js'
 import {determinant,local,inverse,transformPoint} from './affine.js'
 import {InputEventScreenTouch,type InputEventKey,type PointerEvent2D,type Affine} from './ports.js'
 
-export {childOrderChanged,childrenOf,flushLayoutSort,leaving,queueLayoutSort,canvasViewport,Signal}
+export {childOrderChanged,childrenOf,entered,flushLayoutSort,leaving,queueLayoutSort,canvasViewport,viewportInput,Signal}
 const zero=new Vector2()
 const unitScale=new Vector2(1,1)
 export const guiHit=Symbol('guiHit')
@@ -571,6 +571,10 @@ class HoverRouter extends KeyboardBase {
 }
 const PointerBase=(typeof GDMINI_MOUSE_INPUT==='undefined'||GDMINI_MOUSE_INPUT?HoverRouter:KeyboardBase) as typeof HoverRouter
 
+function transformRelative([a,b,c,d]:Affine,v:Vector2){
+  return new Vector2(a*v.x+c*v.y,b*v.x+d*v.y)
+}
+
 // GUI picking follows reverse tree order within each canvas. Draw z only affects
 // painting. Touch focus is retained by index until release, cancellation or exit.
 class GuiRouter extends PointerBase {
@@ -608,7 +612,8 @@ class GuiRouter extends PointerBase {
     return match as Control|null
   }
   handle(event:PointerEvent2D){
-    if('emulatesMouse' in event&&event.emulatesMouse)return false
+    // The paired touch still has its own capture and GUI callbacks. Only
+    // native button activation needs to ignore the duplicate input.
     this.tree[flushLayoutSort]()
     const id=event.index
     const mouse=mouseInput&&id===-1
@@ -629,7 +634,9 @@ class GuiRouter extends PointerBase {
     }
     const transform=target.screenMatrix()
     if(!determinant(transform))return false
-    let point=transformPoint(inverse(transform),event.position)
+    const local=inverse(transform)
+    let point=transformPoint(local,event.position)
+    let relative=motion?transformRelative(local,event.relative):undefined
     if(!motion&&event.pressed)this.#focus.set(key,target)
     const saved=this.accepted
     this.accepted=false
@@ -637,7 +644,7 @@ class GuiRouter extends PointerBase {
       for(let n:Node|null=target;n instanceof CanvasItem;n=n.get_parent()){
         if(n instanceof Control&&n.mouse_filter!==2){
           // P5 embedders may submit the original structural touch record.
-          const e=typeof event.withPosition==='function'?event.withPosition(point):
+          const e=typeof event.withPosition==='function'?event.withPosition(point,relative?{relative}:undefined):
             new InputEventScreenTouch(point,id,event.pressed,event.canceled)
           n.gui_input.emit(e)
           if(!n.is_inside_tree()||this.accepted)return true
@@ -646,7 +653,9 @@ class GuiRouter extends PointerBase {
           n.nativeGuiInput(e)
           if(!n.is_inside_tree()||this.accepted||n.mouse_filter===0)return true
         }
-        point=transformPoint(n.localMatrix(),point)
+        const matrix=n.localMatrix()
+        point=transformPoint(matrix,point)
+        if(relative)relative=transformRelative(matrix,relative)
       }
       return false
     }finally{this.accepted=saved}

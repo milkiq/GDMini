@@ -33,6 +33,8 @@ const inheritPose=Symbol('inheritPose')
 declare const GDMINI_VIEWPORTS:boolean
 export const nestedViewports=typeof GDMINI_VIEWPORTS==='undefined'||GDMINI_VIEWPORTS
 export const canvasViewport=Symbol('canvasViewport')
+export const viewportInput=Symbol('viewportInput')
+const trackHandled=emitMouse||nestedViewports
 export function hasMounted(node:Node){return node[state].generation>0}
 export function childrenOf(node:Node):readonly Node[]{return node[state].children}
 export function hasSubCanvas(node:Node){return node[state].subCanvases>0}
@@ -907,7 +909,7 @@ export class SceneTree extends TreeBase {
       this.#dispatch(source,viewport)
       return
     }
-    let event=source as PointerEvent2D
+    const event=source as PointerEvent2D
     if((typeof GDMINI_TOUCH_CONTROLS==='undefined'||GDMINI_TOUCH_CONTROLS)&&virtual){
       // A consumed touch already became a virtual mouse. Do not turn its
       // left button back into a second screen contact.
@@ -917,6 +919,7 @@ export class SceneTree extends TreeBase {
     if(typeof GDMINI_MOUSE_INPUT==='undefined'||GDMINI_MOUSE_INPUT){
       // Godot Input dispatches the emulated event before its original.
       // One held touch owns mouse emulation until released or canceled.
+      // Keep every original contact intact for GUI capture and activation.
       const s=this.services,p=event.position
       if(s.emulateMouseFromTouch&&event instanceof InputEventScreenTouch){
         const primary=event.pressed?this.#mouseTouch===undefined:event.index===this.#mouseTouch
@@ -924,10 +927,8 @@ export class SceneTree extends TreeBase {
           this.#mouseTouch=event.pressed?event.index:undefined
           this.#dispatch(new InputEventMouseButton(p,1,event.pressed,event.canceled,true),viewport)
         }
-        event=new InputEventScreenTouch(p,event.index,event.pressed,event.canceled,true)
-      }else if(s.emulateMouseFromTouch&&event instanceof InputEventScreenDrag){
-        if(event.index===this.#mouseTouch)this.#dispatch(new InputEventMouseMotion(p,event.relative,1,true),viewport)
-        event=new InputEventScreenDrag(p,event.index,event.relative,true)
+      }else if(s.emulateMouseFromTouch&&event instanceof InputEventScreenDrag&&event.index===this.#mouseTouch){
+        this.#dispatch(new InputEventMouseMotion(p,event.relative,1,true),viewport)
       }else if(s.emulateTouchFromMouse&&event instanceof InputEventMouseButton&&event.button_index===1){
         this.#dispatch(new InputEventScreenTouch(p,0,event.pressed,event.canceled,true),viewport)
       }else if(s.emulateTouchFromMouse&&event instanceof InputEventMouseMotion&&(event.button_mask&1)){
@@ -937,15 +938,20 @@ export class SceneTree extends TreeBase {
     this.#dispatch(event,viewport)
   }
   #dispatch(event:PointerEvent2D|InputEventKey,viewport=this.viewport,virtual=false){
-    if(typeof GDMINI_EVENT_ACTIONS==='undefined'||GDMINI_EVENT_ACTIONS)
-      event.actionMap=(this.input as InputState&{map?:DigitalMap}).map
     if((typeof GDMINI_MOUSE_INPUT==='undefined'||GDMINI_MOUSE_INPUT)&&event instanceof InputEventMouseButton){
       const action=this.input as InputState&{button?(button:number,down:boolean,modifiers:KeyModifiers,emulated:boolean,virtual?:boolean):void}
       action.button?.(event.button_index,event.is_pressed(),event.modifiers,event.emulated,virtual)
     }
-    if(emitMouse&&viewport){
+    this[viewportInput](event,viewport)
+  }
+  // Forwarded events enter at the viewport boundary. Emulation and physical
+  // button state have already been processed once for the whole tree.
+  [viewportInput](event:PointerEvent2D|InputEventKey,viewport:Services['viewport']){
+    if(typeof GDMINI_EVENT_ACTIONS==='undefined'||GDMINI_EVENT_ACTIONS)
+      event.actionMap=(this.input as InputState&{map?:DigitalMap}).map
+    if(trackHandled&&viewport){
       viewport.beginInput()
-      if('index' in event&&event.index===-1)viewport.mousePosition=event.position
+      if(emitMouse&&'index' in event&&event.index===-1)viewport.mousePosition=event.position
     }
     const dispatchList=(unhandled:boolean)=>{
       const set=unhandled?this.#unhandledSet:this.#inputSet
@@ -957,7 +963,7 @@ export class SceneTree extends TreeBase {
         if(unhandled)this.#unhandledList=list;else this.#inputList=list
       }
       for(let i=list.length-1;i>=0;i--){
-        if(emitMouse&&viewport?.is_input_handled())return
+        if(trackHandled&&viewport?.is_input_handled())return
         const n=list[i],s=n[state]
         if(s.tree!==this||(timing&&!n.can_process())||(nestedViewports&&nodeViewport(n)!==viewport))continue
         if(emitMouse&&unhandled){
@@ -967,7 +973,7 @@ export class SceneTree extends TreeBase {
     }
     if(this.#root)dispatchList(false)
     if(!viewport)return
-    if(!emitMouse){viewport.guiInput?.(event as PointerEvent2D);return}
+    if(!trackHandled){viewport.guiInput?.(event as PointerEvent2D);return}
     if((typeof GDMINI_EVENT_ACTIONS==='undefined'||GDMINI_EVENT_ACTIONS)&&event instanceof InputEventKey){
       if(!viewport.is_input_handled()&&viewport.guiKey?.(event))viewport.set_input_as_handled()
       if(!viewport.is_input_handled()&&this.#root)dispatchList(true)
