@@ -9,24 +9,38 @@ Each release of GDMini publishes ready-to-use `addons/gdmini/` plugin zips:
            trace recorder inside `addons/gdmini/sdk/bin/` (zero setup).
 """
 import argparse
-import hashlib
 import json
 import platform
+import re
 import shutil
+import subprocess
 import sys
+import tempfile
 import zipfile
 from pathlib import Path
 
-HOME = Path(__file__).resolve().parents[1]
+if __package__:
+    from . import toolchain
+else:
+    import toolchain
+
+HOME = toolchain.HOME
 PLUGIN_SRC = HOME / 'addons/gdmini'
 
 
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open('rb') as f:
-        for chunk in iter(lambda: f.read(1 << 20), b''):
-            h.update(chunk)
-    return h.hexdigest()
+def check_output(out: Path) -> Path:
+    addon = out / 'addons/gdmini'
+    source = PLUGIN_SRC.resolve()
+    if addon.is_relative_to(source) or source.is_relative_to(addon) or addon.resolve() != addon:
+        raise ValueError(f'Plugin output overlaps the source or follows a link: {addon}')
+    for folder in ('build', 'dist', 'hosts', 'features', 'node_modules'):
+        if out.is_relative_to((HOME / folder).resolve()):
+            raise ValueError(f'Cannot stage a package inside its inputs: {out}')
+    if addon.is_dir() and any(addon.iterdir()):
+        cfg = addon / 'plugin.cfg'
+        if not cfg.is_file() or 'name="GDMini"' not in cfg.read_text('utf8').splitlines():
+            raise ValueError(f'Refusing to overwrite an unrelated directory: {addon}')
+    return addon
 
 
 def copy_file(src: Path, dst: Path) -> None:
@@ -74,11 +88,8 @@ def default_arch() -> str:
     return 'linux-x64' if '64' in mach else f'linux-{mach}'
 
 
-def assemble_plugin(stage_addon: Path, version: str, api_path: Path | None,
-                    recorder_dir: Path | None, include_recorder: bool) -> None:
-    if stage_addon.exists():
-        shutil.rmtree(stage_addon)
-    stage_addon.mkdir(parents=True, exist_ok=True)
+def assemble_plugin(stage_addon: Path, version: str, api_path: Path | None) -> None:
+    stage_addon.mkdir(parents=True)
 
     # 1. Editor plugin scripts & version-stamped plugin.cfg
     for name in ('plugin.cfg', 'plugin.gd', 'sdk_locator.gd', 'workbench.gd', 'platform.gd'):
@@ -148,20 +159,8 @@ def assemble_plugin(stage_addon: Path, version: str, api_path: Path | None,
     copy_file(nm / '@dimforge/rapier2d/rapier_wasm2d_bg.wasm', sdk_nm / '@dimforge/rapier2d/rapier_wasm2d_bg.wasm')
 
     # ClassDB extension_api.json
-    if api_path and api_path.is_file():
+    if api_path:
         copy_file(api_path, sdk / 'tools/extension_api.json')
-
-    # Optional embedded custom GDScript recorder
-    if include_recorder:
-        if not recorder_dir or not recorder_dir.is_dir():
-            raise FileNotFoundError(f'Missing recorder directory: {recorder_dir}')
-        copied = 0
-        for p in sorted(recorder_dir.iterdir()):
-            if p.is_file() and (p.name.startswith('godot.') or p.suffix in ('.exe', '.dll')):
-                copy_file(p, sdk / 'bin' / p.name)
-                copied += 1
-        if not copied:
-            raise FileNotFoundError(f'No recorder binaries found in {recorder_dir}')
 
 
 def main() -> int:
@@ -170,68 +169,72 @@ def main() -> int:
     parser.add_argument('--arch', default=default_arch())
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--api', type=Path, default=None, help='Path to Godot 4.8 extension_api.json')
-    parser.add_argument('--allow-missing-api', action='store_true', help='CI smoke mode when extension_api.json is absent')
+    parser.add_argument('--allow-missing-api', action='store_true', help='Allow a structure-only slim package if the API is absent')
     parser.add_argument('--recorder-dir', type=Path, default=None, help='Directory containing custom GDScript recorder binaries')
     parser.add_argument('--with-recorder', action='store_true', help='Also emit full all-in-one zip and standalone recorder zip')
+    parser.add_argument('--smoke', action='store_true', help='Test the staged full ZIP before publishing (requires --with-recorder)')
     args = parser.parse_args()
 
+    if args.smoke and not args.with_recorder:
+        parser.error('--smoke requires --with-recorder')
+    version = args.version.removeprefix('v')
+    if not all(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+-]*', part) for part in (version, args.arch)):
+        parser.error('Invalid version or architecture for an archive name')
+
     out = args.out.resolve()
-    out.mkdir(parents=True, exist_ok=True)
-    pin = json.loads((HOME / 'build/toolchain.json').read_text('utf8'))
-
-    api_path = args.api or (HOME / '.local/extension_api.json')
-    if not api_path.is_file():
-        if args.allow_missing_api:
-            api_path = None
-        else:
-            raise FileNotFoundError(f'Missing extension_api.json at {api_path}. Pass --api or --allow-missing-api.')
-
-    rec_dir = args.recorder_dir or (HOME / '.local' / pin['recorder_dir'])
-    tag = f'v{args.version.lstrip("v")}'
-    produced: list[Path] = []
-
-    # 1. Slim plugin package (runtime + build pipeline + esbuild + api, without 81MB recorder)
-    slim_stage = out / 'stage-slim/addons/gdmini'
-    assemble_plugin(slim_stage, args.version.lstrip('v'), api_path, None, False)
-    slim_zip = out / f'gdmini-godot-plugin-{tag}-{args.arch}.zip'
-    write_zip(out / 'stage-slim', slim_zip)
-    produced.append(slim_zip)
-
-    # 2. Optional full all-in-one plugin + standalone recorder zip
+    final_addon = check_output(out)
+    pin = toolchain.load_pin()
+    root = toolchain.tools_root()
+    api = args.api or toolchain.api_path(root)
+    if not api.is_file() and args.allow_missing_api and not args.with_recorder:
+        print('[warn] No extension_api.json. Packaging for structure checks only.')
+        api = None
+    else:
+        toolchain.verify_file(api, pin['api_sha256'], 'API_VERSION')
     if args.with_recorder:
-        full_stage = out / 'stage-full/addons/gdmini'
-        assemble_plugin(full_stage, args.version.lstrip('v'), api_path, rec_dir, True)
-        full_zip = out / f'gdmini-godot-plugin-{tag}-full-{args.arch}.zip'
-        write_zip(out / 'stage-full', full_zip)
-        produced.append(full_zip)
+        rec_dir = toolchain.recorder_dir(pin, root, args.recorder_dir)
+        toolchain.verify_recorder(pin, rec_dir)
 
-        rec_stage = out / 'stage-recorder'
-        if rec_stage.exists():
-            shutil.rmtree(rec_stage)
-        rec_stage.mkdir(parents=True)
-        for p in sorted(rec_dir.iterdir()):
-            if p.is_file() and (p.name.startswith('godot.') or p.suffix in ('.exe', '.dll')):
-                copy_file(p, rec_stage / p.name)
-        rec_zip = out / f'gdmini-recorder-4.8-{args.arch}.zip'
-        write_zip(rec_stage, rec_zip, arc_prefix='gdmini-recorder-4.8')
-        produced.append(rec_zip)
-        shutil.rmtree(rec_stage)
-        shutil.rmtree(out / 'stage-full')
+    out.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='.gdmini-package-', dir=out) as tmp:
+        stage = Path(tmp)
+        plugin = stage / 'plugin'
+        addon = plugin / 'addons/gdmini'
+        assemble_plugin(addon, version, api)
+        if api:
+            toolchain.verify_file(addon / 'sdk/tools/extension_api.json', pin['api_sha256'], 'API_VERSION')
+        slim_zip = stage / f'gdmini-godot-plugin-v{version}-{args.arch}.zip'
+        write_zip(plugin, slim_zip)
+        produced = [slim_zip]
 
-    # Keep unpacked slim folder only if requested? Clean staging so `out` has clean artifacts + `addons/gdmini`
-    final_unpacked = out / 'addons'
-    if final_unpacked.exists():
-        shutil.rmtree(final_unpacked)
-    (out / 'stage-slim/addons').replace(final_unpacked)
-    shutil.rmtree(out / 'stage-slim')
+        if args.with_recorder:
+            # Add exactly the pinned files, then take them back out for the standalone archive.
+            binaries = addon / 'sdk/bin'
+            for name in pin['binaries']:
+                copy_file(rec_dir / name, binaries / name)
+            toolchain.verify_recorder(pin, binaries)
+            full_zip = stage / f'gdmini-godot-plugin-v{version}-full-{args.arch}.zip'
+            write_zip(plugin, full_zip)
+            standalone = stage / 'recorder'
+            binaries.replace(standalone)
+            rec_zip = stage / f'gdmini-recorder-4.8-{args.arch}.zip'
+            write_zip(standalone, rec_zip, arc_prefix='gdmini-recorder-4.8')
+            produced += [full_zip, rec_zip]
+            if args.smoke:
+                subprocess.run([sys.executable, '-X', 'utf8', HOME / 'build/setup_tools.py',
+                                'smoke', '--plugin-zip', full_zip], check=True)
 
-    # Write SHA256SUMS.txt
-    sums = [f'{sha256_file(p)}  {p.name}' for p in produced]
-    (out / 'SHA256SUMS.txt').write_text('\n'.join(sums) + '\n', 'utf8', newline='\n')
-    for p in produced:
-        print(f'PACKED {p.name} ({p.stat().st_size / (1024 * 1024):.2f} MB)')
+        sums = stage / 'SHA256SUMS.txt'
+        sums.write_text(''.join(f'{toolchain.sha256_file(p)}  {p.name}\n' for p in produced), 'utf8', newline='\n')
+        files = [(p, out / p.name) for p in [*produced, sums]]
+        toolchain.publish([*files, (addon, final_addon)])
+    for path in produced:
+        print(f'PACKED {path.name} ({(out / path.name).stat().st_size / (1024 * 1024):.2f} MB)')
     return 0
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except (ValueError, OSError, zipfile.BadZipFile, subprocess.SubprocessError) as error:
+        raise SystemExit(str(error)) from error
