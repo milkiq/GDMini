@@ -22,4 +22,6 @@ func _check(rail, mount):
 
 func snapshot(n):
     return [n.count, n.center.x, n.center.y, n.view_scale, n.relative.x, n.relative.y,
-        n.writes, n.reads, n.authored, n.reads]
+        n.writes, n.reads, n.authored, n.reads,
+        n.unchecked("..") == n.get_parent(), n.unchecked("/root") == root,
+        n.unchecked_else("/root/Arena/Rail") == null, n.unchecked_other("..", "/root/Arena") == n.get_parent().get_parent()]

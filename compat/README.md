@@ -2,15 +2,47 @@
 
 本目录是开发工具。运行时、编辑器插件和正式游戏包不依赖此目录。测试只运行受信任的本地工程，Godot 导入和工具脚本可以执行代码。
 
-## P6 发行检查
+## 快速检查与 P6 发布验证
 
-从 SDK 根目录运行。每次选择新的输出目录，保留完整结果，后续离线复核用同一份 SDK 和用例。
+在 SDK 根目录运行。普通检出可用 Node.js 22 和 Python 3.12 执行 `npm ci`、`npm run test:all`。这组快速检查包括编译、模块边界、单元测试、脚本运行时和失败用例。单元入口已收集 `p5_bench.test.cjs`。编辑器和原生对照另列。
 
 ```powershell
+# Windows x64，在快速检查完成后运行
+npm run setup:godot
+npm run test:godot
+
+# 若本机尚无锁定的 Recorder，先向维护者取得匹配的独立 ZIP
+$env:GDMINI_RECORDER_ZIP = 'D:\tools\gdmini-recorder-4.8-win64.zip'
+python -B -X utf8 tests/ci_recorder.py
+npm run test:native
+
+# P6 还需要 Chrome 和 PATH 中带 libmp3lame 的 ffmpeg
+npm ci --prefix compat --ignore-scripts
+python -m pip install -r compat/requirements.txt
+npm run test:release -- --out .work/release-p6
+# 只复核一次已成功的运行，保留原输出目录和同一份 SDK、用例
+python -B -X utf8 compat/p6_ci.py --recheck --out .work/release-p6
+
+# 有桌面和 OpenGL Compatibility 环境时，额外采集原版窗口与图像
 python -B -X utf8 compat/p6_ci.py --live --samples 5 --out .work/release
-python -B -X utf8 compat/p6_ci.py --recheck --out .work/release
-python -B -X utf8 compat/ci.py --p5 --p6 --live --samples 5 --out .work/full
 ```
+
+每次采集选择新目录。`test:release` 运行失败用例和 `python -B -X utf8 compat/p6_ci.py` 的全部默认分组，包括官方无头 Godot、浏览器、编辑器、脚本、媒体和空间对照。可用 `CHROME` 和 `PW_CORE` 指定 Chrome 可执行文件和 playwright-core 包。必需项缺失会产生非零退出码，查看 `prerequisites.log`、`summary.json` 和 `junit.xml`。未启动的分组列在 `not_run`。未指定外部工程时，脚本与空间报告单列跳过的附加检查。
+
+### Recorder 和 CI 制品
+
+- 在 [工具链锁](../build/toolchain.json) 的 `recorder_dir` 下准备 `binaries` 中的两份 Windows 文件。默认工具根为 `.local`，也可设置 `GDMINI_TOOLS`。独立 ZIP 的文件放在 `gdmini-recorder-4.8/`。版本名相同无法保证哈希一致，v1.0.0 发布的 ZIP 与当前锁不同。缓存中的损坏或不匹配文件会阻断检查。请改用全新的工具目录并重新运行 `npm run setup:godot` 与上述安装命令。
+- GitHub Actions 冷缓存需要设置仓库变量 `GDMINI_RECORDER_URL`，指向允许向 CI 参与者分发的独立 ZIP 的 HTTPS 地址。变量和缓存中不要放访问凭据或私有项目。安装前逐个校验两个成员，恢复缓存后同样执行完整工具校验。工作流不会自动更新哈希。
+- PR 始终运行快速检查。Windows 额外运行官方 Godot 的颜色、音频时钟对照和 ZIP 内的 API 校验。未提供 Recorder 且无缓存时，CI 摘要标记 `SKIP`，不运行依赖 Recorder 的编辑器和脚本等检查，也不上传插件。已提供的制品校验失败会使 CI 失败。只有解压后的轻量插件预检、导出和 60 步原生对照通过，才上传该 ZIP。使用轻量包仍要另配 Recorder。Linux 仅检查 ZIP 结构，产物不提供给用户。
+- 发布必须具备锁定的工具。默认 P6、两个插件的解压验证、独立 Recorder 校验和完整包的四端冒烟测试均通过后才可发布。无头运行不包含 `--live` 的原生窗口截图或真机验证。
+
+### 旧版外部夹具
+
+`python -B -X utf8 tests/verify.py .work/legacy/builds .work/legacy/records` 会执行仓库内的示例和编辑器对照。可选的 `holdout/game/project.godot` 和 `holdout/oracle.json` 未随仓库分发。两者均未提供时，输出 `SKIP held-out-repeat`，并在 `records/verification.json` 中记为 `holdout.status = not_run`。提供其一后必须补齐另一项。可用 `--holdout D:\fixtures\holdout` 显式要求这组验证。请放入可信的完整 `game/` 工程，并按 [dual.py](../tests/dual.py) 的格式提供与该工程对应的数值预期，例如 `{"ticks":60,"checks":[{"node":".","key":"total","value":9}]}`。空断言、无效数据和对照差异都会失败。
+
+下文的 P1–P5 历史命令依赖相应归档。运行 `compat/run.py audit`、`compat/run.py verify` 或 `compat/ci.py --p5 --p6` 前，需从已审阅的归档恢复 `compat/golden/<digest>/`，摘要见 [baseline.lock.json](baseline.lock.json)。P6 独立入口直接使用仓库内的 [P6 参考数据](p6/reference/index.json)。
+
+### 附加验收
 
 若要求抖音和 TapTap 的工具证据，设置 `GDMINI_RSPUCK` 和 `GDMINI_TAPTAP` 为本机的编译脚本和 CLI 路径，加上 `--require-sdk douyin --require-sdk taptap`。微信和设备状态另列，浏览器中的 SDK 模拟不会记作真机通过。
 
@@ -44,10 +76,10 @@ python -X utf8 compat/recheck.py records/p4/ci/compat
 npm.cmd run test:unit
 
 # 日常对照。用锁定的官方参考，只重新导出 JS
-npm.cmd run test:compat
+python -X utf8 compat/run.py verify --out .work/compat-001
 
 # 完整流水线。包含编译、依赖边界、负例、旧套件和双基准回归
-npm.cmd run test:ci
+python -X utf8 compat/ci.py --out .work/ci-001
 
 # 独立图形执行机上，额外重新运行官方 Godot 做复录核验
 python -X utf8 compat/ci.py --live --out .work/ci-live-001
@@ -102,7 +134,7 @@ python -X utf8 compat/run.py session --case passage.vary --actual records/p4/ci/
 python -X utf8 compat/run.py session --case passage.fps60 --actual records/p4/ci/compat/data/passage.fps60/fault --out .work/passage-lag
 ```
 
-`test:compat` 复用锁定的官方参考。完整 CI 的 `interaction` 还要在本机运行原版图形窗口探针及额外频率测试，`--live` 再为整个兼容性套件复录官方参考。测试报告只代表所列配置和宿主条件。
+`compat/run.py verify` 复用锁定的官方参考。完整 CI 的 `interaction` 还要在本机运行原版图形窗口探针及额外频率测试，`--live` 再为整个兼容性套件复录官方参考。测试报告只代表所列配置和宿主条件。
 
 ## P3 画面和输入怎么验收
 

@@ -20,6 +20,7 @@ ROOT = TESTS/'p6_space_contracts'
 SCRIPT = 'res://mount.gd'
 ENTRY = 'res://entry.tscn'
 SCOPE = dict(version=1,resources=[ENTRY],includeLinked=False,dynamicMethods=[])
+PATH_METHODS = ('unchecked','unchecked_else','unchecked_other')
 
 
 def check(ok,*detail):
@@ -37,9 +38,6 @@ def reject(scene,records,codes):
 def negatives(full,events,closed,selected):
     failures={}
     failures['ordinary']=reject(full,events,{'TYPE_TEST','MISSING_CLASS'})
-    for method in ('unchecked','unchecked_else','unchecked_other'):
-        data,rows=profile_program(dict(full,resourceScope=SCOPE),events,Registry(),[method])
-        failures[method]=reject(data,rows,{'DYNAMIC_PATH'})
     for mode,name in (('get','ingest'),('set','observe'),('set','not_declared')):
         trace=deepcopy(events)
         init=next(r['events'][0] for r in trace if r['events'][0]['function_name']=='@implicit_new')
@@ -118,7 +116,8 @@ def main():
     source.CACHE=out
     full,events,issues=source.extract(ROOT)
     check(not issues,issues)
-    closed,selected,issues=source.extract(ROOT,resource_scope=SCOPE)
+    # Dynamic lookups are checked at runtime, including unguarded get_node calls.
+    closed,selected,issues=source.extract(ROOT,script_roots=PATH_METHODS,resource_scope=SCOPE)
     check(not issues,issues)
     report=closed['scriptProfile']
     check({'observe','ingest'}<=set(report['property_roots']) and
@@ -143,7 +142,8 @@ def main():
         shutil.copyfile(folder/'src/.godot/contracts.json',gold)
     expected=read(gold)
     check([r[0] for r in expected]==[1111,2211,2222],expected)
-    check([r[6:] for r in expected]==[[1,0,40,1],[2,1,24,2],[2,2,24,3]],expected)
+    check([r[6:10] for r in expected]==[[1,0,40,1],[2,1,24,2],[2,2,24,3]],expected)
+    check(all(r[10:]==[True,True,True,True] for r in expected),expected)
     releases=[]
     for target in ('module','browser','douyin'):
         dest=out/target
@@ -159,7 +159,7 @@ def main():
     actual=read(out/'js.json')
     check(expected==actual,expected,actual)
     save(out/'summary.json',dict(status='passed',godot=PIN['editor_version'],slices=len(actual),guards=guards,
-                                 runtime_failures=10,negative=failures,generated=releases[0]))
+                                 runtime_failures=22,negative=failures,generated=releases[0]))
     print('PASS',len(actual),'slices,',guards,'guarded conditions,',len(failures),'rejections')
 
 

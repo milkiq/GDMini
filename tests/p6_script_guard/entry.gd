@@ -4,7 +4,7 @@ func linked():
     return 1
 
 func fallback():
-    return OS.get_name()
+    return OS.get_model_name()
 
 func guarded(target,key:String,early:bool):
     if early:

@@ -58,6 +58,9 @@ def current(cases,rules):
     pin=lock['digest']
     require(len(pin)==64 and all(c in '0123456789abcdef' for c in pin),'invalid baseline ID')
     folder=GOLDEN/pin
+    require((folder/'index.json').is_file(),
+            f'Missing legacy baseline. Restore compat/golden/{pin}/ from the reviewed archive, '
+            'then run python -B -X utf8 compat/run.py audit. See compat/README.md.')
     record=read(folder/'index.json')
     require(fingerprint(record)==pin,'invalid baseline digest')
     check_manifest(record,folder,cases,rules)

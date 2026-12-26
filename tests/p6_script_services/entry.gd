@@ -22,6 +22,9 @@ func services():
     var stamp := Time.get_ticks_msec()
     return [stamp >= start, Engine.is_editor_hint(), get_instance_id() != $Delay.get_instance_id(), has_method("count")]
 
+func host_name():
+    return OS.get_name()
+
 func sample_vectors():
     return vectors(Vector2(3.0,4.0),Vector2(1.2,-1.3),0.6)
 
@@ -48,8 +51,8 @@ func random_draws(value: int):
 func editor_branch(value: int):
     if Engine.is_editor_hint():
         if value > 0:
-            return OS.get_name()
-        var callback := func(): return OS.get_name()
+            return OS.get_model_name()
+        var callback := func(): return OS.get_model_name()
         return callback.call()
     else:
         var runtime := func(): return value + 2
@@ -58,4 +61,4 @@ func editor_branch(value: int):
 func runtime_guard(value: int):
     if not Engine.is_editor_hint():
         return value - 2
-    return OS.get_name()
+    return OS.get_model_name()

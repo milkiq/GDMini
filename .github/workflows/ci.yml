@@ -5,9 +5,12 @@ on:
     branches: [main, master]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   verify:
-    name: Build, Unit Tests & Plugin Smoke (${{ matrix.os }})
+    name: Fast checks (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -31,16 +34,66 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run full build, boundary, unit & guard suites
+      - name: Build, boundary, unit and guard suites
         run: npm run test:all
 
-      - name: Smoke-test Godot plugin packaging
-        run: python -X utf8 build/package_plugin.py --version 0.0.0-ci --allow-missing-api --out .work/ci-plugin
+      - name: Linux ZIP structure only (no Godot API, never uploaded)
+        if: runner.os == 'Linux'
+        run: python -B -X utf8 build/package_plugin.py --version 0.0.0-structure --allow-missing-api --out .work/structure-only
+
+      - name: Verify official Godot 4.8 and dump the pinned API
+        if: runner.os == 'Windows'
+        run: npm run setup:godot
+
+      - name: Compare native Godot and JS without a custom Recorder
+        if: runner.os == 'Windows'
+        run: npm run test:godot
+
+      - name: Build the Windows slim plugin with the pinned API
+        if: runner.os == 'Windows'
+        run: python -B -X utf8 build/package_plugin.py --version 0.0.0-ci --api .local/extension_api.json --out .work/ci-plugin
+
+      - name: Verify the API and toolchain in the actual ZIP
+        if: runner.os == 'Windows'
+        run: python -B -X utf8 tests/ci_plugin.py .work/ci-plugin/gdmini-godot-plugin-v0.0.0-ci-win64.zip --inspect
+
+      - name: Restore Recorder cache
+        if: runner.os == 'Windows'
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .local/recorders
+          key: gdmini-recorder-win64-${{ hashFiles('build/toolchain.json', 'build/recorder/**') }}
+
+      - name: Check both Recorder pins or report missing optional fixtures
+        if: runner.os == 'Windows'
+        id: recorder
+        env:
+          GDMINI_RECORDER_URL: ${{ vars.GDMINI_RECORDER_URL }}
+        run: python -B -X utf8 tests/ci_recorder.py --optional
+
+      - name: Cache verified binaries
+        if: steps.recorder.outputs.ready == 'true' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .local/recorders
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      - name: Check editor export and focused P6 contracts
+        if: steps.recorder.outputs.ready == 'true'
+        run: npm run test:native
+
+      - name: Preflight, export and start the unpacked preview
+        if: steps.recorder.outputs.ready == 'true'
+        id: preview
+        run: python -B -X utf8 tests/ci_plugin.py .work/ci-plugin/gdmini-godot-plugin-v0.0.0-ci-win64.zip
 
       - name: Upload CI plugin preview artifact
-        if: matrix.os == 'windows-latest'
+        if: steps.preview.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: gdmini-godot-plugin-ci-win64
-          path: .work/ci-plugin/*.zip
+          path: .work/ci-plugin/gdmini-godot-plugin-v0.0.0-ci-win64.zip
+          include-hidden-files: true
+          if-no-files-found: error
           retention-days: 7

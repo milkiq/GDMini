@@ -5,7 +5,6 @@ satisfied by a successful browser run.
 """
 from pathlib import Path
 import json, sys, zipfile
-from PIL import Image,ImageChops
 BASE=Path(__file__).resolve().parent
 HOME=BASE.parents[1]
 sys.path.insert(0,str(HOME/'build'))
@@ -19,6 +18,9 @@ def need(ok,detail):
 
 
 def bitmap(file,size):
+    try:from PIL import Image
+    except ImportError as exc:
+        raise ImportError('Run python -m pip install -r compat/requirements.txt to check the reference images.') from exc
     with Image.open(file) as im:
         need(list(im.size)==size,(file,im.size,size))
         return im.convert('RGBA')
@@ -46,6 +48,7 @@ def compare_image(root,step,ref,live=False):
 
 
 def inspect(expected,got,label,live=False):
+    from PIL import ImageChops
     diff=ImageChops.difference(expected,got)
     peak=max(ch[1] for ch in diff.getextrema())
     # Match the existing P5 native-window text policy. In the playfield,

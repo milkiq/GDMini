@@ -16,7 +16,7 @@ with tempfile.TemporaryDirectory(dir=CACHE,prefix='lib-test-') as t:
     save(pkg/'package.json',{k:manifest[k] for k in ('name','version','private','type','exports','sideEffects','files')})
     shutil.copytree(HOME/'dist',pkg/'dist')
     shutil.copyfile(HOME/'Godot-MIT.txt',pkg/'Godot-MIT.txt')
-    shutil.copyfile(HOME/'design/library-readme.md',pkg/'README.md')
+    shutil.copyfile(HOME/'README.md',pkg/'README.md')
     npm=[shutil.which('npm.cmd')]
     args=['--cache',str(CACHE/'npm-cache'),'--ignore-scripts','--offline','--no-audit','--no-fund']
     obj=json.loads(run(npm+['pack','--json']+args,pkg))[0]

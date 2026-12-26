@@ -1,0 +1,98 @@
+"""Check distributable ZIPs against the checkout's pins and run the unpacked CLI."""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+from zipfile import ZipFile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'build'))
+from source import HOME, PIN, RECORDER, STOCK, save, sha, toolcheck
+from dual import cases, dual
+
+SDK = 'addons/gdmini/sdk/'
+
+
+def checked_member(archive, name, digest):
+    if archive.namelist().count(name) != 1:
+        raise ValueError(f'Expected exactly one {name} in {archive.filename}')
+    data = archive.read(name)
+    if sha(data) != digest:
+        raise ValueError(f'Wrong SHA-256 for {name} in {archive.filename}')
+    return data
+
+
+def recorder_files(path):
+    with ZipFile(path) as archive:
+        return {name: checked_member(archive, 'gdmini-recorder-4.8/' + name, digest)
+                for name, digest in PIN['binaries'].items()}
+
+
+def check_plugin(archive, full):
+    checked_member(archive, SDK + 'tools/extension_api.json', PIN['api_sha256'])
+    checked_member(archive, SDK + 'build/toolchain.json', sha((HOME / 'build/toolchain.json').read_bytes()))
+    if full:
+        for name, digest in PIN['binaries'].items():
+            checked_member(archive, SDK + 'bin/' + name, digest)
+    elif any(name.startswith(SDK + 'bin/') for name in archive.namelist()):
+        raise ValueError('Expected the slim plugin without an embedded Recorder')
+
+
+def preflight(root, full):
+    toolcheck()
+    sdk = root / SDK
+    # A machine-wide SDK or API must not rescue an incomplete distribution.
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GDMINI_') and k not in ('PYTHONPATH', 'NODE_PATH')}
+    env.update(GDMINI_TOOLS=str(root / 'empty-tools'), GDMINI_TEMP=str(root), PYTHONUTF8='1')
+    config = root / 'gdmini.json'
+    deployment = root / 'published'
+    deployment.mkdir()
+    sentinel = deployment / 'keep.txt'
+    sentinel.write_bytes(b'previous build')
+    save(config, dict(target='module', physics='planck', renderer='canvas2d',
+                      output=dict(dir=deployment.as_posix())))
+    project = HOME / 'tests/meter'
+    cli = [sys.executable, '-B', '-X', 'utf8', sdk / 'build/cli.py', project,
+           '--godot-exe', STOCK, '--config', config]
+    if not full:
+        cli.extend(['--recorder', RECORDER])
+    dest = root / 'export'
+    for args, status in [(['--review'], 'checked'), (['--out', dest], 'built')]:
+        proc = subprocess.run([*cli, *args], cwd=sdk, env=env, stdout=subprocess.PIPE, timeout=240)
+        if proc.returncode:
+            raise RuntimeError(f'Unpacked CLI exited {proc.returncode}: {proc.stdout.decode("utf8", "replace")[-1500:]}')
+        report = json.loads(proc.stdout)
+        if report['status'] != status or report['issues'] or report['target'] != 'module':
+            raise AssertionError(report)
+        if list(deployment.iterdir()) != [sentinel] or sentinel.read_bytes() != b'previous build':
+            raise AssertionError('Review or explicit --out modified the configured deployment')
+    dual(project, dest / 'payload/game.mjs', cases['meter'])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('zip', type=Path)
+    parser.add_argument('--full', action='store_true', help='require and use the embedded Recorder')
+    parser.add_argument('--inspect', action='store_true', help='only check archive pins, never authorize upload')
+    parser.add_argument('--recorder-zip', type=Path, help='also verify the standalone release asset')
+    args = parser.parse_args()
+    if not __debug__:
+        parser.error('Python assertions must be enabled')
+    if args.recorder_zip:
+        recorder_files(args.recorder_zip)
+    with ZipFile(args.zip) as archive:
+        check_plugin(archive, args.full)
+        if args.inspect:
+            print('Checked archive pins only. Unpacked export and startup not verified.')
+            return
+        (HOME / '.work').mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=HOME / '.work', prefix='zip-') as tmp:
+            archive.extractall(tmp)
+            preflight(Path(tmp), args.full)
+    print('PASS', args.zip.name, 'pinned API, unpacked preflight, export and 60-tick Godot/JS comparison')
+
+
+if __name__ == '__main__':
+    main()

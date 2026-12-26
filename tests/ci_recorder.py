@@ -1,0 +1,56 @@
+"""Provision a fresh CI runner from a trusted Recorder ZIP or verify the restored cache."""
+import argparse
+import os
+from pathlib import Path
+import shutil
+import tempfile
+import urllib.request
+
+from ci_plugin import HOME, RECORDER, recorder_files, toolcheck
+
+
+def install(archive):
+    # Only write the two reviewed members, and only after both hashes match.
+    binaries = recorder_files(archive)
+    RECORDER.mkdir(parents=True, exist_ok=False)
+    for name, data in binaries.items():
+        (RECORDER / name).write_bytes(data)
+
+
+def prepare(optional, url, local):
+    if RECORDER.exists():
+        print('Verifying cached Recorder', RECORDER)
+    elif local:
+        install(Path(local))
+    elif url:
+        if not url.startswith('https://'):
+            raise ValueError('GDMINI_RECORDER_URL must be an HTTPS URL')
+        (HOME / '.work').mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=HOME / '.work') as tmp:
+            archive = Path(tmp) / 'recorder.zip'
+            with urllib.request.urlopen(url, timeout=120) as response, archive.open('wb') as output:
+                shutil.copyfileobj(response, output)
+            install(archive)
+    else:
+        hint = ('No pinned Recorder cache. Set GDMINI_RECORDER_URL to a standalone ZIP matching '
+                'build/toolchain.json or provide a local GDMINI_RECORDER_ZIP. See compat/README.md.')
+        if not optional:
+            raise SystemExit(hint)
+        message = 'SKIP Recorder-dependent tests and preview upload (not verified). ' + hint
+        print('::notice::' + message)
+        if os.getenv('GITHUB_STEP_SUMMARY'):
+            with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf8') as summary:
+                print(message, file=summary)
+        return False
+    # Check both paths with the same editor, ClassDB and Recorder pins.
+    toolcheck()
+    return True
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--optional', action='store_true', help='PR checks only. Never used for releases.')
+    ready = prepare(parser.parse_args().optional, os.getenv('GDMINI_RECORDER_URL'), os.getenv('GDMINI_RECORDER_ZIP'))
+    if os.getenv('GITHUB_OUTPUT'):
+        with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf8') as output:
+            print('ready=' + str(ready).lower(), file=output)

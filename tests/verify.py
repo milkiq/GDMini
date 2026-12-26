@@ -1,9 +1,9 @@
 """SDK contract tests. Run with python -X utf8 tests/verify.py. No uploads or phone."""
-import os,subprocess,sys,copy,time
+import argparse,copy,math,subprocess,sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'build'))
-from source import HOME,CACHE,save,read,sha,tempfile,shutil,extract,stage,toolcheck,Unsupported
-from cli import project_build,tree_hash,build_payload
+from source import HOME,CACHE,save,read,sha,tempfile,extract,stage,toolcheck,Unsupported
+from cli import project_build,tree_hash
 from link import link
 from dual import dual,cases,oracle
 from editor import verify_editor
@@ -16,8 +16,34 @@ def run(cmd):
     return text
 def source_hashes(folder):
     return {p.relative_to(folder).as_posix():sha(p.read_bytes()) for p in folder.rglob('*') if p.is_file() and '.godot' not in p.parts}
-def verify(out,records):
-    toolcheck()
+def load_holdout(folder,required=False):
+    folder=folder.resolve()
+    game=folder/'game'
+    oracle_path=folder/'oracle.json'
+    if not required and not game.exists() and not oracle_path.exists():
+        return None
+    missing=[str(p) for p in (game/'project.godot',oracle_path) if not p.is_file()]
+    if missing:
+        raise ValueError('Missing holdout input: '+', '.join(missing)+
+                         '. Supply a trusted game/ project and its oracle.json together, then run '
+                         'python -B -X utf8 tests/verify.py --holdout <folder>')
+    try:queries=read(oracle_path)
+    except ValueError as exc:raise ValueError(f'Invalid {oracle_path}: {exc}') from exc
+    if not (isinstance(queries,dict) and type(queries.get('ticks')) is int and queries['ticks']>0
+            and isinstance(queries.get('checks'),list) and queries['checks'] and
+            all(isinstance(c,dict) and all(isinstance(c.get(k),str) and c[k] for k in ('node','key'))
+                and type(c.get('value')) in (int,float) and math.isfinite(c['value']) for c in queries['checks'])):
+        raise ValueError(f'Invalid {oracle_path}: provide positive ticks and nonempty numeric checks as in tests/dual.py')
+    return game,queries
+
+def verify(out,records,holdout=None):
+    fixture=load_holdout(holdout or HOME/'holdout',required=holdout is not None)
+    try:toolcheck()
+    except Unsupported as exc:
+        raise ValueError(f'{exc}. Run npm run setup:godot and python -B -X utf8 tests/ci_recorder.py '
+                         'with GDMINI_RECORDER_ZIP set to a matching ZIP (see compat/README.md).') from exc
+    if not (HOME/'node_modules/typescript/lib/tsc.js').is_file():
+        raise ValueError('Install Node.js and run npm ci in the repository root.')
     out=out.resolve()
     out.mkdir(exist_ok=False,parents=True);records.mkdir(parents=True,exist_ok=True)
     # Rebuild TypeScript declarations and JS, then include both in the freeze check.
@@ -67,12 +93,18 @@ def verify(out,records):
     check(read(out/'modern-douyin/payload/game.json')['deviceOrientation']=='portrait','wrong orientation')
     verify_editor(src,out/'modern-douyin/export.zip',records/'editor-modern.json')
     result['modern_editor_matches_cli']=True
-    src=HOME/'holdout/game'
-    v=build('held-out-repeat',src)
-    v['dual']=dual(src,out/'held-out-repeat/payload/game.mjs',read(HOME/'holdout/oracle.json'))
-    if result['same_sdk_as_release']:
-        check(v['archive']==first['staged_inputs'][0]['archive'],'different zip after repeat')
-        result['repeat_same_archive']=True
+    if fixture is None:
+        reason='Optional holdout not verified. Provide game/ and oracle.json with --holdout <folder>.'
+        result['holdout']=dict(status='not_run',reason=reason)
+        print('SKIP held-out-repeat:',reason,flush=True)
+    else:
+        src,queries=fixture
+        v=build('held-out-repeat',src)
+        v['dual']=dual(src,out/'held-out-repeat/payload/game.mjs',queries)
+        if result['same_sdk_as_release']:
+            check(v['archive']==first['staged_inputs'][0]['archive'],'different zip after repeat')
+            result['repeat_same_archive']=True
+        result['holdout']=dict(status='pass')
     v=build('textures',HOME/'tests/textures','browser')
     check(len([name for name in v['files'] if name.startswith('assets/')])==1,'PNG was duplicated')
     check('dist/sprite.js' in v['modules'] and 'dist/character.js' not in v['modules'],'wrong sprite dependencies')
@@ -133,6 +165,15 @@ def verify(out,records):
     print('PASS',pin,len(result['cases']),'builds',len(result['negative']),'negative projects',len(result['mutations']),'mutations')
 if __name__=='__main__':
     if not __debug__:raise SystemExit('Assertions required')
-    if len(sys.argv)==3:verify(Path(sys.argv[1]),Path(sys.argv[2]))
-    else:
-        with tempfile.TemporaryDirectory(dir=CACHE) as d:verify(Path(d)/'out',Path(d)/'records')
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('out',type=Path,nargs='?')
+    parser.add_argument('records',type=Path,nargs='?')
+    parser.add_argument('--holdout',type=Path,help='Require a trusted directory containing game/project.godot and oracle.json')
+    args=parser.parse_args()
+    if bool(args.out)!=bool(args.records):parser.error('supply both out and records')
+    try:
+        if args.out:verify(args.out,args.records,args.holdout)
+        else:
+            (HOME/'.work').mkdir(exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=HOME/'.work') as d:verify(Path(d)/'out',Path(d)/'records',args.holdout)
+    except ValueError as exc:parser.error(str(exc))

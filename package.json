@@ -21,7 +21,11 @@
     "build:plugin:full": "npm run build && python -X utf8 build/package_plugin.py --with-recorder --out .work/plugin-dist",
     "test:boundaries": "node tests/boundaries.mjs",
     "test:unit": "npm run build && node tests/unit.mjs",
-    "test:all": "npm run build && node tests/boundaries.mjs && node tests/unit.mjs && node --test tests/p5_bench.test.cjs && python -X utf8 tests/p5_manifest_guards.py",
+    "test:guards": "python -B -X utf8 tests/p5_manifest_guards.py && python -B -X utf8 tests/ci_guards.py",
+    "test:all": "npm run build && node tests/boundaries.mjs && node tests/unit.mjs && node tests/p6_script_runtime.mjs && npm run test:guards",
+    "test:godot": "python -B -X utf8 tests/p6_colors.py && python -B -X utf8 tests/p6_audio_clock.py",
+    "test:native": "python -B -X utf8 tests/ci_native.py",
+    "test:release": "npm run test:guards && python -B -X utf8 compat/p6_ci.py",
     "test:smoke": "python -X utf8 build/setup_tools.py smoke",
     "inspect": "python -X utf8 build/cli.py --help"
   },

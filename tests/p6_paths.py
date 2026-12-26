@@ -13,23 +13,23 @@ func go():
     for lamp in rack.get_children():
         lamp.light()
         result.append([lamp.ran,lamp.starts,lamp.ends,lamp.bulb.position.x if lamp.bulb else null,
-            lamp.present("Beacon"),lamp.present("../Left"),lamp.present("Missing")])
+            lamp.present("Beacon"),lamp.present("../Left"),lamp.present("Missing"),
+            lamp.present("/root"),lamp.present("/root/Rack/Left/Beacon"),lamp.present("/root/Private")])
     FileAccess.open("res://.godot/probe.json",FileAccess.WRITE).store_string(JSON.stringify(result))
     quit()
 """
 JS="""
+import assert from 'node:assert/strict'
 const issues=[]
 const display={width:320,height:180,onScriptError:issue=>issues.push(issue)}
 const rack=pkg.entryNode(pkg.createGame(undefined,undefined,display).tree.root)
 const rows=rack.get_children().map(lamp=>{
   lamp.light()
-  for(const bad of ['/root/Private','Beacon:visible','%']){
-    let rejected=false
-    try{lamp.present(bad)}catch(e){rejected=/relative node path/.test(e.message)}
-    if(!rejected)throw Error('unexpected lookup '+bad)
-  }
+  for(const bad of ['/external','/rooted/Private','res://rack.tscn','Beacon:visible','%'])
+    assert.throws(()=>lamp.present(bad),{name:'TypeError',message:/scene node path/},bad)
   return [lamp.ran,lamp.starts,lamp.ends,lamp.bulb?.position.x??null,
-          lamp.present('Beacon'),lamp.present('../Left'),lamp.present('Missing')]
+          lamp.present('Beacon'),lamp.present('../Left'),lamp.present('Missing'),
+          lamp.present('/root'),lamp.present('/root/Rack/Left/Beacon'),lamp.present('/root/Private')]
 })
 console.log(JSON.stringify({rows,issues}))
 """
@@ -58,7 +58,8 @@ def run(out):
     expected=read(fixture/'.godot/probe.json')
     actual=replay(dest/'payload/game.mjs',JS)
     save(dest/'actual.json',actual)
-    assert actual['rows']==expected==[[True,1,1,9,True,True,False],[True,1,0,None,False,True,False]],(expected,actual)
+    assert actual['rows']==expected==[[True,1,1,9,True,True,False,True,True,False],
+                                      [True,1,0,None,False,True,False,True,True,False]],(expected,actual)
     assert [e['code'] for e in actual['issues']]==['NODE_NOT_FOUND','NODE_NOT_FOUND','NULL_RECEIVER'],actual
     for mode in ('strict','no-target'):
         source=deepcopy(raw)
