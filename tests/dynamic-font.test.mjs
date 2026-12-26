@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {execFileSync} from 'node:child_process'
 import {buildSync} from 'esbuild'
 import {fileURLToPath} from 'node:url'
 import {Button,Label,ViewportMapping,WebGL2Renderer,setTextMeasurer} from '@gdmini/engine2d'
@@ -31,6 +32,10 @@ function surfaces(width){
   }
   return {measured,painted,drawn,create,canvas:{width:64,height:64,getContext:()=>screen}}
 }
+
+test('font jobs keep literals without output slots and scope case conversions to their package',()=>{
+  execFileSync('python',['-B','-X','utf8','tests/p6_packages.py'],{cwd:new URL('../',import.meta.url),stdio:'pipe'})
+})
 
 test('host disposal in either order preserves other live measurers and restores the default',t=>{
   setTextMeasurer(()=>5)

@@ -58,7 +58,10 @@ def optional_lines(events):
                 c = event['constant']
                 if c['t'] == 'String' and isinstance(c.get('v'), str) and not c['v'].startswith(('res://', 'uid://')):
                     result.update(c['v'].split('\n'))
-                    literals[event['out']] = c['v']
+                    # Compact records contribute text even when there is no
+                    # constant slot to follow through a later case conversion.
+                    if (slot := event.get('out')) is not None:
+                        literals[slot] = c['v']
             elif event['op'] == 'write_call_builtin_type' and event.get('method') in ('to_upper', 'to_lower'):
                 # Preserve TextServer metrics for predictable case conversions.
                 # Leave Unicode mapping to Godot's per-code-point rules.
