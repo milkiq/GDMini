@@ -313,7 +313,7 @@ def _first_diff(a,b,path='$'):
         return f'{path}: official={sa} vs recorder={sb}'
     return None
 
-def extract(project, trusted_plugins=False, script_roots=(), resource_scope=None, import_settings=None):
+def extract(project, trusted_plugins=False, script_roots=(), resource_scope=None, import_settings=None, *, discovery=None):
     if import_settings is not None:
         check(trusted_plugins,'IMPORT_SETTINGS','--import-settings','requires --trusted-plugins')
     if resource_scope is not None:
@@ -352,6 +352,7 @@ def extract(project, trusted_plugins=False, script_roots=(), resource_scope=None
         # operand. The number of possible rounds is bounded by actual files.
         while True:
             save(src/'.godot/gdmini-request.json',dict(persistent=persistent,extra=sorted(extra),codecs=codecs,
+                                                       discover_classes=discovery is not None,
                                                        runtime_tools=trusted_plugins,input_defaults=sorted(ui_defaults),
                                                        resource_settings=sorted(requested_resources),
                                                        property_types=sorted(requested_properties),
@@ -392,8 +393,7 @@ def extract(project, trusted_plugins=False, script_roots=(), resource_scope=None
             compiled=[r for r in compiled if r['path'] in scene['scripts']]
             check(all(r['format']==PIN['protocol'] for r in compiled),'PROTOCOL','scripts','protocol '+str(PIN['protocol']))
             # Auto-discover project data resources referenced by formatted res://%s / res://%d templates
-            if not explicit_scope:
-                before_auto=len(auto_res)
+            if not explicit_scope or discovery is not None:
                 for r in compiled:
                     for ev in r['events']:
                         if ev['op'] not in ('add_or_get_constant','add_local_constant'):continue
@@ -408,11 +408,13 @@ def extract(project, trusted_plugins=False, script_roots=(), resource_scope=None
                                     pat=re.compile('^'+'.+'.join(re.escape(p) for p in parts)+'$')
                                     for pf in proj_files_rel:
                                         if pat.match(pf):auto_res.add(pf)
-                if auto_res:
+                if auto_res and not explicit_scope and discovery is None:
                     resource_scope=dict(version=1,resources=sorted(auto_res),includeLinked=False)
+            if discovery is not None:
+                discovery.update(templates=sorted(auto_res), records=compiled, scene=scene)
             if resource_scope:
                 scene['resourceScope']=resource_scope
-            if trusted_plugins or resource_scope and 'dynamicMethods' in resource_scope:
+            if discovery is None and (trusted_plugins or resource_scope and 'dynamicMethods' in resource_scope):
                 from p6_script_profile import profile_program
                 from p6_script_resources import requested_settings,bind_loads
                 from registry import Registry
@@ -436,7 +438,7 @@ def extract(project, trusted_plugins=False, script_roots=(), resource_scope=None
             properties=requested_native(compiled)
             loaded=set(scene['scenes'])|set(scene['textures'])|set(scene['rectangles'])|set(scene.get('catalog',{}))|set(scene['scripts'])
             added=set()
-            for _,where,key,usage in references(compiled,scene.get('resourceSettings'),resource_scope):
+            for _,where,key,usage in references(compiled,scene.get('resourceSettings'),resource_scope,discover=discovery is not None):
                 if scene['aliases'].get(key,key) in loaded:continue
                 check(key not in extra,'MISSING_RESOURCE',where,key)
                 if key.startswith('res://'):

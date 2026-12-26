@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -74,6 +75,35 @@ def preflight(root, full):
                 or sentinel.read_bytes() != b'previous build' or previous_zip.read_bytes() != b'previous archive'):
             raise AssertionError('Review or explicit --out modified the config or previous deployment')
     dual(project, dest / 'payload/game.mjs', cases['meter'])
+    # Exercise adaptation entirely from the extracted SDK, including an
+    # unconfigured dynamic load and a real reviewed, additive write.
+    game = root/'dynamic'
+    game.mkdir()
+    for name in ('project.godot','entry.gd','entry.tscn','leaf.tscn'):
+        shutil.copyfile(HOME/'tests/p6_script_scope'/name, game/name)
+    cli[cli.index(project)] = game
+    def invoke(*args, expected=0):
+        proc = subprocess.run([*cli,*args], cwd=sdk, env=env, capture_output=True, timeout=240)
+        assert proc.returncode==expected,(proc.stdout[-1000:],proc.stderr[-1000:])
+        return json.loads(proc.stdout or proc.stderr)
+    assert invoke('--install-skill')['status']=='installed'
+    skill=game/'.agents/skills/gdmini-adapt'
+    for doc in (HOME/'skills/gdmini-adapt').rglob('*.md'):
+        assert (skill/doc.relative_to(HOME/'skills/gdmini-adapt')).read_bytes()==doc.read_bytes()
+    scope=game/'gdmini.resources.json'
+    report=invoke('--scan-dependencies')
+    assert [s['operation'] for s in report['sites']]==['load','ResourceLoader.load']
+    assert not scope.exists() and any(c['value']=='res://leaf.tscn' for c in report['candidates'])
+    proposal=root/'proposal.json'
+    report['draft']=dict(version=1,resources=['res://missing.tscn'])
+    save(proposal,report)
+    assert invoke('--apply-scan',proposal,expected=2)['status']=='blocked' and not scope.exists()
+    report['draft']=dict(version=1,resources=['res://leaf.tscn'])
+    save(proposal,report)
+    applied=invoke('--apply-scan',proposal)
+    assert applied['status']=='checked' and Path(applied['applied'])==scope and json.loads(scope.read_bytes())==report['draft']
+    assert invoke('--apply-scan',proposal,expected=2)['code']=='SCAN_CONFLICT'
+    assert sentinel.read_bytes()==b'previous build' and previous_zip.read_bytes()==b'previous archive'
 
 
 def main():

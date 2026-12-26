@@ -150,6 +150,11 @@ static func explain_issue(issue: Dictionary) -> String:
             hint = "建议：工程使用了已禁用的功能模块，请移除对应的 --without 禁用项。"
         "IMAGE_OPTIMIZE_TOOL":
             hint = "建议：启用图片交付压缩需要 Python 安装 Pillow（pip install pillow），或留空图片压缩参数关闭此功能。"
+    var advice: Dictionary = issue.get("diagnosis", {})
+    if advice.has("hint"):
+        hint = "建议：" + str(advice.hint)
+    if advice.has("example"):
+        hint += "\n  " + str(advice.file) + " 示例（请替换为实际值并合并）\n" + JSON.stringify(advice.example, "  ")
     var lines := PackedStringArray()
     lines.append("[%s] %s%s" % [code, where, "" if feature.is_empty() else " (" + feature + ")"])
     if not detail.is_empty():

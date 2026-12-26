@@ -46,6 +46,22 @@
 - 静态路径缺失会发出警告，`open` 返回 `null`，`get_file_as_string` 返回空串。清单文件缺失、读取被排除的文件、动态读取没有清单或无法确认只读模式时，构建会报错。
 - 动态读取只接受 `dataFiles` 中的精确路径。可先用 `FileAccess.file_exists(path)` 判断，直接读取未声明路径会抛出 `TypeError`。可在 `report/linked.json` 的 `data_files` 中核对入包路径、正文和字节数。
 
+### 4. 扫描动态依赖与 AI 辅助适配
+
+在「分包与资源压缩 → 高级工程选项」点击「自动扫描生成」，查看调用位置、筛选候选并勾选运行时需要的目标。右侧可以复制完整 JSON。点击「预检通过后合并写入」仅更新动态清单，默认写入 `gdmini.resources.json`。扫描后清单被修改时请重新扫描。导入会执行工程代码，请仅对可信工程使用，第三方编辑器插件需要单独确认信任。
+
+安装版的命令行示例（从游戏工程根目录运行，替换官方编辑器路径，轻量包另加 `--recorder` 指定 Recorder）：
+
+```sh
+python -B -X utf8 addons/gdmini/sdk/build/cli.py . --godot-exe "EDITOR" --scan-dependencies
+python -B -X utf8 addons/gdmini/sdk/build/cli.py . --godot-exe "EDITOR" --apply-scan ../scan.json
+python -B -X utf8 addons/gdmini/sdk/build/cli.py . --install-skill
+```
+
+有统一配置时两条扫描相关命令都加 `--config gdmini.json`。将首次输出保存为工程外 UTF-8 JSON，核对候选后修改其中的 draft，再运行第二条命令。无法可靠推断时 draft 可能为 null，需根据实际调用补全。详情见[动态依赖速查](skills/gdmini-adapt/references/dynamic-dependencies.md)。
+
+构建台可将 [gdmini-adapt](skills/gdmini-adapt/SKILL.md) 安装到工程的 `.agents/skills/`，已有目录不会被覆盖。也可以直接复制提示词，让编码助手读取随插件分发的指引。
+
 ## 从源码构建与测试
 
 ```bash

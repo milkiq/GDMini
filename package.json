@@ -1,6 +1,6 @@
 {
   "name": "@gdmini/engine2d",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Godot 4.8 2D mini-game runtime and exporter for Douyin, WeChat, TapTap, and Web",
   "license": "MIT",
   "private": true,

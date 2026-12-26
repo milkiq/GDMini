@@ -55,6 +55,9 @@ var trusted_chk := CheckBox.new()
 var touch_edit := LineEdit.new()
 var resources_edit := LineEdit.new()
 var import_edit := LineEdit.new()
+var scan_btn := Button.new()
+const DependencyDialog = preload("res://addons/gdmini/dependency_dialog.gd")
+const SKILL_PATH := "skills/gdmini-adapt/SKILL.md"
 
 # Tab 4: Preflight & Logs
 var log_box := TextEdit.new()
@@ -532,7 +535,39 @@ func _build_packages_tab() -> Control:
         r.add_child(b)
         _form_row(sec3, item[0], r)
 
+    scan_btn.text = "自动扫描生成…"
+    scan_btn.tooltip_text = "仅对可信工程执行。使用当前表单扫描并预览，确认后预检，通过才写入清单。"
+    scan_btn.pressed.connect(_start_job.bind("scan"))
+    _form_row(sec3, "动态依赖", scan_btn)
+    var actions := HBoxContainer.new()
+    for item in [["安装 Skill 到当前工程", _install_skill], ["复制适配提示词", _copy_prompt], ["打开适配文档", _open_docs]]:
+        var button := Button.new()
+        button.text = item[0]
+        button.pressed.connect(item[1])
+        actions.add_child(button)
+    _form_row(sec3, "AI 适配", actions)
+
     return pair[0]
+
+func _copy_prompt():
+    DisplayServer.clipboard_set("请阅读 addons/gdmini/sdk/" + SKILL_PATH + "，按该 Skill 为当前工程适配 GDMini 小游戏导出。先读取现有配置并预检，扫描动态依赖，按需增量合并。不要修改插件、擅自开启信任或放宽校验。验证后报告改动、包体、测试及剩余风险。")
+    _set_banner("ok", "已复制适配提示词。")
+
+func _open_docs():
+    var doc := Locator.resolve_sdk_root().path_join(SKILL_PATH)
+    if not FileAccess.file_exists(doc) or OS.shell_open(doc) != OK:
+        _set_banner("error", "无法打开文档，请检查 SDK 或 Markdown 文件关联。")
+
+func _install_skill():
+    var cli := Locator.cli_path()
+    if cli.is_empty():
+        _set_banner("error", "未找到 SDK。")
+        return
+    var info := _exec_cli(PackedStringArray(["-X","utf8",cli,ProjectSettings.globalize_path("res://"),"--install-skill"]), "")
+    if info.status == "installed":
+        _set_banner("ok", "已安装到 " + str(info.path))
+    else:
+        _set_banner("error", Locator.explain_issue(info.issues[0]))
 
 func _build_log_tab() -> Control:
     var box := VBoxContainer.new()
@@ -1116,6 +1151,8 @@ func _prepare_cli_args(mode: String) -> PackedStringArray:
     ])
     if mode == "review":
         args.append("--review")
+    elif mode == "scan":
+        args.append("--scan-dependencies")
     return args
 
 func _run_review():
@@ -1124,24 +1161,41 @@ func _run_review():
 func _run_build():
     _start_job("build")
 
-func _start_job(mode: String):
+func _start_job(mode: String, request: Dictionary = {}):
     if worker != null or _config_revision.is_empty():
         return
     var args := _prepare_cli_args(mode)
     if args.is_empty():
         return
-    var draft := _prepare_config(mode)
+    var draft := _prepare_config("build" if mode == "build" else "review")
     if draft.is_empty():
         return
     args.append_array(PackedStringArray(["--config", draft]))
+    var proposal := ""
+    if mode == "apply":
+        var file := FileAccess.create_temp(FileAccess.WRITE, "gdmini-scan-", "json", true)
+        if file != null:
+            proposal = file.get_path_absolute()
+            var written := file.store_string(JSON.stringify(request))
+            file.close()
+            if not written:
+                DirAccess.remove_absolute(proposal)
+                proposal = ""
+        if proposal.is_empty():
+            DirAccess.remove_absolute(draft)
+            _set_banner("error", "无法写入临时清单。")
+            return
+        args.append_array(PackedStringArray(["--apply-scan", proposal]))
     worker_mode = mode
     report_tree.clear()
     log_box.text = "执行命令：python " + " ".join(args) + "\n正在导入场景、编译 GDScript 并计算分包体积，请稍候..."
-    _set_banner("busy", "正在执行预检..." if mode == "review" else "正在构建小游戏产物，请稍候...")
+    _set_banner("busy", "正在执行%s，请稍候…" % _job_label())
     tabs.current_tab = 3
     _set_busy(true)
     worker = Thread.new()
-    if worker.start(_exec_cli.bind(args, draft)) != OK:
+    if worker.start(_exec_cli.bind(args, draft, proposal)) != OK:
+        if not proposal.is_empty():
+            DirAccess.remove_absolute(proposal)
         DirAccess.remove_absolute(draft)
         worker = null
         _set_busy(false)
@@ -1154,11 +1208,17 @@ func _set_busy(busy: bool):
     save_btn.disabled = busy or _config_revision.is_empty()
     review_btn.disabled = save_btn.disabled
     build_btn.disabled = save_btn.disabled
+    scan_btn.disabled = save_btn.disabled
 
-static func _exec_cli(args: PackedStringArray, draft: String) -> Dictionary:
+func _job_label() -> String:
+    return {"scan":"动态扫描", "apply":"清单预检", "review":"预检"}.get(worker_mode, "构建")
+
+static func _exec_cli(args: PackedStringArray, draft: String, proposal := "") -> Dictionary:
     var output: Array = []
     var rc := OS.execute("python", args, output, true)
-    DirAccess.remove_absolute(draft)
+    for path in [draft, proposal]:
+        if not path.is_empty():
+            DirAccess.remove_absolute(path)
     var text := "\n".join(output)
     var lines := text.split("\n")
     for i in range(lines.size() - 1, -1, -1):
@@ -1188,12 +1248,26 @@ func _exit_tree():
 
 func _show_result(info: Dictionary):
     report_tree.clear()
+    if info.get("status") == "scanned":
+        var dialog := DependencyDialog.new()
+        add_child(dialog)
+        dialog.setup(info)
+        dialog.apply_requested.connect(func(request): _start_job("apply", request))
+        dialog.popup_centered_clamped(Vector2i(980, 650))
+        log_box.text = str(info.coverage) + "\n" + JSON.stringify(info.sites, "  ")
+        _set_banner("ok", "扫描完成，发现 %d 处调用。确认前不会写入工程。" % info.sites.size())
+        if info.get("importSuggestion") is Dictionary:
+            log_box.text += "\n可选导入建议（请先核实插件设置，未自动应用）\n" + JSON.stringify(info.importSuggestion, "  ")
+        return
     var root := report_tree.create_item()
     var ok: bool = str(info.get("status", "")) in ["checked", "built"]
     var lines := PackedStringArray()
     if ok:
         var summary := "%s / %s / %s" % [str(info.get("target", "")), str(info.get("renderer", "")), str(info.get("physics", "planck"))]
-        if info.has("deploy_dir"):
+        if info.has("applied"):
+            lines.append("✓ 预检通过，已写入 " + str(info.applied))
+            _set_banner("ok", "已合并动态清单。请验证运行时调用，新增场景后可再次扫描。")
+        elif info.has("deploy_dir"):
             last_deploy_dir = str(info.deploy_dir)
             lines.append("✓ 构建成功！[%s]" % summary)
             lines.append("输出目录：" + last_deploy_dir)
@@ -1205,7 +1279,9 @@ func _show_result(info: Dictionary):
             _set_banner("ok", "预检通过（%s），可直接点击「一键构建小游戏」。" % summary)
     else:
         var issues: Array = info.get("issues", [])
-        lines.append("✗ %s失败（共 %d 项阻塞错误）：" % ["预检" if worker_mode == "review" else "构建", issues.size()])
+        lines.append("✗ %s失败（共 %d 项阻塞错误）：" % [_job_label(), issues.size()])
+        if info.get("importSuggestion") is Dictionary:
+            lines.append("可选导入建议（请先核实插件设置，未自动应用）\n" + JSON.stringify(info.importSuggestion, "  "))
         for issue in issues:
             if issue is Dictionary:
                 lines.append(Locator.explain_issue(issue))
@@ -1214,7 +1290,7 @@ func _show_result(info: Dictionary):
                 row.set_text(3, str(issue.get("where", "")) + "  " + str(issue.get("detail", "")))
                 row.set_custom_color(0, Color.CORAL)
         var first_code := str(issues[0].get("code", "BUILD_ERROR")) if issues.size() > 0 and issues[0] is Dictionary else "ERROR"
-        _set_banner("error", "%s失败 [%s]，请查看下方中文诊断与修复建议。" % ["预检" if worker_mode == "review" else "构建", first_code], true)
+        _set_banner("error", "%s失败 [%s]，请查看下方中文诊断与修复建议。" % [_job_label(), first_code], true)
 
     var warns: Array = info.get("warnings", [])
     if not warns.is_empty():

@@ -32,8 +32,9 @@ def resource_scope(spec):
                                               'dynamicProperties','scriptMetadata','dynamicClasses'}
           and type(spec.get('version')) is int and spec['version']==1
           and type(spec.get('includeLinked',False)) is bool and type(spec.get('resources',[])) is list
-          and type(spec.get('dataFiles',[])) is list and (spec.get('resources') or spec.get('dataFiles')),
-          'RESOURCE_SCOPE',where,'expected version 1 and a nonempty resources or dataFiles array')
+          and type(spec.get('dataFiles',[])) is list and (spec.get('resources') or spec.get('dataFiles')
+          or 'dynamicMethods' in spec or 'dynamicProperties' in spec),
+          'RESOURCE_SCOPE',where,'expected version 1 and resources, dataFiles or a reflection declaration')
     keys=set()
     for key in spec.get('resources',[]):
         valid_path(key,where)

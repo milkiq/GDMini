@@ -6,6 +6,7 @@ from publish import destinations,publish
 from emit import compile_js
 from distribution import arrange,measure,enforce
 from project_config import TARGETS,SETTINGS,browser_color,read_config,renderer_for
+from diagnostics import explain
 import argparse,re,zipfile,sys
 
 def _clean_timeout(raw):
@@ -73,7 +74,7 @@ def host_config(target,output,ir,packages,platform_cfg=None):
         # TapTap's build checker also requires an explicit project root.
         save(output/'package.json',dict(private=True,sideEffects=True))
 
-def tree_hash(roots=('engine','build','features','hosts','addons','dist','templates')):
+def tree_hash(roots=('engine','build','features','hosts','addons','dist','templates','skills')):
     result={}
     for name in roots:
         root=HOME/name
@@ -226,6 +227,7 @@ def project_build(src,work,target,disabled=(),only_check=False,seed=None,touch_l
                     info['modules']=read(report/'modules.json')
                     info['status']='built'
     except Unsupported as err:info['issues'].append(err.issue)
+    info['issues']=[explain(i) for i in info['issues']]
     save(report/'result.json',info)
     return info
 def _resolve_opt_path(project,raw):
@@ -257,6 +259,9 @@ def main():
     p.add_argument('--without',action='append',default=[],metavar='FEATURE')
     p.add_argument('--zip-out',type=Path,help='optional .zip archive emitted alongside --deploy-dir')
     dest=p.add_mutually_exclusive_group(required=False)
+    dest.add_argument('--scan-dependencies',action='store_true',help='report dynamic sites, candidates and optional draft JSON without writing')
+    dest.add_argument('--apply-scan',type=Path,help='review a scan report with an edited draft, merge only on success')
+    dest.add_argument('--install-skill',action='store_true',help='install gdmini-adapt into the project .agents/skills, never overwrite')
     dest.add_argument('--out',type=Path,help='new external build directory (contains payload/, report/, export.zip)')
     dest.add_argument('--deploy-dir',type=Path,help='deploy into a new, empty or previously managed GDMini directory')
     dest.add_argument('--zip',type=Path,help='editor export, replace selected archive only after success')
@@ -265,6 +270,10 @@ def main():
     ucfg=read_config(a.config) if a.config is not None else {}
     configure_tools(str(a.godot_exe) if a.godot_exe else None,str(a.recorder) if a.recorder else None)
     proj=a.project.resolve()
+    if a.install_skill:
+        from discovery import install
+        print(json.dumps(install(proj)))
+        return 0
     target=a.target or ucfg.get('target') or 'browser'
     renderer=renderer_for(target,a.renderer or ucfg.get('renderer') or 'canvas2d')
     physics=a.physics or ucfg.get('physics') or 'planck'
@@ -272,7 +281,8 @@ def main():
     trusted_plugins=a.trusted_plugins or opts.get('trusted_plugins',False)
     single_package=a.single_package or opts.get('single_package',False)
     touch_layout=a.touch_layout or _resolve_opt_path(proj,opts.get('touch_layout'))
-    resources=a.resources or _resolve_opt_path(proj,opts.get('resources'))
+    raw_resources=opts.get('resources','').strip()
+    resources=a.resources or (proj/raw_resources.removeprefix('res://') if raw_resources else None)
     import_settings=a.import_settings or _resolve_opt_path(proj,opts.get('import_settings'))
     platform_cfg=ucfg.get('platforms',{}).get(target)
     rules_override=None
@@ -281,6 +291,20 @@ def main():
         rules_override=ucfg.get('packages')
     declared=proj/'gdmini.resources.json'
     if resources is None and declared.is_file():resources=declared
+    if a.scan_dependencies or a.apply_scan:
+        import discovery
+        if a.check or a.zip_out:p.error('scan and apply cannot be combined with --check or --zip-out')
+        path=(resources or declared).absolute()
+        if a.scan_dependencies:
+            default_import=proj/'gdmini.import.json'
+            result=discovery.scan(proj,path,trusted_plugins,import_settings or (default_import if default_import.is_file() else None))
+            result['issues']=[explain(i) for i in result['issues']]
+            print(json.dumps(result))
+            return 2 if result['issues'] else 0
+        from project_config import _unique_keys
+        request=json.loads(a.apply_scan.read_text('utf-8-sig'),object_pairs_hook=_unique_keys)
+        proposed=discovery.verify_request(proj,path,request)
+        a.review=True
     default_pkg=proj/'gdmini.packages.json'
     if packages is None and rules_override is None and not single_package and default_pkg.is_file():packages=default_pkg
     deploy_dir=a.deploy_dir
@@ -298,12 +322,19 @@ def main():
     if a.zip and a.check:p.error('use --out or --review for checks')
     if a.zip_out and not deploy_dir and not a.review:p.error('--zip-out requires a deployment directory')
     def run(work):
+        scope=resources
+        if a.apply_scan:
+            scope=Path(work)/'proposed.json'
+            save(scope,proposed)
         info=project_build(proj,work,target,a.without,a.check,a.seed,touch_layout,renderer,packages,
-                           trusted_plugins,resources,import_settings,physics,platform_cfg,rules_override)
+                           trusted_plugins,scope,import_settings,physics,platform_cfg,rules_override)
+        if a.apply_scan and info['status']=='checked':
+            discovery.commit(proj,path,request)
+            info['applied']=str(path)
         if a.review or deploy_dir:
             layout=Path(work)/'report/packages.json'
             if a.review:
-                info={k:info[k] for k in ('status','target','renderer','physics','issues','warnings','resource_scope','script_profile','import_settings') if k in info}
+                info={k:info[k] for k in ('status','target','renderer','physics','issues','warnings','resource_scope','script_profile','import_settings','applied') if k in info}
             if layout.exists():info['layout']=read(layout)
         return info
     if a.out:
@@ -330,4 +361,6 @@ def main():
 if __name__=='__main__':
     try:sys.exit(main())
     except Unsupported as e:
-        print(json.dumps(e.issue,ensure_ascii=True),file=sys.stderr);sys.exit(2)
+        print(json.dumps(explain(e.issue),ensure_ascii=True),file=sys.stderr);sys.exit(2)
+    except (OSError,ValueError,RecursionError,subprocess.TimeoutExpired) as e:
+        print(json.dumps(dict(code='CLI_INPUT',where='cli.py',detail=str(e))),file=sys.stderr);sys.exit(2)

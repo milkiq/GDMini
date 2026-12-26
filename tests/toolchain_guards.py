@@ -72,7 +72,7 @@ class Packaging(Tools):
         super().setUp()
         write(self.home / 'package.json', '{"version":"1.10.0"}')
         write(self.plugin / 'plugin.cfg', '[plugin]\nname="GDMini"\nversion="0"\n')
-        for name in ('plugin.gd', 'sdk_locator.gd', 'workbench.gd', 'platform.gd'):
+        for name in ('plugin.gd', 'sdk_locator.gd', 'workbench.gd', 'dependency_dialog.gd', 'platform.gd'):
             write(self.plugin / name)
         for name in ('Godot-MIT.txt', 'dist/index.js', 'build/cli.py', 'node_modules/planck/package.json',
                      'node_modules/planck/dist/planck.mjs', 'node_modules/@dimforge/rapier2d/package.json',

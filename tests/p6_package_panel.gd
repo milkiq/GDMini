@@ -157,6 +157,36 @@ func check_packages():
     panel.main_budget_edit.clear()
     must(panel._save_config(), "save valid policy")
 
+func check_discovery():
+    var manifest := "res://gdmini.resources.json"
+    var report := {"coverage":"test","path":manifest,"revision":"missing","existing":{},
+        "sites":[],"draft":null,"status":"scanned","candidates":[
+            {"kind":"dynamicProperties","path":"res://entry.gd","value":"points","reason":"test"},
+            {"kind":"dynamicMethods","value":"score","reason":"test"}]}
+    panel._show_result(report)
+    var dialog = panel.get_child(-1)
+    must(dialog.get_ok_button().disabled, "empty scope offered")
+    for item in dialog.choices.get_root().get_children():
+        item.set_checked(0, true)
+    dialog._refresh()
+    must(dialog.draft.dynamicProperties["res://entry.gd"] == ["points"] and
+        dialog.draft.dynamicMethods == ["score"] and not dialog.get_ok_button().disabled, "preview")
+    dialog.canceled.emit()
+    await process_frame
+    must(not FileAccess.file_exists(manifest), "cancel wrote a scope")
+    panel.scan_btn.pressed.emit()
+    await wait_for_job()
+    dialog = panel.get_child(-1)
+    must(dialog is ConfirmationDialog and dialog.report.status == "scanned", "scan failed")
+    dialog.canceled.emit()
+    must(not FileAccess.file_exists(manifest), "scan wrote to project")
+    var scope := {"version":1, "resources":["res://reef/lagoon.tscn"]}
+    panel._start_job("apply", {"path":dialog.report.path, "revision":dialog.report.revision, "draft":scope})
+    await wait_for_job()
+    must(FileAccess.file_exists(manifest) and panel.log_box.text.contains("已写入"), "apply did not save")
+    must(JSON.parse_string(FileAccess.get_file_as_string(manifest)).resources == scope.resources, "wrong manifest")
+    DirAccess.remove_absolute(ProjectSettings.globalize_path(manifest))
+
 func run():
     write_config('{"version":')
     panel = load("res://addons/gdmini/workbench.gd").new()
@@ -173,6 +203,7 @@ func run():
         must(not panel._collect_config().is_empty(), "rejected " + color)
     panel.plat_fields.browser.title.text = "Lab\\New & <A> \\temp"
     await check_packages()
+    await check_discovery()
     print("WORKBENCH_TEST_OK")
     panel.queue_free()
     quit()

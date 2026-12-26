@@ -12,7 +12,7 @@ def valid_path(key,where):
     return key
 
 
-def references(rows,resource_settings=None,resource_scope=None,*,scripts_only=False):
+def references(rows,resource_settings=None,resource_scope=None,*,scripts_only=False,discover=False):
     """Yield (script, location, resource key, use) for direct loads and preloads."""
     for row in rows:
         path=row['path']
@@ -52,6 +52,9 @@ def references(rows,resource_settings=None,resource_scope=None,*,scripts_only=Fa
                         yield path,loc,valid_path(resource_settings[setting],loc),usage
                     continue
                 literal=constants.get(a.get('i'),{}) if a.get('m')=='const' else {}
+                if discover and literal.get('t') not in ('String','StringName'):
+                    # Discovery records these sites separately. Only follow proven edges.
+                    continue
                 if usage=='load' and resource_scope and a.get('m') in ('local','arg','member','temp'):
                     for key in resource_scope['resources']:
                         yield path,loc,valid_path(key,loc),'scoped_load'

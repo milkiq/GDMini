@@ -548,6 +548,8 @@ func _initialize():
         native_properties[native_class] = node.get_property_list()
         node.free()
     if not native_properties.is_empty():result.nativeProperties=native_properties
+    if request.get("discover_classes", false):
+        result.scanClasses = ProjectSettings.get_global_class_list()
     if not request.get("class_paths", []).is_empty():
         var classes = []
         for entry in ProjectSettings.get_global_class_list():

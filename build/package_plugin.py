@@ -92,7 +92,7 @@ def assemble_plugin(stage_addon: Path, version: str, api_path: Path | None) -> N
     stage_addon.mkdir(parents=True)
 
     # 1. Editor plugin scripts & version-stamped plugin.cfg
-    for name in ('plugin.cfg', 'plugin.gd', 'sdk_locator.gd', 'workbench.gd', 'platform.gd'):
+    for name in ('plugin.cfg', 'plugin.gd', 'sdk_locator.gd', 'workbench.gd', 'dependency_dialog.gd', 'platform.gd'):
         src = PLUGIN_SRC / name
         if not src.is_file():
             raise FileNotFoundError(f'Missing plugin source file: {src}')
@@ -128,6 +128,7 @@ def assemble_plugin(stage_addon: Path, version: str, api_path: Path | None) -> N
     copy_dir(dist_dir, sdk / 'dist', skip_suffixes=('.ts', '.map'))
     copy_dir(HOME / 'hosts', sdk / 'hosts')
     copy_dir(HOME / 'features', sdk / 'features')
+    copy_dir(HOME / 'skills/gdmini-adapt', sdk / 'skills/gdmini-adapt')
 
     # Build scripts & codecs (exclude C++ recorder build sources & __pycache__)
     copy_dir(
