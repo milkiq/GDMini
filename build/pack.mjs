@@ -2,7 +2,6 @@ import {build} from 'esbuild'
 import defines from './defines.cjs'
 import fs from 'node:fs'
 import path from 'node:path'
-import zlib from 'node:zlib'
 import {fileURLToPath} from 'node:url'
 const home=path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 const [work,target,renderer='canvas2d',physics='planck']=process.argv.slice(2)
@@ -17,8 +16,9 @@ if(plan.features.some(f=>f.id==='color_ok_hsl'))notices.push('build/OkColor-MIT.
 if(hasPhysics)notices.push(physics==='rapier'?'build/Rapier-Apache-2.0.txt':'build/Planck-MIT.txt')
 const embedded=path.join(work,'report/image-urls.json')
 const game=path.join(work,'report/generated.mjs')
-const useBrotliWasm=physics==='rapier'&&hasPhysics&&(target==='douyin'||target==='wechat')
-const wasmFile=useBrotliWasm?'rapier_wasm2d_bg.wasm.br':'rapier_wasm2d_bg.wasm'
+const useRapier=physics==='rapier'&&hasPhysics
+// Native path loaders and SDK readFile + WebAssembly.instantiate share one raw binary.
+const wasmFile='rapier_wasm2d_bg.wasm'
 // Keep object identity and the private lifetime symbols within one JS module.
 const moduleTypes=new Set(plan.package_manifest?['PackageManager','bootPackages','Vector2','InputEventScreenTouch']:[])
 if(plan.features.some(f=>f.id==='event_actions'))moduleTypes.add('InputEventKey')
@@ -29,35 +29,29 @@ if(plan.features.some(f=>f.id==='mouse_input')){
 const moduleEntry='export * from "generated-game"'+(moduleTypes.size?
   '\nexport {'+[...moduleTypes].join(',')+'} from "@gdmini/engine2d"':'')+
   (plan.features.some(f=>f.id==='touch_controls')?'\nexport {touchControls} from "./hosts/touch-controls.mjs"':'')+
-  (physics==='rapier'&&hasPhysics?'\nexport {initRapier,isRapierReady} from "@dimforge/rapier2d"':'')
+  (useRapier?'\nexport {initRapier,isRapierReady} from "@dimforge/rapier2d"':'')
 const bootCall=plan.package_manifest?
   'bootPackages(target,packageHost(target'+(target==='browser'?'':',platform()')+'),packageManifest,createGame,'+JSON.stringify(plan.prefetch)+')':
   'boot(target,assets,createGame,audioAssets)'
+const rapierImport=useRapier?['import {bootWithRapier} from "./hosts/rapier-wasm.mjs"']:[]
+const startCall=useRapier?
+  'bootWithRapier('+JSON.stringify(wasmFile)+','+(target==='browser'?'undefined':'platform()')+',()=>'+bootCall+')':
+  bootCall
 const entry=target==='module'?moduleEntry:plan.package_manifest?[
   'import {bootPackages} from "@gdmini/engine2d"',
   'import {host'+(target==='browser'?'':',platform')+'} from "./hosts/'+target+'.mjs"',
   'import {packageHost} from "./hosts/packages.mjs"',
-  ...(physics==='rapier'&&hasPhysics?[
-    'import {initRapier} from "@dimforge/rapier2d"',
-    'import {loadRapierWasm} from "./hosts/rapier-wasm.mjs"'
-  ]:[]),
+  ...rapierImport,
   'import {config,packageManifest,createGame} from "generated-game"',
   'const target=host(config)',
-  physics==='rapier'&&hasPhysics?
-    'initRapier(loadRapierWasm('+JSON.stringify(wasmFile)+(target==='browser'?'':',platform()')+')).then(()=>'+bootCall+')':
-    bootCall
+  startCall
 ].join('\n'):[
   'import {boot} from "@gdmini/engine2d"',
-  'import {host'+(physics==='rapier'&&hasPhysics&&target!=='browser'?',platform':'')+'} from "./hosts/'+target+'.mjs"',
-  ...(physics==='rapier'&&hasPhysics?[
-    'import {initRapier} from "@dimforge/rapier2d"',
-    'import {loadRapierWasm} from "./hosts/rapier-wasm.mjs"'
-  ]:[]),
+  'import {host'+(useRapier&&target!=='browser'?',platform':'')+'} from "./hosts/'+target+'.mjs"',
+  ...rapierImport,
   'import {config,assets,audioAssets,createGame} from "generated-game"',
   'const target=host(config)',
-  physics==='rapier'&&hasPhysics?
-    'initRapier(loadRapierWasm('+JSON.stringify(wasmFile)+(target==='browser'?'':',platform()')+')).then(()=>'+bootCall+')':
-    bootCall
+  startCall
 ].join('\n')
 const result=await build({
   absWorkingDir:home,stdin:{contents:entry,resolveDir:home,sourcefile:'bootstrap.mjs'},
@@ -81,11 +75,7 @@ for(const output of Object.values(result.metafile.outputs)){
 }
 if(Object.keys(summary).some(k=>k.startsWith('node_modules/@dimforge/rapier2d/'))){
   if(physics!=='rapier')throw Error('Rapier leaked into planck build')
-  const rawWasm=fs.readFileSync(path.join(home,'node_modules/@dimforge/rapier2d/rapier_wasm2d_bg.wasm'))
-  const payloadWasm=useBrotliWasm?zlib.brotliCompressSync(rawWasm,{
-    params:{[zlib.constants.BROTLI_PARAM_QUALITY]:9}
-  }):rawWasm
-  fs.writeFileSync(path.join(work,'payload',wasmFile),payloadWasm)
+  fs.copyFileSync(path.join(home,'node_modules/@dimforge/rapier2d',wasmFile),path.join(work,'payload',wasmFile))
 }
 if(physics==='rapier'&&Object.keys(summary).some(k=>k.startsWith('node_modules/planck/')))
   throw Error('Planck leaked into rapier build')
