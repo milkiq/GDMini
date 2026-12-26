@@ -34,13 +34,14 @@ export function decodePackageValue(table:unknown,index:number):unknown{
 }
 
 export type PackageAsset={
-  path:string;kind:'image'|'audio'|'data';bytes:number;crc32:number
+  path:string;kind:'image'|'audio'|'data'|'font';bytes:number;crc32:number
 }
+type PackageGroup={assets:readonly string[],dependencies?:readonly string[],mounts?:readonly string[]}
 export type PackageManifest={
   version:1
   startup?:readonly string[]
   assets:Readonly<Record<string,PackageAsset>>
-  packages:Readonly<Record<string,{assets:readonly string[],dependencies?:readonly string[]}>>
+  packages:Readonly<Record<string,PackageGroup>>
   resources:Readonly<Record<string,string>>
 }
 export interface PackageSignal {
@@ -50,6 +51,8 @@ export interface PackageSignal {
 export interface PackageHost {
   mount(name:string,signal:PackageSignal):Promise<void>
   load(key:string,asset:PackageAsset,signal:PackageSignal):Promise<unknown>
+  // Publish staged multi-file media only once every member has loaded.
+  commit?(name:string):void
   release(key:string,asset:PackageAsset):void
 }
 export interface PackageTicket {
@@ -75,7 +78,7 @@ class Attempt implements PackageSignal {
 }
 
 type Group={
-  name:string; files:readonly string[]; dependencies:string[]
+  name:string; files:readonly string[]; dependencies:string[]; mounts:readonly string[]
   phase:'idle'|'mounting'|'loading'|'ready'|'failed'
   users:number; loaded:number; attempts:number; error?:string
   pending?:{token:Attempt,promise:Promise<void>}
@@ -92,20 +95,31 @@ export class PackageManager {
   #eviction=new Set<(name:string)=>void>()
   #teardown=new Set<()=>void>()
   #closed=false
-  readonly #startup:readonly string[]
+  #firstPresent=true
   constructor(readonly manifest:PackageManifest,private readonly host:PackageHost){
     if(manifest.version!==1)throw Error('Unsupported package manifest')
     const startup=manifest.startup??[]
     if(!Array.isArray(startup)||startup.some((name,i)=>name!=='gmboot'+(i+1)||Object.prototype.hasOwnProperty.call(manifest.packages,name)))
       throw Error('Invalid startup package table')
-    this.#startup=startup.slice()
-    const unused=new Set(this.#startup)
     this.#owners=new Map(Object.entries(manifest.resources))
-    const seen=new Set<string>(),paths=new Set<string>()
+    const seen=new Set<string>(),paths=new Set<string>(),physical=new Set<string>()
     for(const [name,item] of Object.entries(manifest.packages)){
+      // Logical resources and leases refer to the group. SDK packages are
+      // physical installation units and must all mount before any read.
+      if(!/^[A-Za-z][A-Za-z0-9_-]*$/.test(name)||!Array.isArray(item.assets)||
+         (item.mounts!==undefined&&(name==='main'||!Array.isArray(item.mounts)||!item.mounts.length)))
+        throw Error('Invalid package mounts for '+name)
+      const mounts=name==='main'?startup:item.mounts??[name]
+      for(const pack of mounts){
+        if(typeof pack!=='string'||!/^[A-Za-z][A-Za-z0-9_-]*$/.test(pack)||physical.has(pack.toLowerCase())||
+           (name!=='main'&&startup.includes(pack))||pack.toLowerCase()==='main')
+          throw Error('Invalid or duplicate package mount '+pack)
+        physical.add(pack.toLowerCase())
+      }
+      const unused=new Set(mounts)
       for(const key of item.assets){
         const asset=manifest.assets[key]
-        if(seen.has(key)||!asset||!['image','audio','data'].includes(asset.kind)||
+        if(seen.has(key)||!asset||!['image','audio','data','font'].includes(asset.kind)||
            !Number.isSafeInteger(asset.bytes)||asset.bytes<0||!Number.isInteger(asset.crc32)||
            asset.crc32<0||asset.crc32>0xffffffff||typeof asset.path!=='string'||
            asset.path.split('/').some(part=>!(/^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/).test(part)||part.endsWith('.'))||
@@ -113,21 +127,19 @@ export class PackageManager {
           throw Error('Invalid or duplicate package asset '+key)
         seen.add(key)
         paths.add(asset.path.toLowerCase())
-        if(name==='main'&&this.#startup.length){
+        if((name==='main'&&startup.length)||item.mounts||asset.path.startsWith('packs/')){
           const root=asset.path.split('/')
-          if(root.length<4||root[0]!=='packs'||!this.#startup.includes(root[1])||root[2]!=='assets')
-            throw Error('Unmapped startup asset '+key)
+          if(root.length<4||root[0]!=='packs'||!mounts.includes(root[1])||root[2]!=='assets')
+            throw Error('Unmapped '+(name==='main'?'startup':'package')+' asset '+key)
           unused.delete(root[1])
-        }else if(this.#startup.length&&asset.path.startsWith('packs/')&&this.#startup.includes(asset.path.split('/')[1])){
-          throw Error('Unexpected lazy asset in startup package '+key)
         }
       }
+      if(unused.size&&(name==='main'||item.mounts))throw Error('Empty '+(name==='main'?'startup ':'')+'package mount')
       const deps=new Set(item.dependencies)
       if(name!=='main')deps.add('main')
-      this.#groups.set(name,{name,files:item.assets,dependencies:[...deps],phase:'idle',users:0,loaded:0,attempts:0})
+      this.#groups.set(name,{name,files:item.assets,dependencies:[...deps],mounts:mounts.slice(),phase:'idle',users:0,loaded:0,attempts:0})
     }
     this.#group('main')
-    if(unused.size)throw Error('Empty startup package')
     for(const key of Object.keys(manifest.assets))if(!seen.has(key))throw Error('Unassigned package asset '+key)
     for(const name of this.#owners.values())this.#group(name)
     for(const name of this.#groups.keys())this.#closure(name)
@@ -158,8 +170,14 @@ export class PackageManager {
     return this.#data.get(key)
   }
   snapshot(){
-    return Object.fromEntries([...this.#groups].map(([name,{phase,users,loaded,files,error,attempts}])=>
-      [name,{phase,users,loaded,total:files.length,error,attempts}] as const))
+    const result:Record<string,Pick<Group,'phase'|'users'|'loaded'|'error'|'attempts'>&{total:number}>={}
+    for(const {name,phase,users,loaded,files,error,attempts} of this.#groups.values())
+      result[name]={phase,users,loaded,total:files.length,error,attempts}
+    return result
+  }
+  progress(name:string){
+    const group=this.#group(name)
+    return group.phase==='ready'?1:group.files.length?group.loaded/group.files.length:0
   }
   onEvict(callback:(name:string)=>void){
     if(this.#closed)throw Error('Package manager disposed')
@@ -194,16 +212,15 @@ export class PackageManager {
   async #prepare(group:Group,token:Attempt){
     await Promise.all(group.dependencies.map(dep=>this.#ensure(this.#group(dep))))
     token.check()
-    if(group.name!=='main')await this.host.mount(group.name,token)
-    else if(this.#startup.length){
+    if(group.mounts.length){
       let cursor=0
       const mount=async()=>{
-        while(cursor<this.#startup.length){
+        while(cursor<group.mounts.length){
           token.check()
-          await this.host.mount(this.#startup[cursor++],token)
+          await this.host.mount(group.mounts[cursor++],token)
         }
       }
-      await Promise.all(Array.from({length:Math.min(this.#startup.length,3)},mount))
+      await Promise.all(Array.from({length:Math.min(group.mounts.length,3)},mount))
     }
     token.check()
     group.phase='loading'
@@ -222,6 +239,8 @@ export class PackageManager {
     }
     // Limit transient decoded buffers when a late scene contains many files.
     await Promise.all(Array.from({length:Math.min(group.files.length,4)},consume))
+    token.check()
+    this.host.commit?.(group.name)
     token.check()
     for(const [key,value] of staged)this.#data.set(key,value)
     token.callbacks.clear()
@@ -333,11 +352,20 @@ export class PackageManager {
     return ticket
   }
   lowMemory(){
+    this.#firstPresent=false
     for(const item of this.#prefetch.keys())item.cancel()
   }
-  endFrame(){
+  // A simulation-only step may release stale groups, but only a presented
+  // frame can trigger speculation. A pressure event suppresses it at boot.
+  endFrame(prefetch?:readonly string[]){
     for(const group of this.#groups.values()){
       if(!group.users&&group.name!=='main'&&group.phase==='ready')this.#unload(group)
+    }
+    if(this.#firstPresent&&prefetch){
+      this.#firstPresent=false
+      // A foreground request made during _ready may have finished already.
+      // Adding a speculative lease now would pin it after its final user.
+      for(const name of prefetch)if(!this.#group(name).users)this.prefetch(name)
     }
   }
   dispose(){
@@ -357,38 +385,35 @@ export class PackageManager {
   }
 }
 
-type Job={status:number;users:number;ticket:PackageTicket;result?:Resource}
+type Job<T>={status:number;users:number;ticket:PackageTicket;result?:T}
 
-// Keep the synchronous load/instantiate surface intact. Only the threaded
-// request boundary and the engine's preload helper initiate asynchronous I/O.
-export class PackagedResourceLoader extends ResourceLoader {
-  #aliases:Map<string,string>
-  #jobs=new Map<string,Job>()
+// Both scene runtimes have their own factories. Jobs, cache readiness, UID
+// aliases, reference counts and transfers to scene instances are shared.
+export class PackageRequests<T> {
+  #jobs=new Map<string,Job<T>>()
   #held=new Map<string,(()=>void)[]>()
-  constructor(entries:ResourceTable,aliases:Readonly<Record<string,string>>,private readonly packages:PackageManager){
-    const wrapped:Record<string,ResourceSpec>=Object.create(null)
-    const paths=new Map<string,string[]>()
-    for(const [path,spec] of Object.entries(entries)){
-      const owner=packages.owner(path)
-      if(!paths.has(owner))paths.set(owner,[])
-      paths.get(owner)!.push(path)
-      wrapped[path]=owner==='main'||spec.kind!=='PackedScene'?spec:{...spec,create:()=>{
-        if(!packages.ready(owner))throw new ResourceNotReady(path,owner)
-        const node=spec.create()
-        packages.holdInstance(node,owner)
-        this.#drop(path)
-        return node
-      }}
-    }
-    super(wrapped,aliases,undefined,Object.keys(packages.manifest.assets))
+  #aliases:Map<string,string>
+  constructor(private readonly packages:PackageManager,aliases:Readonly<Record<string,string>>,
+              private readonly exists:(path:string,hint?:string)=>boolean,
+              private readonly load:(path:string,hint?:string)=>T){
     this.#aliases=new Map(Object.entries(aliases))
-    packages.onEvict(name=>this.discard(paths.get(name)??[]))
     packages.onDispose(()=>{
       this.#jobs.clear()
       this.#held.clear()
     })
   }
   #key(path:string){return this.#aliases.get(path)??path}
+  ready(path:string){return this.packages.ready(this.packages.owner(this.#key(path)))}
+  check(path:string){
+    const key=this.#key(path),owner=this.packages.owner(key)
+    if(!this.packages.ready(owner))throw new ResourceNotReady(key,owner)
+    return key
+  }
+  holdInstance(path:string,node:Node){
+    const key=this.#key(path)
+    this.packages.holdInstance(node,this.packages.owner(key))
+    this.#drop(key)
+  }
   #hold(key:string,release:()=>void){
     if(this.packages.owner(key)==='main'){release();return}
     if(!this.#held.has(key))this.#held.set(key,[])
@@ -408,15 +433,7 @@ export class PackagedResourceLoader extends ResourceLoader {
       }
     }else this.#drop(key)
   }
-  override has_cached(path:string){
-    return this.packages.ready(this.packages.owner(this.#key(path)))&&super.has_cached(path)
-  }
-  override load(path:string,type_hint='',cache_mode=1){
-    const key=this.#key(path),owner=this.packages.owner(key)
-    if(!this.packages.ready(owner))throw new ResourceNotReady(key,owner)
-    return super.load(key,type_hint,cache_mode)
-  }
-  override async preload(path:string){
+  async preload(path:string){
     const key=this.#key(path)
     if(!this.exists(key))throw Error('Unknown resource '+key)
     const ticket=this.packages.request(this.packages.owner(key))
@@ -433,7 +450,7 @@ export class PackagedResourceLoader extends ResourceLoader {
     const key=this.#key(path),prior=this.#jobs.get(key)
     if(prior&&prior.status!==2){prior.users++;return 0}
     const ticket=this.packages.request(this.packages.owner(key))
-    const job:Job={status:1,users:1,ticket}
+    const job:Job<T>={status:1,users:1,ticket}
     this.#jobs.set(key,job)
     ticket.ready.then(()=>{
       if(this.#jobs.get(key)!==job)return
@@ -448,13 +465,12 @@ export class PackagedResourceLoader extends ResourceLoader {
   load_threaded_get_status(path:string,progress?:number[]){
     const key=this.#key(path),status=this.#jobs.get(key)?.status??0
     if(progress){
-      const {loaded,total}=this.packages.snapshot()[this.packages.owner(key)]
       progress.length=1
-      progress[0]=status===3?1:status===1&&total?Math.min(0.99,loaded/total):0
+      progress[0]=status===3?1:status===1?Math.min(0.99,this.packages.progress(this.packages.owner(key))):0
     }
     return status
   }
-  load_threaded_get(path:string):Resource|null{
+  load_threaded_get(path:string):T|null{
     const key=this.#key(path),job=this.#jobs.get(key)
     if(!job)return null
     if(job.status===1)throw new ResourceNotReady(key,this.packages.owner(key))
@@ -464,4 +480,39 @@ export class PackagedResourceLoader extends ResourceLoader {
     this.#hold(key,job.users?this.packages.retain(this.packages.owner(key)):job.ticket.release)
     return job.result!
   }
+}
+
+// Keep the synchronous load/instantiate surface intact. Only the threaded
+// request boundary and the engine's preload helper initiate asynchronous I/O.
+export class PackagedResourceLoader extends ResourceLoader {
+  #requests:PackageRequests<Resource>
+  constructor(entries:ResourceTable,aliases:Readonly<Record<string,string>>,packages:PackageManager){
+    const wrapped:Record<string,ResourceSpec>=Object.create(null)
+    const paths=new Map<string,string[]>()
+    for(const [path,spec] of Object.entries(entries)){
+      const owner=packages.owner(path)
+      if(!paths.has(owner))paths.set(owner,[])
+      paths.get(owner)!.push(path)
+      wrapped[path]=owner==='main'||spec.kind!=='PackedScene'?spec:{...spec,create:()=>{
+        this.#requests.check(path)
+        const node=spec.create()
+        this.#requests.holdInstance(path,node)
+        return node
+      }}
+    }
+    super(wrapped,aliases,undefined,Object.keys(packages.manifest.assets))
+    this.#requests=new PackageRequests(packages,aliases,(key,hint)=>this.exists(key,hint),(key,hint)=>this.load(key,hint))
+    packages.onEvict(name=>this.discard(paths.get(name)??[]))
+  }
+  release(path:string){this.#requests.release(path)}
+  override has_cached(path:string){return this.#requests.ready(path)&&super.has_cached(path)}
+  override load(path:string,type_hint='',cache_mode=1){
+    return super.load(this.#requests.check(path),type_hint,cache_mode)
+  }
+  override preload(path:string){return this.#requests.preload(path)}
+  load_threaded_request(path:string,type_hint='',use_sub_threads=false,cache_mode=1){
+    return this.#requests.load_threaded_request(path,type_hint,use_sub_threads,cache_mode)
+  }
+  load_threaded_get_status(path:string,progress?:number[]){return this.#requests.load_threaded_get_status(path,progress)}
+  load_threaded_get(path:string){return this.#requests.load_threaded_get(path)}
 }

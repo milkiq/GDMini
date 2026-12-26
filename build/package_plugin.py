@@ -147,6 +147,7 @@ def assemble_plugin(stage_addon: Path, version: str, api_path: Path | None) -> N
     copy_dir(HOME / 'features', sdk / 'features')
     copy_dir(HOME / 'skills/gdmini-adapt', sdk / 'skills/gdmini-adapt')
     copy_file(HOME / 'docs/spatial-editor.md', sdk / 'docs/spatial-editor.md')
+    copy_file(HOME / 'docs/packages.md', sdk / 'docs/packages.md')
 
     # Build scripts & codecs (exclude C++ recorder build sources & __pycache__)
     copy_dir(

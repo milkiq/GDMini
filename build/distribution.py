@@ -58,6 +58,19 @@ def _resource_table(path,spec,owner,table):
         spec['props'][position]=[name,{'k':'PackageValue','asset':key,'index':index}]
 
 
+def package_tables(linked, files):
+    """Register non-executable data with the same content and owner rules on both paths."""
+    data=linked['package_data']={}
+    def table(value, owners, role):
+        payload=json.dumps(value,sort_keys=True,separators=(',',':'),ensure_ascii=False,allow_nan=False).encode('utf8')
+        key='assets/'+sha(payload)+'.bin'
+        files[key]=payload
+        slot=data.setdefault(key,{'owners':[],'role':role})
+        slot['owners']=sorted(set(slot['owners']).union(owners))
+        return key
+    return table
+
+
 def arrange(ir, source_files, rules, target):
     if not any(f['id']=='packages' for f in ir['features']):
         check(rules is None,'PACKAGE_LINK','packages','relink with the selected package profile')
@@ -83,14 +96,7 @@ def arrange(ir, source_files, rules, target):
         after=sum(map(len,files.values()))
         # Account in physical bytes even if two inputs converge on one file.
         versions=dict(before=before,after=after,saved=before-after,encodings=rows)
-    data=linked['package_data']={}
-    def table(value, owners, role):
-        payload=json.dumps(value,sort_keys=True,separators=(',',':'),ensure_ascii=False,allow_nan=False).encode('utf8')
-        key='assets/'+sha(payload)+'.bin'
-        files[key]=payload
-        slot=data.setdefault(key,{'owners':[],'role':role})
-        slot['owners']=sorted(set(slot['owners']).union(owners))
-        return key
+    table=package_tables(linked,files)
     users=font_users(linked)
     owners=None
     for path,spec in linked.get('catalog',{}).items():
@@ -117,16 +123,9 @@ def arrange(ir, source_files, rules, target):
     manifest,physical,report=plan_packages(linked,files,rules,target,final_budgets=True)
     if fonts:linked['ui']['font_tables']=font_keys
     linked['package_manifest']=manifest
-    linked['prefetch']=[item['name'] for item in rules['packages'] if item.get('prefetch')=='first_present'
-                        and item['name'] in manifest['packages']]
+    linked['prefetch']=report['prefetch']
     report['rules']=rules
     if versions:report['media']=versions
-    report['logical_digest']=sha(json.dumps({'graph':linked['graph'],'resources':report['resources'],
-        'aliases':report['aliases'],'assets':{k:v['sha256'] for k,v in report['files'].items()}},
-        ensure_ascii=False,sort_keys=True,separators=(',',':')).encode())
-    for path,entry in report['resources'].items():
-        node=ir['graph'][path]
-        entry.update({name:node[name] for name in ('preloads','threaded','dependencies','startup') if name in node})
     return linked,physical,report
 
 
@@ -149,12 +148,19 @@ def measure(report, output, members):
     report['total_bytes']=sum(t['bytes'] for t in groups.values())
     report['main_bytes']=groups['main']['bytes']
     report['startup_bytes']=report['main_bytes']+sum(groups[n]['bytes'] for n in report.get('startup',()))
+    report['deferred_bytes']=report['total_bytes']-report['startup_bytes']
     report['deflate_bytes']=sum(t['deflate_bytes'] for t in groups.values())
     report['measured']='before-platform-compiler'
     rules=report['rules']
     limits=[('main',rules.get('main_budget'),report['main_bytes']),('total',rules.get('total_budget'),report['total_bytes'])]
-    limits.extend((g['name'],g.get('budget'),groups.get(g['name'],{}).get('bytes',0)) for g in rules['packages'])
-    limits.extend((name,rules['startup_pack_bytes'],groups[name]['bytes']) for name in report.get('startup',()))
+    for group in rules['packages']:
+        name=group['name']
+        parts=report.get('mounts',{}).get(name,[name])
+        limits.append((name,group.get('budget'),sum(groups.get(p,{}).get('bytes',0) for p in parts)))
+    if 'startup_pack_bytes' in rules:
+        capped=([name for name in groups if name!='main']
+                if rules.get('strategy')=='auto' else report.get('startup',()))
+        limits.extend((name,rules['startup_pack_bytes'],groups[name]['bytes']) for name in capped)
     report['budgets']=[{'name':name,'limit':limit,'bytes':size,'over':max(0,size-limit)}
                        for name,limit,size in limits if limit is not None]
     return report

@@ -11,23 +11,11 @@ type Factory=(root:undefined,readImage:undefined,display:DisplaySize|undefined,
 export async function bootPackages(host:PreviewHost,transport:PackageHost,manifest:PackageManifest,
     create:Factory,prefetch:readonly string[]=[]){
   const packages=new PackageManager(manifest,transport)
-  let firstPresent=true
   try{
     await packages.start()
     const game=create(undefined,undefined,host.mapping?.(),host.audio,packages)
-    host.onMemoryWarning?.(()=>{firstPresent=false;packages.lowMemory()})
-    attachHost(host,game,()=>{
-      packages.endFrame()
-      if(firstPresent){
-        firstPresent=false
-        for(const name of prefetch){
-          const ticket=packages.prefetch(name)
-          // Speculation must not take the active game down. An explicit
-          // request can retry after failure or a memory warning.
-          void ticket.ready.catch(()=>ticket.release())
-        }
-      }
-    })
+    host.onMemoryWarning?.(()=>packages.lowMemory())
+    attachHost(host,game,()=>packages.endFrame(prefetch))
     return {game,packages}
   }catch(error){
     packages.dispose()

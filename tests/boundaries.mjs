@@ -40,7 +40,7 @@ const layer={
   tiles:'tiles','tile-atlas':'tiledata',
   animation:'clip','animation-player':'player','animation-tree':'blendtree',property:'channel',
   tween:'tween','tween-port':'tweenport',
-  resource:'resource',rectangle:'shape',resources:'resources',project:'project',actions:'actions',
+  resource:'resource',rectangle:'shape',resources:'resources',project:'project','scene-change':'scenechange',actions:'actions',
   affine:'affine',viewport:'viewport',renderer:'renderer',raster:'raster',webgl:'raster',coverage:'coverage',targets:'targets',
   camera:'viewnode',layer:'viewnode',control:'control','color-rect':'controlnode',
   'empty-space':'provider', boot:'boot', game:'game', index:'public'
@@ -77,7 +77,7 @@ const allowed={
   object:[],clock:[],value:[],audioport:[], ports:['value','affine','viewport','audioport','tweenport','object'], tree:['value','ports','object'], scene:['value','tree','object','duplicate'],
   duplicate:['tree','object','collections'],
   simulation:['tree','ports','clock'], canvas:['value','tree','ports','affine','material','shader','object'], node:['value','ports','tree','canvas','object','collision'],
-  resource:['object'],shape:['value','resource'],resources:['tree','object','ports','resource'],project:['tree','resources','object','ports'],actions:['ports'],
+  resource:['object'],shape:['value','resource'],resources:['tree','object','ports','resource'],scenechange:['tree','object'],project:['tree','resources','object','ports','scenechange'],actions:['ports'],
   region:['ports','value'],atlas:['resources','value','region','ports'],frames:['resource','object','ports'],
   tiles:['canvas','object','ports','value','tiledata'],tiledata:['resource','object','ports','value'],
   clip:['resource','channel'],player:['clip','channel','tree','object','audioport'],channel:['object','value','resource'],
@@ -94,7 +94,7 @@ const allowed={
 }
 const files=list('engine','.ts')
 const spatialFiles=list('engine/spatial','.ts')
-const shared=new Set(['affine','async','color-static','object','ports','random','tree','tween','value','viewport','webgl'])
+const shared=new Set(['affine','async','color-static','object','packages','ports','random','scene-change','tree','tween','value','viewport','webgl'])
 assert.deepEqual(files.map(f=>f.slice(0,-3)).sort(),Object.keys(layer).sort())
 const edges=[]
 function walk(node,visit){visit(node);ts.forEachChild(node,c=>walk(c,visit))}

@@ -94,7 +94,14 @@ export class Services {
         return end<0?name:name.slice(0,end+1)
       }))].sort()
     }
-    const exists=(path:string)=>this.files.has(p.aliases[path]??path)
+    const exists=(path:string,hint='')=>{
+      const key=p.aliases[path]??path
+      if(!this.files.has(key))return false
+      // Raw FileAccess text can appear in directory listings, but has no
+      // Resource factory and must never get a successful threaded ticket.
+      const kind=p.textures[key]?'Texture2D':p.scenes[key]?'PackedScene':p.catalog[key]?.kind
+      return !!kind&&(!hint||hint==='Resource'||kind===hint||!!p.lineage[kind]?.includes(hint))
+    }
     this.globals=Object.assign(Object.create(null),{
       $ids:new Map(),Geometry2D:geometry,
       Projection:{},Engine:{get_main_loop:()=>world.tree,get_process_frames:()=>world.frame,
@@ -120,7 +127,13 @@ export class Services {
       ProjectSettings:{get_setting_with_override:(key:string,otherwise:any=null)=>
         key==='rendering/lights_and_shadows/directional_shadow/size'?2048:otherwise},
       ResourceLoader:{exists,list_directory:list,load:(path:string)=>world.load(path),
-        load_threaded_request:(path:string)=>exists(path)?0:7,load_threaded_get_status:(path:string)=>exists(path)?3:0,
+        preload:async(path:string)=>world.load(path),release:()=>{},
+        load_threaded_request:(path:string,hint='')=>exists(path,hint)?0:7,
+        load_threaded_get_status:(path:string,progress?:number[])=>{
+          const ready=exists(path)
+          if(progress){progress.length=1;progress[0]=ready?1:0}
+          return ready?3:0
+        },
         load_threaded_get:(path:string)=>world.load(path)},
       WorkerThreadPool:{
         add_task:(fn:()=>void)=>{

@@ -6,13 +6,17 @@ const path=require('node:path')
 const fs=require('node:fs')
 const {chromium}=require(process.env.PW_CORE||'playwright-core')
 const [directory,target='browser',...flags]=process.argv.slice(2)
-assert.ok(directory,'Usage: node compat/spatial.cjs <payload> [browser|wechat|douyin|taptap] [--restore]')
+assert.ok(directory,'Usage: node compat/spatial.cjs <payload> [browser|wechat|douyin|taptap] [--restore] [--deferred [--prefetch]]')
 const payload=path.resolve(directory)
 const origin='https://gdmini.test'
 const sdkName={wechat:'wx',douyin:'tt',taptap:'tap'}[target]
 assert.ok(sdkName||target==='browser',target)
 const manifest=sdkName?JSON.parse(fs.readFileSync(path.join(payload,'game.json'),'utf8')):{}
 const packages=manifest.subpackages??manifest.subPackages??[]
+const deferred=flags.includes('--deferred'),prefetch=flags.includes('--prefetch')
+const startup=packages.filter(p=>/^gmboot\d+$/.test(p.name))
+assert.ok(!deferred||sdkName&&packages.length>startup.length,'--deferred requires a mini-game with optional packs')
+assert.ok(!prefetch||deferred,'--prefetch requires --deferred')
 
 function environment({sdkName,packages}){
   const pending=new Map(),events=new Map()
@@ -22,7 +26,7 @@ function environment({sdkName,packages}){
   const emit=(key,e)=>events.get(key)?.forEach(f=>f(e))
   const canvas=()=>screen??document.querySelector('canvas')
   const test=window.test={
-    mounted:[],failures:[],emit,ready:()=>pending.size>0,
+    mounted:[],requested:[],failures:[],emit,ready:()=>pending.size>0,
     async restore(){
       const c=canvas(),gl=c.getContext('webgl2')
       const ext=gl.getExtension('WEBGL_lose_context')
@@ -89,6 +93,7 @@ function environment({sdkName,packages}){
     [sdkName==='tt'?'getAudioContext':'createWebAudioContext']:()=>new AudioContext(),
     loadSubpackage({name,success,fail}){
       const pack=packages.find(p=>p.name===name)
+      test.requested.push(name)
       if(!pack||test.mounted.includes(name))throw Error('Unexpected subpackage '+name)
       const script=document.createElement('script')
       script.src=pack.root.replace(/\/?$/,'/')+'game.js'
@@ -141,7 +146,8 @@ async function run(){
       undefined,{polling:40,timeout:60000})
     assert.deepEqual(errors,[])
     assert.deepEqual(await page.evaluate(()=>test.failures),[])
-    assert.deepEqual(await page.evaluate(()=>test.mounted),packages.map(p=>p.name))
+    const startups=startup.map(p=>p.name).sort()
+    assert.deepEqual(await page.evaluate(()=>test.mounted.slice().sort()),startups)
     const advance=count=>page.evaluate(n=>test.advance(n),count)
     async function capture(suffix){
       const {png,width,height,colors,status}=await page.evaluate(()=>test.capture())
@@ -154,7 +160,29 @@ async function run(){
       }
       return png
     }
-    await advance(59)
+    if(deferred){
+      const all=packages.map(p=>p.name).sort()
+      const requested=()=>page.evaluate(()=>test.requested.slice().sort())
+      assert.deepEqual(await requested(),startups)
+      // This fixture uses frame five for the actual scripted request.
+      // Prefetch may start after drawing the first frame, never before it.
+      const leftOnly=await capture('before-request')
+      if(prefetch)await page.waitForFunction(n=>test.requested.length===n,all.length,{polling:25,timeout:5000})
+      assert.deepEqual(await requested(),prefetch?all:startups)
+      await advance(4)
+      await page.waitForFunction(n=>test.mounted.length===n,all.length,{polling:25,timeout:10000})
+      await page.waitForFunction(()=>{
+        test.advance(1)
+        const gl=document.querySelector('canvas').getContext('webgl2'),px=new Uint8Array(4*64*64)
+        gl.readPixels(Math.floor(gl.drawingBufferWidth*0.63),Math.floor(gl.drawingBufferHeight/2)-32,
+          64,64,gl.RGBA,gl.UNSIGNED_BYTE,px)
+        return new Set(new Uint32Array(px.buffer)).size>100
+      },undefined,{polling:35,timeout:10000})
+      assert.notEqual(await capture('later'),leftOnly)
+      assert.deepEqual(await requested(),all,'a physical package was mounted twice')
+      console.log('PASS deferred scene visible after',prefetch?'first-frame prefetch':'script request',
+        'with',all.length-startups.length,'physical parts')
+    }else await advance(59)
     await capture('start')
     if(sdkName){
       assert.equal(await page.evaluate(()=>{test.emit('Hide');return test.ready()}),false)
@@ -176,7 +204,7 @@ async function run(){
     }
     assert.deepEqual(await page.evaluate(()=>test.failures),[])
     assert.deepEqual(errors,[])
-    console.log('PASS',target,'WebGL2,',packages.length,'startup packages')
+    console.log('PASS',target,'WebGL2,',startup.length,'startup packages')
   }finally{await browser.close()}
 }
 run().catch(error=>{console.error(error);process.exitCode=1})

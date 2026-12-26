@@ -71,6 +71,8 @@ def verify(dest):
         ir,files,issues=link(PROJECT,scene,records)
         assert not issues,issues
         assert ir['graph']['res://leaf.tscn']['startup']
+        scoped = ir['graph']['res://entry.gd']['dynamic']
+        assert len(scoped)==2 and all(site['resolution']=='scope' and site['candidates']==1 for site in scoped),scoped
         build_payload(target,'module',ir,files)
         got=replay(target/'payload/game.mjs',REPLAY)
         save(target/'js.json',got)

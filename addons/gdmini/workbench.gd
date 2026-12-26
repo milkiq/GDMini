@@ -50,11 +50,13 @@ var module_label := Label.new()
 # Tab 3: Subpackages & Media Optimization
 var single_pkg_chk := CheckBox.new()
 var strict_chk := CheckBox.new()
+var strategy_opt := OptionButton.new()
+var prefetch_opt := OptionButton.new()
 var main_budget_edit := LineEdit.new()
 var total_budget_edit := LineEdit.new()
 var startup_budget_edit := LineEdit.new()
-var spatial_packages_hint := Label.new()
-var budget_controls: HBoxContainer
+var package_hint := Label.new()
+var package_controls := VBoxContainer.new()
 var pkg_rows_box := VBoxContainer.new()
 var pkg_rows: Array[Dictionary] = []
 var media_edits := {}
@@ -473,25 +475,34 @@ func _build_packages_tab() -> Control:
     single_pkg_chk.toggled.connect(func(_pressed): _sync_platform_visibility())
     strict_chk.text = "同步依赖冲突时停止 (strict)"
     strict_chk.button_pressed = true
-    only_2d.append(strict_chk)
     mode_row.add_child(single_pkg_chk)
     mode_row.add_child(strict_chk)
     sec1.add_child(mode_row)
-    spatial_packages_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    sec1.add_child(spatial_packages_hint)
+    package_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    sec1.add_child(package_hint)
+    sec1.add_child(package_controls)
+    package_controls.add_theme_constant_override("separation", 6)
+    strategy_opt.add_item("沿用默认策略")
+    strategy_opt.add_item("按依赖自动分包")
+    strategy_opt.add_item("全部资源在启动时加载")
+    strategy_opt.item_selected.connect(func(_idx): _sync_packages())
+    _form_row(package_controls, "分包策略", strategy_opt)
+    prefetch_opt.add_item("按需加载")
+    prefetch_opt.add_item("首屏后预取")
+    _form_row(package_controls, "自动分包加载时机", prefetch_opt, "只影响自动识别的分包。手动填写的入口沿用各自的加载时机。")
 
     var budget_row := HBoxContainer.new()
     budget_row.add_theme_constant_override("separation", 8)
     for item in [
         [main_budget_edit, "主包预算 B（如 3900000）"],
         [total_budget_edit, "总预算 B（如 19900000）"],
-        [startup_budget_edit, "启动分包上限 B（如 3800000）"],
+        [startup_budget_edit, "分包上限 B（如 3800000）"],
     ]:
         var e: LineEdit = item[0]
         e.placeholder_text = item[1]
         e.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         budget_row.add_child(e)
-    budget_controls = _form_row(sec1, "体积预算", budget_row, "主包和总预算按字节计算，留空表示不额外设限。")
+    _form_row(package_controls, "体积预算", budget_row, "主包和总预算留空表示不额外设限。自动模式下，分包上限同时约束启动包和按需包。")
 
     var add_row := HBoxContainer.new()
     var add_btn := Button.new()
@@ -499,14 +510,13 @@ func _build_packages_tab() -> Control:
     add_btn.pressed.connect(func(): _add_pkg_row())
     add_row.add_child(add_btn)
     var pkg_hint := Label.new()
-    pkg_hint.text = "提示：主场景必须留在主包 main；子包只填按需加载的关卡场景或目录。"
+    pkg_hint.text = "可选。主场景和同步依赖保留在 main，按需加载的场景或目录可指定其他包名。"
+    pkg_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     pkg_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     add_row.add_child(pkg_hint)
-    sec1.add_child(add_row)
+    package_controls.add_child(add_row)
     pkg_rows_box.add_theme_constant_override("separation", 4)
-    sec1.add_child(pkg_rows_box)
-    only_2d.append(add_row)
-    only_2d.append(pkg_rows_box)
+    package_controls.add_child(pkg_rows_box)
 
     var media_box := VBoxContainer.new()
     body.add_child(media_box)
@@ -563,10 +573,8 @@ func _build_packages_tab() -> Control:
         if ed != import_edit:
             only_2d.append(row)
 
-    scan_btn.text = "自动扫描生成…"
-    scan_btn.tooltip_text = "仅对可信工程执行。使用当前表单扫描并预览，确认后预检，通过才写入清单。"
     scan_btn.pressed.connect(_start_job.bind("scan"))
-    only_2d.append(_form_row(sec3, "动态依赖", scan_btn))
+    _form_row(sec3, "依赖分析", scan_btn)
     var actions := HBoxContainer.new()
     for item in [["安装 Skill 到当前工程", _install_skill], ["复制适配提示词", _copy_prompt], ["打开适配文档", _open_docs]]:
         var button := Button.new()
@@ -633,7 +641,7 @@ func _build_log_tab() -> Control:
     box.add_child(log_box)
 
     var tree_lbl := Label.new()
-    tree_lbl.text = "分包与体积报告"
+    tree_lbl.text = "依赖、分包与体积报告"
     box.add_child(tree_lbl)
 
     report_tree.columns = 4
@@ -684,6 +692,7 @@ func _add_pkg_row(group: Dictionary = {}, root_path := ""):
         line.add_child(c)
     pkg_rows_box.add_child(panel)
     pkg_rows.append({"panel": panel, "key": key, "entry": entry, "policy": policy, "budget": budget})
+    _sync_packages()
 
 func _remove_pkg_row(panel: PanelContainer):
     for i in range(pkg_rows.size()):
@@ -691,6 +700,7 @@ func _remove_pkg_row(panel: PanelContainer):
             pkg_rows.remove_at(i)
             pkg_rows_box.remove_child(panel)
             panel.queue_free()
+            _sync_packages()
             return
 
 func _highlight_row(row: Dictionary, is_error: bool):
@@ -742,8 +752,6 @@ func _spatial_conflicts() -> PackedStringArray:
     if not resources_edit.text.strip_edges().is_empty():
         fields.append("动态资源白名单")
     if not single_pkg_chk.button_pressed:
-        if not pkg_rows.is_empty():
-            fields.append("按需分包")
         for edit in media_edits.values():
             if not edit.text.strip_edges().is_empty():
                 fields.append("2D 图片或音频压缩参数")
@@ -755,6 +763,28 @@ func _spatial_conflicts() -> PackedStringArray:
         errors.append("3D 不支持工程根目录的 gdmini.resources.json，导出前请将该 2D 清单移出工程。")
     return errors
 
+func _sync_packages():
+    var single := single_pkg_chk.button_pressed
+    package_controls.visible = not single
+    strict_chk.visible = not single
+    prefetch_opt.get_parent().visible = strategy_opt.selected == 1
+    if single:
+        package_hint.text = "单包模式忽略分包和预算设置，关闭后可继续编辑。"
+        return
+    var automatic := strategy_opt.selected == 1 or (strategy_opt.selected == 0 and _is_spatial() and pkg_rows.is_empty())
+    if automatic:
+        package_hint.text = "启动时加载同步依赖。仅由异步请求引用的资源可自动分包。"
+    elif strategy_opt.selected == 2:
+        package_hint.text = "启动时挂载全部分包。只有 main 可以指定入口。"
+    elif not pkg_rows.is_empty():
+        package_hint.text = "按下方入口和依赖关系分包，未指定的资源保留在启动阶段。"
+    else:
+        package_hint.text = "沿用 2D 工程的分包设置。选择「按依赖自动分包」可自动识别异步资源。"
+    if _current_target() in ["browser", "module"]:
+        package_hint.text += " 浏览器和模块默认不拆分启动资源。"
+    elif _is_spatial() or strategy_opt.selected != 0:
+        package_hint.text += " 分包上限留空时默认每包 3,800,000 字节。"
+
 func _sync_platform_visibility():
     var cur := _current_target()
     var spatial := _is_spatial()
@@ -765,7 +795,8 @@ func _sync_platform_visibility():
         control.visible = not spatial
     renderer_opt.disabled = spatial or cur == "module"
     renderer_opt.get_parent().visible = not renderer_opt.disabled
-    scan_btn.disabled = spatial or save_btn.disabled
+    scan_btn.text = "查看依赖报告" if spatial else "扫描并预览动态清单…"
+    scan_btn.tooltip_text = "仅对可信工程执行。使用当前表单扫描依赖，不写入工程。" if spatial else "仅对可信工程执行。使用当前表单扫描并预览，确认后预检，通过才写入清单。"
     plat_fields.browser.title.placeholder_text = "留空使用工程名称" if spatial else "留空默认显示 GDMini 2D"
     module_label.text = "输出 game.mjs 和资源文件，供外部宿主集成。模块不包含渲染器。"
     if spatial:
@@ -776,16 +807,7 @@ func _sync_platform_visibility():
     spatial_hint.text = "3D 模块由外部宿主负责渲染。" if cur == "module" else "3D 运行时需要宿主支持 WebGL 2。"
     if compact_3d_opt.selected == 1 or (compact_3d_opt.selected == 0 and mini):
         spatial_hint.text += " 压缩保留贴图原尺寸，按工程文本裁剪字体。请检查动态文字。构建环境需安装 Pillow，未内置 fontTools 的插件还需安装 fonttools。"
-    spatial_packages_hint.visible = spatial
-    budget_controls.visible = not spatial or not single_pkg_chk.button_pressed
-    if single_pkg_chk.button_pressed:
-        spatial_packages_hint.text = "单包模式不使用启动分包，也不检查此处的预算。"
-    else:
-        spatial_packages_hint.text = "3D 资源在启动时加载，不支持按需分包。"
-        if mini:
-            spatial_packages_hint.text += " 启动分包上限留空时默认为 3,800,000 字节，单个资源须能放入一个分包。"
-        else:
-            spatial_packages_hint.text += " 浏览器和模块默认不拆分启动资源。"
+    _sync_packages()
     if spatial:
         var conflicts := _spatial_conflicts()
         if not conflicts.is_empty():
@@ -949,6 +971,8 @@ func _load_config():
     var pkg = data.get("packages", {})
     if pkg is Dictionary:
         strict_chk.button_pressed = pkg.get("strict", true)
+        strategy_opt.select(["", "auto", "startup"].find(pkg.get("strategy", "")))
+        prefetch_opt.select(1 if pkg.get("prefetch") == "first_present" else 0)
         for pair_item in [["main_budget", main_budget_edit], ["total_budget", total_budget_edit], ["startup_pack_bytes", startup_budget_edit]]:
             pair_item[1].text = str(int(pkg[pair_item[0]])) if pkg.has(pair_item[0]) else ""
         var media = pkg.get("media", {})
@@ -1090,11 +1114,16 @@ func _collect_config() -> Dictionary:
     }
 
     var pkg_data := {"version": 1, "strict": strict_chk.button_pressed, "packages": []}
+    if strategy_opt.selected == 1:
+        pkg_data["strategy"] = "auto"
+        pkg_data["prefetch"] = "first_present" if prefetch_opt.selected == 1 else "manual"
+    elif strategy_opt.selected == 2:
+        pkg_data["strategy"] = "startup"
     var mb = _parse_optional_int(main_budget_edit, "主包预算", 0, 9007199254740991, errs)
     if mb != null: pkg_data["main_budget"] = mb
     var tb = _parse_optional_int(total_budget_edit, "总预算", 0, 9007199254740991, errs)
     if tb != null: pkg_data["total_budget"] = tb
-    var sb = _parse_optional_int(startup_budget_edit, "启动分包上限", 9, 9007199254740991, errs)
+    var sb = _parse_optional_int(startup_budget_edit, "分包上限", 9, 9007199254740991, errs)
     if sb != null: pkg_data["startup_pack_bytes"] = sb
 
     var media := {}
@@ -1127,6 +1156,9 @@ func _collect_config() -> Dictionary:
         var k := str(row.key.text).strip_edges()
         var path := str(row.entry.text).strip_edges()
         var row_bad := false
+        if strategy_opt.selected == 2 and k != "main":
+            errs.append("第 %d 行分包「%s」需要按需加载，请改用「按依赖自动分包」或移除此入口。" % [idx + 1, k])
+            row_bad = true
         if valid_name.search(k) == null:
             errs.append("第 %d 行分包名「%s」不合法：必须以英文字母开头，仅含字母/数字/下划线/短横线。" % [idx + 1, k])
             row_bad = true
@@ -1261,8 +1293,8 @@ func _run_build():
 func _start_job(mode: String, request: Dictionary = {}):
     if worker != null or _config_revision.is_empty():
         return
-    if _is_spatial() and mode in ["scan", "apply"]:
-        _set_banner("error", "3D 工程使用自动资源索引，不支持 2D 动态依赖扫描。")
+    if _is_spatial() and mode == "apply":
+        _set_banner("error", "3D 依赖报告仅供查看，无需写入动态清单。")
         return
     var args := _prepare_cli_args(mode)
     if args.is_empty():
@@ -1308,10 +1340,10 @@ func _set_busy(busy: bool):
     save_btn.disabled = busy or _config_revision.is_empty()
     review_btn.disabled = save_btn.disabled
     build_btn.disabled = save_btn.disabled
-    scan_btn.disabled = save_btn.disabled or _is_spatial()
+    scan_btn.disabled = save_btn.disabled
 
 func _job_label() -> String:
-    return {"scan":"动态扫描", "apply":"清单预检", "review":"预检"}.get(worker_mode, "构建")
+    return {"scan":"依赖扫描", "apply":"清单预检", "review":"预检"}.get(worker_mode, "构建")
 
 static func _exec_cli(args: PackedStringArray, draft: String, proposal := "") -> Dictionary:
     var output: Array = []
@@ -1335,15 +1367,63 @@ func _exit_tree():
         worker.wait_to_finish()
         worker = null
 
+static func _dependency_summary(deps: Dictionary) -> String:
+    return "资源 %d 项 | 引用 %d 条 | 启动依赖 %d 项 | 异步调用 %d 处 | 动态调用 %d 处 | 可延后 %d 项" % [
+        int(deps.get("resources", 0)), int(deps.get("edges", 0)), int(deps.get("startup", 0)),
+        int(deps.get("threaded", 0)), int(deps.get("dynamic", 0)), int(deps.get("deferred", 0)),
+    ]
+
+func _show_dependency_scan(info: Dictionary):
+    var root := report_tree.create_item()
+    log_box.text = str(info.get("coverage", ""))
+    if info.has("dependencies"):
+        log_box.text += "\n" + _dependency_summary(info.dependencies)
+    if info.get("partial", false):
+        log_box.text += "\n扫描结果仅覆盖已知引用，请补全动态清单后预检分包归属。"
+    if info.get("graphIssue") is Dictionary:
+        log_box.text += "\n" + Locator.explain_issue(info.graphIssue)
+    var sites: Array = info.get("sites", [])
+    if not sites.is_empty():
+        var calls := _entry(root, "动态调用", null, null, "%d 处" % sites.size())
+        var reasons := {"template":"按路径模板匹配", "catalog":"保留全部候选资源",
+            "checked_missing":"已检查缺失资源", "threaded":"动态异步调用"}
+        for site in sites:
+            var note := str(site.get("operation", ""))
+            if site.has("function"):
+                note = str(site.function) + " · " + note
+            if site.has("resolution"):
+                note += " · " + str(reasons.get(site.resolution, site.resolution))
+            if site.has("candidates"):
+                note += "（%d 项）" % int(site.candidates)
+            _entry(calls, str(site.get("where", "")), null, null, note)
+    # Keep the graph flat. Scripts can refer to each other or share dependencies.
+    var graph: Dictionary = info.get("graph", {})
+    var resources := _entry(root, "资源依赖", null, null, "%d 项，悬停查看直接引用" % graph.size())
+    for path in graph:
+        var node: Dictionary = graph[path]
+        var deps := PackedStringArray(node.get("dependencies", []))
+        for call in node.get("threaded", []):
+            deps.append("%s → %s" % [call.operation, call.path])
+        var phase := "启动依赖" if node.get("startup", false) else "其他资源"
+        if node.has("package"):
+            phase = "启动加载" if node.package == "main" else "按需 · " + str(node.package)
+        var item := _entry(resources, str(path), null, null, "%s · %s · 引用 %d 项" % [phase, node.get("kind", ""), deps.size()])
+        if not deps.is_empty():
+            item.set_tooltip_text(3, "\n".join(deps))
+
 func _show_result(info: Dictionary):
     report_tree.clear()
-    if info.get("status") == "scanned":
+    if info.get("status") == "scanned" and info.get("issues", []).is_empty():
+        _show_dependency_scan(info)
+        if info.get("readOnly", false):
+            _set_banner("ok", "依赖扫描完成。此报告只读，分包大小请查看预检结果。")
+            return
         var dialog := DependencyDialog.new()
         add_child(dialog)
         dialog.setup(info)
         dialog.apply_requested.connect(func(request): _start_job("apply", request))
         dialog.popup_centered_clamped(Vector2i(980, 650))
-        log_box.text = str(info.coverage) + "\n" + JSON.stringify(info.sites, "  ")
+        log_box.text += "\n" + JSON.stringify(info.sites, "  ")
         _set_banner("ok", "扫描完成，发现 %d 处调用。确认前不会写入工程。" % info.sites.size())
         if info.get("importSuggestion") is Dictionary:
             log_box.text += "\n可选导入建议（请先核实插件设置，未自动应用）\n" + JSON.stringify(info.importSuggestion, "  ")
@@ -1384,6 +1464,8 @@ func _show_result(info: Dictionary):
         var first_code := str(issues[0].get("code", "BUILD_ERROR")) if issues.size() > 0 and issues[0] is Dictionary else "ERROR"
         _set_banner("error", "%s失败 [%s]，请查看下方中文诊断与修复建议。" % [_job_label(), first_code], true)
 
+    if info.get("dependencies") is Dictionary:
+        lines.append(_dependency_summary(info.dependencies))
     if info.get("spatial") is Dictionary:
         var stats: Dictionary = info.spatial
         lines.append("3D 资源：网格 %d | 着色器 %d | 贴图 %d | 脚本类 %d | 启动分包 %d | 压缩%s" % [
@@ -1400,10 +1482,16 @@ func _show_result(info: Dictionary):
 
     if info.has("layout") and info.layout is Dictionary:
         var plan: Dictionary = info.layout
-        lines.append("\n包体汇总：主包 %d B | 启动合计 %d B | 总计 %d B | 去重节省 %d B | 压缩预估 %d B" % [
+        if plan.has("strategy"):
+            var labels := {"auto":"按依赖自动分包", "startup":"全部启动加载", "explicit":"指定入口", "single":"单包模式"}
+            lines.append("分包策略 · %s | 自动分包 %d 个 | 首屏后预取 %d 个" % [
+                labels.get(plan.strategy, plan.strategy), plan.get("inferred", []).size(), plan.get("prefetch", []).size(),
+            ])
+        var startup := int(plan.get("startup_bytes", plan.get("main_bytes", 0)))
+        var total := int(plan.get("total_bytes", 0))
+        lines.append("\n包体汇总：主包 %d B | 启动合计 %d B | 延后加载 %d B | 总计 %d B | 去重节省 %d B | 压缩预估 %d B" % [
             int(plan.get("main_bytes", 0)),
-            int(plan.get("startup_bytes", plan.get("main_bytes", 0))),
-            int(plan.get("total_bytes", 0)),
+            startup, int(plan.get("deferred_bytes", total - startup)), total,
             int(plan.get("deduplicated_bytes", 0)),
             int(plan.get("deflate_bytes", 0)),
         ])
@@ -1425,9 +1513,9 @@ func _entry(parent: TreeItem, col0: String, bytes_val, mem_val, note: String) ->
 
 static func _fmt_bytes(n: int) -> String:
     if n >= 1048576:
-        return "%.2f MB" % (float(n) / 1048576.0)
+        return "%.2f MiB" % (float(n) / 1048576.0)
     if n >= 1024:
-        return "%.1f KB" % (float(n) / 1024.0)
+        return "%.1f KiB" % (float(n) / 1024.0)
     return "%d B" % n
 
 func _populate_tree(root: TreeItem, plan: Dictionary):
@@ -1445,11 +1533,29 @@ func _populate_tree(root: TreeItem, plan: Dictionary):
         var item := _entry(root, str(lim.name) + " 预算", lim.bytes, null, "上限 %s | 超出 %s" % [_fmt_bytes(int(lim.limit)), _fmt_bytes(int(lim.over))])
         if int(lim.over) > 0:
             item.set_custom_color(0, Color.CORAL)
+    var inferred := {}
+    for rule in plan.get("inferred", []):
+        inferred[rule.name] = rule.roots
+    var split := {}
+    var mounts: Dictionary = plan.get("mounts", {})
+    for owner in mounts:
+        for part in mounts[owner]:
+            split[part] = owner
     for name in plan.get("packages", {}):
         var group: Dictionary = plan.packages[name]
+        var logical: String = split.get(name, name)
         var role: String = "启动必需" if str(name) == "main" or name in plan.get("startup", []) else "按需分包"
+        if logical in plan.get("prefetch", []):
+            role = "首屏后预取"
+        if inferred.has(logical):
+            role += " · 自动识别"
+        if split.has(name):
+            var parts: Array = mounts[logical]
+            role += " · %s 第 %d/%d 段" % [logical, parts.find(name) + 1, parts.size()]
         var item := _entry(root, str(name), group.get("bytes", 0), group.get("decoded_bytes", 0), "%s（压缩估算 %s）" % [role, _fmt_bytes(int(group.get("deflate_bytes", 0)))])
         item.collapsed = true
+        for path in inferred.get(name, []):
+            _entry(item, str(path), null, null, "自动识别的异步入口")
         for fpath in group.get("files", []):
             var sz = plan.get("members", {}).get(fpath, {}).get("bytes")
             _entry(item, str(fpath), sz, null, "构建产物文件")
