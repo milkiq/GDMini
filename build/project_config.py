@@ -72,6 +72,12 @@ def _validate_platforms(platforms):
 
 def _validate_packages(rules):
     _fields(rules, 'packages.', ('strict',), bool)
+    _fields(rules, 'packages.', ('strategy', 'prefetch'), str)
+    check('strategy' not in rules or rules['strategy'] in ('auto', 'startup'),
+          'CONFIG', 'packages.strategy', 'expected auto or startup')
+    check('prefetch' not in rules or (rules.get('strategy') == 'auto'
+          and rules['prefetch'] in ('manual', 'first_present')),
+          'CONFIG', 'packages.prefetch', 'auto strategy accepts manual or first_present')
     _fields(rules, 'packages.', ('version', 'main_budget', 'total_budget', 'startup_pack_bytes'), int)
     check(rules.get('version', 1) == 1, 'CONFIG', 'packages.version', 'expected version 1')
     _fields(rules, 'packages.', ('media',), dict)
@@ -87,6 +93,8 @@ def _validate_packages(rules):
         _fields(group, where + '.', ('budget',), int)
         _fields(group, where + '.', ('name', 'prefetch'), str)
         name = group.get('name', '').lower()
+        check(name == 'main' or rules.get('strategy') != 'startup',
+              'CONFIG', where + '.name', 'startup-only layout cannot include deferred roots')
         check(name and name not in names, 'CONFIG', where + '.name', 'expected a unique package name')
         names.add(name)
         roots = group.get('roots')

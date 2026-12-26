@@ -181,7 +181,42 @@ def propose(original, capture, kinds, options):
     return None
 
 
-def scan(project,path,trusted,imports):
+def _graph_report(raw, graph, rules, *, partial=False):
+    from packages import dependency_summary, package_owners
+    owners = package_owners({**raw, 'graph': graph}, rules) if rules and not partial else {}
+    summary = dependency_summary(graph)
+    summary['deferred'] = sum(name != 'main' for name in owners.values())
+    return dict(graph={path: {**node, 'package': owners.get(path, 'main')} if not partial else node
+                       for path, node in graph.items()}, dependencies=summary, partial=partial)
+
+
+def scan_spatial(project, trusted, imports, rules):
+    """Inspect the same serialized resources, recorder events and policy as export."""
+    import spatial
+    from dependencies import spatial_dependencies
+    check((project/'project.godot').is_file(), 'NO_PROJECT', str(project), 'project.godot')
+    result = dict(version=1, status='scanned', profile='spatial', readOnly=True, sites=[],
+                  candidates=[], draft=None, issues=[], graph={}, dependencies={})
+    try:
+        if imports:
+            check(trusted, 'IMPORT_SETTINGS', '--import-settings', 'requires --trusted-plugins')
+        raw, records, issues = spatial.extract(project, trusted, declaration(imports) if imports else None)
+        result['issues'] = issues
+        if not issues:
+            raw = {**raw, 'project': spatial.project_settings(project, raw)}
+            graph = spatial_dependencies(raw, records)
+            result.update(_graph_report(raw, graph, rules))
+            result['sites'] = [site for node in graph.values() for site in node.get('dynamic', ())]
+            result['coverage'] = ('已分析场景、资源和脚本的引用。无法确定目标的同步读取会保留可能依赖的资源。'
+                                  '仅可确认的异步请求可自动延后加载。')
+    except Unsupported as err:
+        result['issues'] = [err.issue]
+    if result['issues']:
+        result['status'] = 'blocked'
+    return result
+
+
+def scan(project,path,trusted,imports,*,rules=None):
     check((project/'project.godot').is_file(),'NO_PROJECT',str(project),'project.godot')
     rev, original = snapshot(path)
     capture = {}
@@ -204,6 +239,20 @@ def scan(project,path,trusted,imports):
         result['draft'] = propose(original,capture,kinds,options)
     result.update(sites=found,candidates=options,
                   coverage='已读取场景和静态依赖中的编译事件，含未调用函数。动态目标需确认，新增场景后请复扫。')
+    # Discovery permits unresolved dynamic calls so the user can complete the
+    # existing manifest. Only report ownership for a fully resolved graph.
+    if not result['issues'] and 'project' in capture['scene']:
+        from dependencies import dependencies
+        try:
+            graph = dependencies(capture['scene'], capture['records'], discover=True)
+            partial = bool({'resources', 'staticOnly', 'dynamicClasses'} & kinds)
+            result.update(_graph_report(capture['scene'], graph, rules, partial=partial))
+            result['dependencies']['dynamic'] = len(found)
+            result['dependencies']['threaded'] += sum(
+                s['operation'].split('.')[-1] == 'load_threaded_request' for s in found)
+        except Unsupported as err:
+            # A partial discovery must still be available to repair an invalid scope.
+            result.update(partial=True, graphIssue=err.issue)
     return result
 
 

@@ -5,6 +5,7 @@ from link import link
 from publish import destinations,publish
 from emit import compile_js
 from distribution import arrange,measure,enforce
+from packages import export_rules,dependency_summary
 from project_config import TARGETS,SETTINGS,browser_color,read_config,renderer_for
 from diagnostics import explain
 import argparse,re,zipfile,sys
@@ -136,9 +137,20 @@ def bundle_payload(work,target,ir,renderer,physics,packages,platform_cfg):
     with zipfile.ZipFile(work/'export.zip') as z:
         check(not z.testzip() and set(z.namelist())==set(members),'ARCHIVE',target,'integrity')
     return members
+def package_policy(packages, rules, target, renderer, single, strategy, prefetch):
+    if not single and rules is None and packages is not None:
+        from project_config import _unique_keys
+        try:
+            rules=json.loads(Path(packages).read_text('utf-8-sig'),object_pairs_hook=_unique_keys)
+        except (ValueError,OSError,RecursionError) as error:
+            raise Unsupported('PACKAGE_RULE','--packages','unreadable JSON',str(error)) from error
+        check(isinstance(rules,dict),'PACKAGE_RULE','--packages','JSON object required')
+    return export_rules(rules,target,spatial=renderer=='webgl3d',single=single,strategy=strategy,prefetch=prefetch)
+
+
 def project_build(src,work,target,disabled=(),only_check=False,seed=None,touch_layout=None,renderer='canvas2d',packages=None,
                   trusted_plugins=False,resources=None,import_settings=None,physics='planck',platform_cfg=None,
-                  rules_override=None,compact_3d=None,single_package=False):
+                  rules_override=None,compact_3d=None,single_package=False,package_strategy=None,package_prefetch=None):
     src=src.resolve();work=work.resolve()
     check(not work.is_relative_to(src),'DESTINATION',str(work),'choose a directory outside the project')
     work.mkdir(parents=True,exist_ok=True)
@@ -154,12 +166,7 @@ def project_build(src,work,target,disabled=(),only_check=False,seed=None,touch_l
         check(physics in ('planck','rapier'),'PHYSICS','--physics',str(physics),'choose planck or rapier')
         info['renderer']='none' if target=='module' else renderer
         info['physics']=physics
-        rules=rules_override
-        if rules is None and packages is not None:
-            try:rules=read(Path(packages))
-            except (ValueError,OSError,RecursionError) as error:
-                raise Unsupported('PACKAGE_RULE','--packages','unreadable JSON',str(error)) from error
-            check(isinstance(rules,dict),'PACKAGE_RULE','--packages','JSON object required')
+        rules=package_policy(packages,rules_override,target,renderer,single_package,package_strategy,package_prefetch)
         scope={}
         default_import=src/'gdmini.import.json'
         if import_settings is None and default_import.is_file():import_settings=default_import
@@ -196,7 +203,7 @@ def project_build(src,work,target,disabled=(),only_check=False,seed=None,touch_l
                 info['script_profile']={k:raw['scriptProfile'].get(k) for k in ('input','retained','open_reflection')}
             info.update(entry=raw['project']['entry'],scenes=len(raw['scenes']),scripts=len(raw['scripts']),functions=len(events),importNotes=raw.get('importNotes',[]))
         if not issues and renderer=='webgl3d':
-            spatial.build(src,work,target,raw,events,seed,rules,compact_3d,single_package,platform_cfg,
+            spatial.build(src,work,target,raw,events,seed,rules,compact_3d,platform_cfg,
                           only_check,info,bundle_payload)
         elif not issues:
             layout=None
@@ -206,6 +213,8 @@ def project_build(src,work,target,disabled=(),only_check=False,seed=None,touch_l
                     raise Unsupported('TOUCH_LAYOUT','--touch-layout','unreadable JSON',str(error)) from error
                 check(isinstance(layout,dict),'TOUCH_LAYOUT','--touch-layout','JSON object required')
             ir,files,issues=link(src,raw,events,disabled,layout,rules)
+            save(report/'dependencies.json',ir['graph'])
+            info['dependencies']=dependency_summary(ir['graph'])
             if seed is not None:
                 check(type(seed) is int and abs(seed)<2**53,'SEED','--seed',str(seed))
                 ir['project']['seed']=seed
@@ -228,6 +237,7 @@ def project_build(src,work,target,disabled=(),only_check=False,seed=None,touch_l
                         info['packages']={name:{k:g[k] for k in ('bytes','decoded_bytes','deflate_bytes')}
                                           for name,g in summary['packages'].items()}
                         info['logical_digest']=summary['logical_digest']
+                        info['dependencies']=summary['dependencies']
                         info['modules']=read(report/'modules.json')
                         if not only_check:
                             info['files']=members
@@ -263,6 +273,10 @@ def main():
     policy=p.add_mutually_exclusive_group()
     policy.add_argument('--packages',type=Path,help='scene or directory package rules (defaults to project gdmini.packages.json if present)')
     policy.add_argument('--single-package',action='store_true',help='ignore project package rules for this export')
+    p.add_argument('--package-strategy',choices=('auto','startup'),
+                   help='defer proven asynchronous resources or mount every package before startup')
+    p.add_argument('--package-prefetch',choices=('manual','first_present'),
+                   help='when to request inferred groups in auto mode')
     p.add_argument('--resources',type=Path,help='closed dynamic resource list, defaults to project gdmini.resources.json')
     p.add_argument('--import-settings',type=Path,help='temporary trusted plugin settings for editor import (default gdmini.import.json)')
     p.add_argument('--trusted-plugins',action='store_true',
@@ -299,7 +313,11 @@ def main():
     compact_3d=a.compact_3d
     if renderer=='webgl3d' and compact_3d is None:compact_3d=opts.get('compact_3d')
     trusted_plugins=a.trusted_plugins or opts.get('trusted_plugins',False)
-    single_package=a.single_package or opts.get('single_package',False)
+    if a.single_package and (a.package_strategy or a.package_prefetch):
+        p.error('--single-package conflicts with --package-strategy and --package-prefetch')
+    single_package=a.single_package or (opts.get('single_package',False) and not a.package_strategy and not a.packages)
+    if single_package and a.package_prefetch:
+        p.error('--package-prefetch requires the auto package strategy')
     touch_layout=a.touch_layout or _resolve_opt_path(proj,opts.get('touch_layout'))
     raw_resources=opts.get('resources','').strip()
     resources=a.resources or (proj/raw_resources.removeprefix('res://') if raw_resources else None)
@@ -311,14 +329,22 @@ def main():
         rules_override=ucfg.get('packages')
     declared=proj/'gdmini.resources.json'
     if resources is None and declared.is_file():resources=declared
+    default_pkg=proj/'gdmini.packages.json'
+    if packages is None and rules_override is None and not single_package and default_pkg.is_file():packages=default_pkg
     if a.scan_dependencies or a.apply_scan:
-        check(renderer!='webgl3d','SPATIAL_OPTIONS','webgl3d','dependency scans are only available for 2D')
+        check(not a.apply_scan or renderer!='webgl3d','SPATIAL_OPTIONS','--apply-scan',
+              'the 3D dependency scan is read-only')
         import discovery
         if a.check or a.zip_out:p.error('scan and apply cannot be combined with --check or --zip-out')
         path=(resources or declared).absolute()
         if a.scan_dependencies:
             default_import=proj/'gdmini.import.json'
-            result=discovery.scan(proj,path,trusted_plugins,import_settings or (default_import if default_import.is_file() else None))
+            imports=import_settings or (default_import if default_import.is_file() else None)
+            rules=package_policy(packages,rules_override,target,renderer,single_package,a.package_strategy,a.package_prefetch)
+            if renderer=='webgl3d':
+                result=discovery.scan_spatial(proj,trusted_plugins,imports,rules)
+            else:
+                result=discovery.scan(proj,path,trusted_plugins,imports,rules=rules)
             result['issues']=[explain(i) for i in result['issues']]
             print(json.dumps(result))
             return 2 if result['issues'] else 0
@@ -326,8 +352,6 @@ def main():
         request=json.loads(a.apply_scan.read_text('utf-8-sig'),object_pairs_hook=_unique_keys)
         proposed=discovery.verify_request(proj,path,request)
         a.review=True
-    default_pkg=proj/'gdmini.packages.json'
-    if packages is None and rules_override is None and not single_package and default_pkg.is_file():packages=default_pkg
     deploy_dir=a.deploy_dir
     zip_out=a.zip or a.zip_out
     default_zip=False
@@ -348,14 +372,15 @@ def main():
             scope=Path(work)/'proposed.json'
             save(scope,proposed)
         info=project_build(proj,work,target,a.without,a.check,a.seed,touch_layout,renderer,packages,
-                           trusted_plugins,scope,import_settings,physics,platform_cfg,rules_override,compact_3d,single_package)
+                           trusted_plugins,scope,import_settings,physics,platform_cfg,rules_override,compact_3d,single_package,
+                           a.package_strategy,a.package_prefetch)
         if a.apply_scan and info['status']=='checked':
             discovery.commit(proj,path,request)
             info['applied']=str(path)
         if a.review or deploy_dir:
             layout=Path(work)/'report/packages.json'
             if a.review:
-                info={k:info[k] for k in ('status','target','renderer','physics','profile','spatial','issues','warnings','resource_scope','script_profile','import_settings','applied') if k in info}
+                info={k:info[k] for k in ('status','target','renderer','physics','profile','spatial','dependencies','issues','warnings','resource_scope','script_profile','import_settings','applied') if k in info}
             if layout.exists():info['layout']=read(layout)
         return info
     if a.out:

@@ -62,7 +62,7 @@ function timed(signal,label,timeout,begin){
   })
 }
 
-export function packageHost(host,sdk,{timeout=30000}={}){
+export function packageHost(host,sdk,{timeout=30000,loadVerified}={}){
   if(!Number.isFinite(timeout)||timeout<=0)throw Error('Invalid package timeout')
   function read(path,signal){
     return timed(signal,path,timeout,(success,fail)=>{
@@ -94,6 +94,10 @@ export function packageHost(host,sdk,{timeout=30000}={}){
       if(bytes.byteLength!==asset.bytes)throw Error('Package size mismatch '+path)
       if(checksum(bytes)!==asset.crc32)throw Error('Package checksum mismatch '+path)
       if(kind==='data')return parse(bytes,path)
+      // Spatial textures can have a separate alpha file. Keep transport,
+      // timeout, integrity and cancellation common to all media consumers.
+      if(loadVerified)return timed(signal,path,timeout,()=>loadVerified(key,asset,bytes,signal))
+      if(kind==='font')throw Error('Font backend required for '+path)
       if(kind==='audio'){
         if(!host.audio?.load)throw Error('Audio backend required for '+path)
         const buffer=bytes.byteLength===bytes.buffer.byteLength?bytes.buffer:bytes.slice().buffer

@@ -40,6 +40,13 @@ func _read_script_record(s, path, outer_path, inner_name):
         if val is GDScript and not val.resource_path.is_empty() and val.resource_path != path:
             if not item.has("script_refs"):item.script_refs={}
             item.script_refs[key]=val.resource_path
+        elif val is Resource and val.get_script() is GDScript:
+            # A constant may be accessed by another class without emitting
+            # a load instruction in the declaring script's own methods.
+            var ref = value(val, path)
+            if ref != null and ref.has("path") and not item.preloads.has(ref.path):
+                item.preloads.append(ref.path)
+    item.preloads.sort()
 
 func encode(_reader, v, loc):
     var path = v.resource_path

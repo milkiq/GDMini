@@ -53,13 +53,14 @@ class Deployment(unittest.TestCase):
 
     def link(self, project, raw, events, disabled, layout, rules):
         features = [{'id': 'packages'}] if rules is not None else []
-        return dict(features=features, scene={'nodes': []}, bindings=[]), {}, []
+        return dict(features=features, scene={'nodes': []}, bindings=[], graph={}), {}, []
 
     def build(self, work, target, ir, *args, **kwargs):
         self.builds += 1
         save(work / 'report/modules.json', {})
         if ir['features']:
-            save(work / 'report/packages.json', dict(packages={}, logical_digest='test'))
+            save(work / 'report/packages.json', dict(packages={}, logical_digest='test',
+                                                     dependencies=cli.dependency_summary(ir['graph'])))
         with zipfile.ZipFile(work / 'export.zip', 'w') as z:
             for name, data in self.files.items():
                 path = work / 'payload' / name

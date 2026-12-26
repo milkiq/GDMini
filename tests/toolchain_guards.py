@@ -74,7 +74,8 @@ class Packaging(Tools):
         write(self.plugin / 'plugin.cfg', '[plugin]\nname="GDMini"\nversion="0"\n')
         for name in ('plugin.gd', 'sdk_locator.gd', 'workbench.gd', 'dependency_dialog.gd', 'platform.gd'):
             write(self.plugin / name)
-        for name in ('Godot-MIT.txt', 'dist/index.js', 'build/cli.py', 'docs/spatial-editor.md',
+        for name in ('Godot-MIT.txt', 'dist/index.js', 'build/cli.py', 'docs/spatial-editor.md', 'docs/packages.md',
+                     'dist/packages.js', 'dist/scene-change.js', 'build/spatial_dependencies.py',
                      'dist/spatial/runtime.js', 'hosts/spatial.mjs', 'build/spatial_read.gd',
                      'node_modules/acorn/package.json', 'node_modules/acorn/dist/acorn.mjs', 'node_modules/acorn/LICENSE',
                      'node_modules/planck/package.json',
@@ -96,7 +97,8 @@ class Packaging(Tools):
         sdk = 'addons/gdmini/sdk/'
         for variant in ('', '-full'):
             with zipfile.ZipFile(self.out / f'gdmini-godot-plugin-v1.10.0{variant}-win64.zip') as archive:
-                for name in ('docs/spatial-editor.md', 'dist/spatial/runtime.js', 'hosts/spatial.mjs', 'build/spatial_read.gd',
+                for name in ('docs/spatial-editor.md', 'docs/packages.md', 'dist/packages.js', 'dist/scene-change.js',
+                             'build/spatial_dependencies.py', 'dist/spatial/runtime.js', 'hosts/spatial.mjs', 'build/spatial_read.gd',
                              'node_modules/acorn/package.json', 'node_modules/acorn/dist/acorn.mjs', 'node_modules/acorn/LICENSE'):
                     self.assertIn(sdk + name, archive.namelist())
                 prefix = sdk + 'tools/fonttools/'

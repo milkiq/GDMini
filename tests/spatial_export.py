@@ -34,7 +34,10 @@ def check_wechat_images(root):
     source.write_bytes(encoded.getvalue())
     entry = 'res://main.tscn'
     ir = dict(project={'entry': entry}, scenes={entry: {'nodes': []}}, textures={texture: dimensions.copy()}, catalog={})
-    files, report = deliver(ir, '', {}, {texture: source}, 'wechat', {}, False, True)
+    from packages import export_rules
+    graph = {entry: dict(kind='PackedScene', dependencies=[texture]), texture: dict(kind='Texture2D')}
+    files, report = deliver(ir, '', graph, {texture: source}, 'wechat',
+                            export_rules(None, 'wechat', spatial=True), True)
     item = ir['textures'][texture]
     assert item['file'].endswith('.jpg') and item['alpha_file'].endswith('.png')
     assert Image.open(BytesIO(files[item['file']])).size == image.size
@@ -53,6 +56,7 @@ def check_wechat_rejection(root):
     pack = stage / 'payload/packs/probe'
     pack.mkdir(parents=True)
     for name, content, reason in [('game.js', 'log(value?.name ?? null)', 'WeChat ES2015 syntax'),
+                                  ('unknown.bin', 'unused', 'Unsupported WeChat 3D file type'),
                                   ('sprite.webp', 'unused', 'Unsupported WeChat 3D file type'),
                                   ('font.otf', 'unused', 'Unsupported WeChat 3D file type')]:
         file = pack / name
@@ -139,7 +143,7 @@ def run():
         assert bad['status'] == 'blocked' and bad['issues'][0]['code'] == 'SPATIAL_OPTIONS'
         for invalid in (['images'], 'png', {'images': {'quality': 70}}):
             try:
-                deliver({}, '', {}, {}, 'wechat', {'media': invalid}, False, True)
+                deliver({}, '', {}, {}, 'wechat', {'media': invalid}, True)
             except Unsupported as error:
                 assert error.issue['code'] == 'PACKAGE_RULE'
             else:

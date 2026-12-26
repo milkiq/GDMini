@@ -1,9 +1,10 @@
-"""Delivery copies of source media, with a synchronous startup barrier."""
+"""Encode 3D delivery media and hand the graph to the shared planner."""
 from io import BytesIO
 import sys
 
 import source
-from packages import plan_packages
+from distribution import package_tables
+from packages import package_owners, plan_packages
 from source import check, sha
 from spatial_script import js
 
@@ -120,21 +121,34 @@ def compact_font(raw, loc, text, wechat=False):
     return out.getvalue()
 
 
-def deliver(ir, script, scripts, paths, target, rules, single, compact):
+def _defer_meshes(plan, files, policy):
+    """Keep construction, material bindings and channel names in the main JS."""
+    meshes = [(path, spec) for path, spec in plan['catalog'].items() if spec.get('surfaces')]
+    if not meshes or (not policy.get('packages') and policy.get('strategy') != 'auto'):
+        return
+    owners = package_owners(plan, policy)
+    table = package_tables(plan, files)
+    for path, spec in meshes:
+        if owners[path] == 'main':
+            continue
+        surfaces = []
+        for surface in spec['surfaces']:
+            channels = [k for k in ('0', '1', '3', '4', '5', '12') if k in surface]
+            check('0' in channels and not set(surface) - set(channels) - {'material'},
+                  'PACKAGE_DATA', path, 'unexpected mesh channels')
+            slot = {'channels': channels, 'asset': table([surface[k] for k in channels], [path], 'mesh')}
+            if 'material' in surface:
+                slot['material'] = surface['material']
+            surfaces.append(slot)
+        spec['surfaces'] = surfaces
+
+
+def deliver(ir, script, graph, paths, target, policy, compact):
     mini = target not in ('browser', 'module')
     compact = mini if compact is None else compact
-    policy = {'version': 1, 'packages': [], **(rules or {})}
-    check(not policy['packages'], 'PACKAGE_RULE', 'webgl3d', 'synchronous resource catalog',
-          'use startup_pack_bytes instead of lazy package roots')
     media_options = policy.get('media', {})
     check(isinstance(media_options, dict) and not any(media_options.values()), 'PACKAGE_RULE', 'webgl3d',
           'use --compact-3d for platform-specific textures and font subsetting')
-    if mini and not single:
-        policy.setdefault('startup_pack_bytes', 3800000)
-    graph = {k: {'kind': 'GDScript'} for k in scripts}
-    graph.update({k: {'kind': 'PackedScene'} for k in ir['scenes']})
-    graph.update({k: {'kind': 'Texture2D'} for k in ir['textures']})
-    graph.update({k: {'kind': spec['kind']} for k, spec in ir['catalog'].items()})
     files, fonts, encodings = {}, {}, []
     media = {**ir['textures'], **{k: v for k, v in ir['catalog'].items()
                                  if v['kind'].startswith('AudioStream') or v['kind'] == 'FontFile'}}
@@ -169,6 +183,7 @@ def deliver(ir, script, scripts, paths, target, rules, single, compact):
         if spec.get('kind') == 'FontFile':
             fonts[key] = asset
     plan = dict(ir, graph=graph, font_files=fonts)
+    _defer_meshes(plan, files, policy)
     manifest, physical, report = plan_packages(plan, files, policy, target, final_budgets=True)
     report['rules'] = policy
     report['media'] = dict(compact=compact, encodings=encodings,
@@ -178,4 +193,9 @@ def deliver(ir, script, scripts, paths, target, rules, single, compact):
         if 'alpha_asset' in spec:
             spec['alpha_file'] = manifest['assets'][spec.pop('alpha_asset')]['path']
     ir['startup'] = manifest.get('startup', []) if mini else []
+    # An all-startup game with no external tables needs only the mount list.
+    # Tables shared by late meshes can be promoted to main by deduplication.
+    if len(manifest['packages']) > 1 or plan.get('package_data'):
+        ir['package_manifest'] = manifest
+        ir['prefetch'] = report['prefetch']
     return physical, report

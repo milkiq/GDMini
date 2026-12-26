@@ -18,6 +18,7 @@ if(spatial){
   plan.actions={}
   plan.features=['scripts','script_services','node_groups','mouse_input','touch','viewports','scene_timers',
     'tween_method','transform_2d','scene_bindings','gui_router'].map(id=>({id}))
+  if(plan.package_manifest)plan.features.push({id:'packages'})
 }
 const hasPhysics=plan.features.some(f=>['physics','areas','picking'].includes(f.id))
 const notices=['Godot-MIT.txt']
@@ -53,6 +54,8 @@ const spatialEntry=[
   'const createGame=(host={})=>new SpatialGame(data,{classes,bind},host)',
   ...(target==='module'?[
     'export {createGame,data,SpatialGame}',
+    ...(plan.package_manifest?['export {PackageManager} from "./dist/packages.js"',
+      'export const packageManifest=data.package_manifest']:[]),
     'export {Vector2,Vector3,Color} from "./dist/value.js"',
     'export {Basis,Transform3D} from "./dist/spatial/math.js"',
     'export {InputEventScreenTouch,InputEventScreenDrag} from "./dist/ports.js"'
@@ -98,12 +101,15 @@ if(target==='wechat'){
   // Some IDE versions silently filter WebP and OTF at upload time. Only
   // allow formats emitted by the WeChat 3D delivery pipeline.
   const spatialFiles=new Set(['.js','.json','.png','.jpg','.jpeg','.ttf','.ogg','.mp3','.wav'])
+  // Allow opaque tables only when they were emitted by the shared planner.
+  const tables=new Set(Object.values(plan.package_manifest?.assets??{})
+    .filter(asset=>asset.kind==='data'&&asset.path.endsWith('.bin')).map(asset=>path.resolve(root,asset.path)))
   function checkPayload(dir){
     for(const entry of fs.readdirSync(dir,{withFileTypes:true})){
       const file=path.join(dir,entry.name)
       if(entry.isDirectory()){checkPayload(file);continue}
       if(!entry.isFile())continue
-      if(spatial&&!spatialFiles.has(path.extname(file)))
+      if(spatial&&!spatialFiles.has(path.extname(file))&&!tables.has(path.resolve(file)))
         throw Error('Unsupported WeChat 3D file type: '+path.relative(root,file))
       if(entry.name.endsWith('.js')){
         try{parse(fs.readFileSync(file,'utf8'),{ecmaVersion:2015,sourceType:'script'})}

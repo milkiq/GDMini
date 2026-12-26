@@ -15,6 +15,8 @@ HINTS = {
     'NO_PROJECT': '请选择包含 project.godot 的工程根目录。',
     'METADATA_KEY': '对象元数据键需要 String 或 StringName，不能通过成员清单改变键类型。',
     'PACKAGE_CONFLICT': '启动场景和同步依赖应留在主包，请检查子包根路径与预加载时机。',
+    'PACKAGE_RULE': '按依赖分包选择 auto，启动时全部挂载选择 startup。只有 auto 支持为自动分包设置首帧后预取。',
+    'PACKAGE_BUDGET': '检查预检报告中的物理分包和逻辑组预算。每个编码文件和分包入口须能完整放入一个分包。',
     'IMAGE_OPTIMIZE_TOOL': '用构建台实际调用的 Python 安装 Pillow，或清空图片压缩参数。',
     'DESTINATION': '选择工程外新建、空白或由 GDMini 管理的交付目录。确认归属前不要清空已有文件。',
     'RESOURCE_SCOPE': '检查动态清单版本和路径。资源放 resources，UTF-8 文本放 dataFiles，反射可以单独声明。重复项、通配符和脚本资源无效。',
@@ -46,7 +48,6 @@ HINTS = {
     'SCAN_PATH': '选择工程内独立的白名单 JSON 文件，不能写入链接、插件或其他配置文件。',
     'SKILL_INSTALL': '安装目录已存在或不可写。请先比对已有 Skill，安装器不会覆盖它。',
     'DYNAMIC_CALL': '检查接收者类型和调用名。只有受支持的对象反射可声明，普通动态分派需要改为明确调用。',
-    'PACKAGE_BUDGET': '查看超限项和启动依赖，优先拆分非启动资源，按需启用媒体压缩。',
     'MISSING_RECORDER': '使用完整版，或选择与插件匹配的独立 Recorder 目录。',
     'MISSING_EDITOR': '用 --godot-exe 指定配套的官方 Godot 4.8 编辑器。',
 }

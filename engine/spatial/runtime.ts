@@ -1,8 +1,10 @@
 import {GDObject, Signal, alive, dispose, callableValid, methodCallable, trackCallable, callableReceiver,signalConnections} from '../object.js'
 import {gdStart} from '../async.js'
-import {Node,SceneTree,childrenOf} from '../tree.js'
+import {Node,childrenOf} from '../tree.js'
+import {SceneChangeTree} from '../scene-change.js'
 import {Tween,TweenSystem} from '../tween.js'
 import {RandomStream} from '../random.js'
+import {PackageRequests} from '../packages.js'
 import {Vector2,Vector2i,Rect2,Color} from '../value.js'
 import {transformPoint,inverse} from '../affine.js'
 import {Viewport2D,ViewportMapping} from '../viewport.js'
@@ -18,6 +20,7 @@ import {array,asElement,arrayType,arrayCall,stringCall,Dictionary,indexOf,copyCo
 import {range,utilities,Services} from './services.js'
 
 type Instance=GDObject&Record<string,any>
+declare const GDMINI_PACKAGES:boolean
 const own=(o:any,k:string)=>Object.prototype.hasOwnProperty.call(o,k)
 function checked(key:any){
   if(typeof key!=='string'||key==='prototype'||key==='constructor'||key.startsWith('$')||key.startsWith('__'))
@@ -50,10 +53,23 @@ class Script extends GDObject {
   }
   new(...args:any[]){return this.$runtime.instantiate(this,args)}
 }
-class GameTree extends SceneTree {
-  current_scene:SpatialNode|null=null
+class GameTree extends SceneChangeTree<SpatialNode> {
   quitRequested=false
   quit(){this.quitRequested=true}
+  begin(scene:SpatialNode){
+    this.setInitialScene(scene)
+    this.root!.add_child(scene)
+  }
+  change_scene_to_file(path:string){
+    const world=(this.root as SpatialWindow|null)?.$world
+    if(!world)return 3
+    if(!world.globals.ResourceLoader.exists(path,'PackedScene'))return 19
+    return this.change_scene_to_packed(world.load(path))
+  }
+  change_scene_to_packed(scene:Packed){
+    if(!(scene instanceof Packed)||scene.$world.tree!==this)return 31
+    return this.change_scene_to_node(scene.instantiate())
+  }
   destroy(n:Node){n.get_parent()?.remove_child(n);this.releaseSubtree(n)}
 }
 class Packed extends DataObject {
@@ -72,6 +88,7 @@ export class SpatialGame implements World {
   readonly methods:Function[]
   private readonly util:Record<string,Function>
   private readonly cache=new Map<string,any>()
+  private readonly requests?:PackageRequests<DataObject>
   private readonly natives=new Map<string,any>()
   private readonly scriptOf=new WeakMap<GDObject,Script>()
   private readonly prototypes=new Map<Script,Map<object,object>>()
@@ -95,6 +112,24 @@ export class SpatialGame implements World {
     this.locale=host.locale??'en'
     this.services=new Services(this)
     this.globals=this.services.globals
+    const loader=this.globals.ResourceLoader
+    loader.has_cached=(path:string)=>this.cache.has(project.aliases[path]??path)&&(!this.requests||this.requests.ready(path))
+    if((typeof GDMINI_PACKAGES==='undefined'||GDMINI_PACKAGES)&&project.package_manifest){
+      const packages=host.packages
+      if(!packages?.ready())throw Error('Start the spatial PackageManager before creating the game')
+      const requests=this.requests=new PackageRequests<DataObject>(packages,project.aliases,loader.exists,loader.load)
+      for(const fn of ['preload','release','load_threaded_request','load_threaded_get_status','load_threaded_get'] as const)
+        loader[fn]=requests[fn].bind(requests)
+      const paths=new Map<string,string[]>()
+      for(const [key,owner] of Object.entries(project.package_manifest.resources)){
+        if(!paths.has(owner))paths.set(owner,[])
+        paths.get(owner)!.push(key)
+      }
+      packages.onEvict(name=>{
+        for(const path of paths.get(name)??[])this.cache.delete(path)
+      })
+      packages.onDispose(()=>this.cache.clear())
+    }
     this.util=utilities(this,this.random)
     this.scripts=program.classes.map(meta=>new Script(this,meta))
     for(const s of this.scripts)this.cache.set(s.resource_path,s)
@@ -120,9 +155,7 @@ export class SpatialGame implements World {
       return n
     })
     for(const node of autoloads)this.root.add_child(node)
-    const scene=this.scene(this.project.project.entry)
-    this.tree.current_scene=scene
-    this.root.add_child(scene)
+    this.tree.begin(this.scene(this.project.project.entry))
     layout(this.root)
     return this
   }
@@ -145,6 +178,8 @@ export class SpatialGame implements World {
     this.globals.RenderingServer.frame_pre_draw.emit()
     draw?.(this)
     this.globals.RenderingServer.frame_post_draw.emit()
+    if(typeof GDMINI_PACKAGES==='undefined'||GDMINI_PACKAGES)
+      this.host.packages?.endFrame(draw?this.project.prefetch:undefined)
   }
   dispatch(e:PointerEvent2D){this.tree.inputEvent(e)}
   destroy(n:Node){this.tree.destroy(n)}
@@ -261,7 +296,7 @@ export class SpatialGame implements World {
     return this.make(v.k,...args)
   }
   load(path:string):any{
-    const key=this.project.aliases[path]??path
+    const key=this.requests?.check(path)??this.project.aliases[path]??path
     if(this.cache.has(key))return this.cache.get(key)
     if(own(this.project.scenes,key)){
       const packed=new Packed(this,key);this.cache.set(key,packed);return packed
@@ -275,14 +310,31 @@ export class SpatialGame implements World {
     if(!spec)return null
     const obj=spec.script?this.load(spec.script).new():this.makeNative(spec.kind)
     this.cache.set(key,obj)
-    obj.resource_path=key
-    if(spec.kind==='Shader')obj.code=spec.code
-    if(spec.file)Object.assign(obj,{file:spec.file,length:spec.length,loop:spec.loop??false})
-    for(const [name,value] of spec.props??[])this.set(obj,name,this.decode(value))
-    if(spec.surfaces)obj.loadSurfaces(spec.surfaces.map((s:any)=>({...s,material:this.decode(s.material)})))
+    try{
+      obj.resource_path=key
+      if(spec.kind==='Shader')obj.code=spec.code
+      if(spec.file)Object.assign(obj,{file:spec.file,length:spec.length,loop:spec.loop??false})
+      for(const [name,value] of spec.props??[])this.set(obj,name,this.decode(value))
+      if(spec.surfaces)obj.loadSurfaces(spec.surfaces.map((s:any)=>{
+        const material=this.decode(s.material)
+        if((typeof GDMINI_PACKAGES==='undefined'||GDMINI_PACKAGES)&&s.asset){
+          const data=this.host.packages!.data(s.asset)
+          if(!Array.isArray(data)||data.length!==s.channels.length)throw TypeError('Invalid mesh table '+key)
+          const surface:Record<string,unknown>={material}
+          for(let i=0;i<data.length;i++){
+            const values=data[i]
+            if(!Array.isArray(values)||!values.every(Number.isFinite))throw TypeError('Invalid mesh channel '+key)
+            surface[s.channels[i]]=values
+          }
+          return surface
+        }
+        return {...s,material}
+      }))
+    }catch(error){this.cache.delete(key);throw error}
     return obj
   }
   scene(path:string){
+    if(this.requests)path=this.requests.check(path)
     const spec=this.project.scenes[path],nodes=new Map<string,Instance>()
     for(const item of spec.nodes){
       const node=item.script?this.instantiate(this.load(item.script),[],item.type):this.makeNative(item.type)
@@ -299,7 +351,9 @@ export class SpatialGame implements World {
     }
     for(const edge of spec.connections)nodes.get(edge.from)![edge.signal].connect(
       methodCallable(nodes.get(edge.to)!,edge.method),(edge.flags??0)&5)
-    return nodes.get('.')! as SpatialNode
+    const root=nodes.get('.')! as SpatialNode
+    this.requests?.holdInstance(path,root)
+    return root
   }
   is(v:any,type:string):boolean{
     if(type==='Variant')return true
