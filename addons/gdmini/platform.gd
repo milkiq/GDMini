@@ -3,6 +3,10 @@ extends EditorExportPlatformExtension
 
 const Locator = preload("res://addons/gdmini/sdk_locator.gd")
 
+static func renderer_for(host: String, renderer: String) -> String:
+    # The packer still takes a backend argument for renderer-free ESM modules.
+    return "canvas2d" if host == "module" else renderer
+
 func _get_name() -> String:
     return "GDMini 2D"
 
@@ -70,8 +74,7 @@ func _export_project(preset: EditorExportPreset, debug: bool, path: String, _fla
     var cfg_path := str(preset.get("gdmini/config"))
     if not cfg_path.is_empty() and FileAccess.file_exists(cfg_path):
         args.append_array(PackedStringArray(["--config", ProjectSettings.globalize_path(cfg_path)]))
-    if host != "module":
-        args.append_array(PackedStringArray(["--renderer", str(preset.get("gdmini/renderer"))]))
+    args.append_array(PackedStringArray(["--renderer", renderer_for(host, str(preset.get("gdmini/renderer")))]))
     var phys := str(preset.get("gdmini/physics"))
     if phys in ["planck", "rapier"]:
         args.append_array(PackedStringArray(["--physics", phys]))
