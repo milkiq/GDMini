@@ -124,7 +124,7 @@ type ActiveEffect =
   | {kind:'wave';env:Map<unknown,unknown>;startChar:number}
   | {kind:'custom';name:string;effect:RichTextEffect;env:Map<unknown,unknown>;startChar:number}
 type Span={text:string;color:RGBA;bgcolor?:RGBA;effects:readonly ActiveEffect[]}
-type RichPiece={x:number;run:FontRun;color:RGBA;bgcolor?:RGBA;effects:readonly ActiveEffect[];start:number}
+type RichPiece=Span&{x:number;run:FontRun;start:number}
 type RichLine={pieces:RichPiece[];width:number}
 
 function parseHexColor(raw:string):RGBA|null{
@@ -208,9 +208,68 @@ function parseSpans(text:string,enabled:boolean,color:RGBA,customEffects:readonl
 }
 
 type RichLayout={lines:RichLine[];width:number;height:number;stride:number;lineHeight:number}
-function flow(spans:Span[],style:LabelStyle,mode:number,limit:number):RichLayout{
+
+// A separator consumed by a soft break must not move the line's alignment
+// origin or participate in justification.
+function trimBreakSpaces(line:RichLine,style:LabelStyle){
+  const pieces=line.pieces
+  while(pieces.length){
+    const last=pieces[pieces.length-1],text=last.text.trimEnd()
+    if(!text){pieces.pop();continue}
+    if(last.text!==text){
+      last.text=text
+      last.run=shape(style.font,text,style.font_size)
+    }
+    line.width=Math.ceil(last.x+last.run[1])
+    return
+  }
+  line.width=0
+}
+
+function justifyLine(line:RichLine,width:number,style:LabelStyle){
+  const pieces=line.pieces
+  const last=pieces[pieces.length-1]
+  if(!last)return
+  const advance=last.x+last.run[1]
+  const text=pieces.map(p=>p.text).join('')
+  const gaps=text.slice(0,-1).match(/[\s\u200b]/gu)?.length??0
+  if(!gaps)return
+  if(width<advance){
+    // Unwrapped lines may tighten spaces down to one tenth of the font size.
+    const size=style.font_size??style.font?.size??16
+    width=Math.max(width,advance+gaps*(size*.1-shape(style.font,' ',style.font_size)[1]))
+  }
+  const space=(width-advance)/gaps
+  // Spread the space across the whole line, including BBCode boundaries.
+  // Shift glyphs by their character cluster without changing shared font runs.
+  let shift=0
+  for(const piece of pieces){
+    piece.x+=shift
+    if(!/[\s\u200b]/u.test(piece.text))continue
+    const offsets=[0]
+    let extra=0
+    for(const ch of piece===last?piece.text.slice(0,-1):piece.text){
+      if(/[\s\u200b]/u.test(ch))extra+=space
+      offsets.push(extra)
+    }
+    if(!extra)continue
+    const [,length,glyphs]=piece.run
+    piece.run=[Math.ceil(length+extra),length+extra,glyphs.map(([id,x,y,end,adv],i)=>
+      [id,x+(offsets[end===undefined?i:end-1]??0),y,end,adv])]
+    shift+=extra
+  }
+  line.width=Math.ceil(width)
+}
+
+function flow(spans:Span[],style:LabelStyle,mode:number,limit:number,fillWidth:number):RichLayout{
   const lines:RichLine[]=[]
-  let cursor=0,line:RichLine,characters=0
+  let cursor=0,line:RichLine,characters=0,paragraph=0
+  // The default justification flags skip a wrapped paragraph's last line
+  // but still justify a paragraph containing just one line.
+  function endParagraph(){
+    if(fillWidth>0&&lines.length===paragraph+1)justifyLine(line,fillWidth,style)
+    paragraph=lines.length
+  }
   function next(){
     line={width:0,pieces:[]}
     cursor=0
@@ -222,11 +281,15 @@ function flow(spans:Span[],style:LabelStyle,mode:number,limit:number):RichLayout
       for(const ch of text)put(ch,color,bgcolor,effects,false)
       return
     }
-    if(cursor&&cursor+run[1]>limit)next()
+    if(cursor&&cursor+run[1]>limit){
+      trimBreakSpaces(line,style)
+      if(fillWidth>0)justifyLine(line,fillWidth,style)
+      next()
+    }
     const start=characters
     characters+=Array.from(text).length
     if(!cursor&&lines.length>1&&/^\s+$/.test(text))return
-    line.pieces.push({x:cursor,run,color,bgcolor,effects,start})
+    line.pieces.push({x:cursor,text,run,color,bgcolor,effects,start})
     cursor+=run[1]
     line.width=Math.ceil(cursor)
   }
@@ -234,7 +297,7 @@ function flow(spans:Span[],style:LabelStyle,mode:number,limit:number):RichLayout
   for(const {text,color,bgcolor,effects} of spans){
     const parts=text.split('\n')
     for(let i=0;i<parts.length;i++){
-      if(i){next();characters++}
+      if(i){endParagraph();next();characters++}
       const part=parts[i]
       if(!part)continue
       if(!mode||limit===Infinity||shape(style.font,part,style.font_size)[0]+cursor<=limit){
@@ -247,6 +310,7 @@ function flow(spans:Span[],style:LabelStyle,mode:number,limit:number):RichLayout
       }
     }
   }
+  endParagraph()
   const h=fontLineHeight(style.font,style.font_size),stride=h+(style.line_spacing??0)
   return {lines,width:lines.reduce((w,l)=>Math.max(w,l.width),0),height:Math.max(h,h+(lines.length-1)*stride),stride,lineHeight:h}
 }
@@ -365,6 +429,11 @@ export class RichTextLabel extends Control {
   get horizontal_alignment(){return this.#h}
   set horizontal_alignment(mode:number){
     if(mode!==0&&mode!==1&&mode!==2&&mode!==3)throw RangeError('Unsupported text alignment')
+    if(mode===this.#h)return
+    if(mode===3||this.#h===3){
+      this.#cache?.layouts.clear()
+      if(this.#fitContent)this[invalidateMinSize]()
+    }
     this.#h=mode
   }
   get vertical_alignment(){return this.#v}
@@ -384,8 +453,10 @@ export class RichTextLabel extends Control {
   }
   #layout(width:number){
     const limit=this.autowrap_mode&&width>0?width:Infinity
+    const fillWidth=this.#h===3?width:0
+    const key=fillWidth||limit
     const {layouts,spans,style}=this.#document()
-    const cached=layouts.get(limit)
+    const cached=layouts.get(key)
     if(cached)return cached
     let source=spans
     if(!this.#behavior&&this.#count>=0){
@@ -398,9 +469,9 @@ export class RichTextLabel extends Control {
         remaining-=chars.length
       }
     }
-    const result=flow(source,style,this.autowrap_mode,limit)
+    const result=flow(source,style,this.autowrap_mode,limit,fillWidth)
     if(layouts.size>1)layouts.clear()
-    layouts.set(limit,result)
+    layouts.set(key,result)
     return result
   }
   get_parsed_text(){return this.#document().plain}
@@ -461,9 +532,8 @@ export class RichTextLabel extends Control {
     if(this.#fxStart===undefined)this.#fxStart=time
     const elapsed=Math.max(0,time-this.#fxStart)
     let y=Math.max(0,Math.trunc((size.y-layout.height)*this.vertical_alignment/2))
-    const hAlign=this.horizontal_alignment===3?0:this.horizontal_alignment
     for(const line of layout.lines){
-      const x=Math.trunc((size.x-line.width)*hAlign/2)
+      const x=this.#h===3?0:Math.trunc((size.x-line.width)*this.#h/2)
       for(const {run,color,bgcolor,effects,x:offset,start} of line.pieces){
         const count=this.#behavior&&this.#count>=0?this.#count-start:Infinity
         if(count<=0)continue

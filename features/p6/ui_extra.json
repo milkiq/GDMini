@@ -1,13 +1,20 @@
 {
   "id": "ui_extra",
   "depends": ["control", "ui"],
+  "members": {
+    "TextureProgressBar.fill_mode": "lines",
+    "TextureProgressBar.tint_under": "tint",
+    "TextureProgressBar.tint_over": "tint",
+    "TextureProgressBar.tint_progress": "tint"
+  },
   "types": {
     "NinePatchRect": {
       "constructible": true,
       "properties": "texture draw_center region_rect patch_margin_left patch_margin_top patch_margin_right patch_margin_bottom axis_stretch_horizontal axis_stretch_vertical"
     },
     "Range": {
-      "properties": "min_value max_value step value exp_edit rounded allow_greater allow_lesser",
+      "properties": "min_value max_value step value ratio exp_edit rounded allow_greater allow_lesser",
+      "methods": "get_as_ratio set_as_ratio set_value_no_signal",
       "signals": "value_changed"
     },
     "TextureProgressBar": {

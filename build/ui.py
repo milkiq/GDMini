@@ -20,6 +20,8 @@ MODES = {
                       'vertical_alignment': (0, 1, 2)},
     'TextureButton': {'stretch_mode': tuple(range(7)), 'action_mode': (0, 1)},
     'TextureRect': {'expand_mode': (0, 1, 2), 'stretch_mode': (0, 2, 3, 4, 5, 6)},
+    'TextureProgressBar': {'fill_mode': tuple(range(9))},
+    'NinePatchRect': {'axis_stretch_horizontal': (0, 1, 2), 'axis_stretch_vertical': (0, 1, 2)},
     'HBoxContainer': {'alignment': (0, 1, 2)},
     'VBoxContainer': {'alignment': (0, 1, 2)},
 }
@@ -411,6 +413,14 @@ def validate_node(node, raw):
     props = dict(node['props'])
     for key, values in MODES.get(kind, {}).items():
         check(key not in props or type(props[key]) is int and props[key] in values, 'UI_MODE', loc, key)
+    if kind == 'TextureProgressBar' and props.get('fill_mode') in (4, 5, 8):
+        # Radial fills use textured triangles. Custom canvas shaders require quads.
+        material = props.get('material')
+        if isinstance(material, dict) and not props.get('use_parent_material'):
+            check(material.get('k') != 'ShaderMaterial', 'UI_MODE', loc, 'fill_mode',
+                  'radial TextureProgressBar fills do not support ShaderMaterial')
+    if kind in ('NinePatchRect', 'TextureProgressBar'):
+        return
     if kind in TEXT_TYPES:
         style = props.get('gdmini_ui', {}).get('v', {})
         index = style.get('fontIndex', -1)

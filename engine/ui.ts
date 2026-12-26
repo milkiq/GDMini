@@ -125,7 +125,27 @@ type PanelBox=FlatBox&{
   tint?:readonly [number,number,number,number]
   center?:boolean
 }
-function drawPanel(out:DrawCommand[],m:Affine,size:Vector2,box:PanelBox|undefined,texture:Texture|null){
+// Split just the middle of each axis. TILE crops a partial last repeat,
+// TILE_FIT distributes the available space over the nearest whole tile count.
+function patchAxis(origin:number,length:number,before:number,after:number,total:number,mode:number){
+  const scale=Math.min(1,total/(before+after))
+  const start=before*scale,end=total-after*scale,source=length-before-after
+  const parts=[{offset:0,size:start,src:origin,length:before,middle:false}]
+  if(source>0&&end>start){
+    const ratio=(end-start)/source
+    const count=mode===1?Math.ceil(ratio):mode===2?Math.max(1,Math.round(ratio)):1
+    const stride=mode===1?source:(end-start)/count
+    for(let i=0;i<count;i++){
+      const offset=start+i*stride
+      const size=(i===count-1?end:start+(i+1)*stride)-offset
+      parts.push({offset,size,src:origin+before,length:mode===1?Math.min(size,source):source,middle:true})
+    }
+  }
+  parts.push({offset:end,size:total-end,src:origin+length-after,length:after,middle:false})
+  return parts
+}
+function drawPanel(out:DrawCommand[],m:Affine,size:Vector2,box:PanelBox|undefined,texture:Texture|null,
+                   horizontal=0,vertical=0){
   if(!box?.slice){
     drawBox(out,m,size,box??{color:[.1,.1,.1,.6],margins:[0,0,0,0],radius:3,smooth:true})
     return
@@ -133,19 +153,16 @@ function drawPanel(out:DrawCommand[],m:Affine,size:Vector2,box:PanelBox|undefine
   if(!texture||size.x<=0||size.y<=0)return
   const [u,v,w,h]=box.region!
   const [l,t,r,b]=box.slice
-  const xs=[u,u+l,u+w-r,u+w],ys=[v,v+t,v+h-b,v+h]
-  // Adjacent regions share both source and destination edges. When a panel
-  // shrinks below its corner sizes, shrink the corners proportionally.
-  const sx=Math.min(1,size.x/(l+r)),sy=Math.min(1,size.y/(t+b))
-  const dx=[0,l*sx,size.x-r*sx,size.x],dy=[0,t*sy,size.y-b*sy,size.y]
+  const xs=patchAxis(u,w,l,r,size.x,horizontal),ys=patchAxis(v,h,t,b,size.y,vertical)
   const tint=box.tint?new Color(...box.tint):undefined
-  for(let j=0;j<3;j++)for(let i=0;i<3;i++){
-    if(i===1&&j===1&&!box.center)continue
-    const width=xs[i+1]-xs[i],height=ys[j+1]-ys[j]
-    const dst=new Vector2(dx[i+1]-dx[i],dy[j+1]-dy[j])
-    if(width<=0||height<=0||dst.x<=0||dst.y<=0)continue
-    out.push({kind:'image',texture:cropSprite(texture,xs[i],ys[j],width,height,true),
-      transform:m,offset:new Vector2(dx[i],dy[j]),size:dst,tint})
+  const middle=box.center?xs:[xs[0],xs[xs.length-1]]
+  for(const y of ys){
+    if(y.length<=0||y.size<=0)continue
+    for(const x of y.middle?middle:xs){
+      if(x.length<=0||x.size<=0)continue
+      out.push({kind:'image',texture:cropSprite(texture,x.src,y.src,x.length,y.length,true),
+        transform:m,offset:new Vector2(x.offset,y.offset),size:new Vector2(x.size,y.size),tint})
+    }
   }
 }
 
@@ -412,6 +429,10 @@ export abstract class BoxContainer extends Container {
 export class HBoxContainer extends BoxContainer {constructor(){super(false)}}
 export class VBoxContainer extends BoxContainer {constructor(){super(true)}}
 
+function patchMode(v:number){
+  if(v!==0&&v!==1&&v!==2)throw RangeError('Unsupported NinePatchRect axis stretch mode')
+  return v
+}
 export class NinePatchRect extends Control {
   #texture:Texture|null=null
   draw_center=true
@@ -420,8 +441,12 @@ export class NinePatchRect extends Control {
   patch_margin_top=0
   patch_margin_right=0
   patch_margin_bottom=0
-  axis_stretch_horizontal=0
-  axis_stretch_vertical=0
+  #horizontal=0
+  #vertical=0
+  get axis_stretch_horizontal(){return this.#horizontal}
+  set axis_stretch_horizontal(v:number){this.#horizontal=patchMode(v)}
+  get axis_stretch_vertical(){return this.#vertical}
+  set axis_stretch_vertical(v:number){this.#vertical=patchMode(v)}
   constructor(){super();this.mouse_filter=2}
   get texture(){return this.#texture}
   set texture(v:Texture|null){
@@ -443,9 +468,23 @@ export class NinePatchRect extends Control {
       region:hasRegion?[r.position.x,r.position.y,r.size.x,r.size.y]:[0,0,tex.width,tex.height],
       center:this.draw_center,
     }
-    drawPanel(out,m,this.size,box,tex)
+    drawPanel(out,m,this.size,box,tex,this.#horizontal,this.#vertical)
   }
 }
+
+// Range snaps decimal inputs relative to the minimum. Match the precision
+// used before Godot's fixed-point division so 0.15 / 0.1 lands on the tie.
+function snapRange(value:number,step:number){
+  if((Number.isSafeInteger(value)&&Number.isSafeInteger(step))||Math.abs(value)>1e18*step)
+    return Math.round(value/step)*step
+  const scale=10**Math.min(18,14-Math.floor(Math.log10(Math.max(Math.abs(value),step))))
+  const ticks=Number((step*scale).toPrecision(15))
+  const scaled=Number((value*scale).toPrecision(15))
+  return Math.round(scaled/ticks)*ticks/scale
+}
+// Keep the same base conversion on both paths, including the zero-minimum
+// convention (an exponent of zero corresponds to a value of one).
+function rangeExponent(value:number){return Math.log(value)/Math.LN2}
 
 export class Range extends Control {
   readonly value_changed=new Signal<[number]>(this)
@@ -458,37 +497,112 @@ export class Range extends Control {
   allow_greater=false
   allow_lesser=false
   get min_value(){return this.#min}
-  set min_value(v:number){this.#min=v;this.value=this.#value}
+  set min_value(v:number){
+    if(v===this.#min)return
+    this.#min=v
+    this.#max=Math.max(this.#max,v)
+    this.value=this.#value
+  }
   get max_value(){return this.#max}
-  set max_value(v:number){this.#max=v;this.value=this.#value}
+  set max_value(v:number){
+    v=Math.max(v,this.#min)
+    if(v===this.#max)return
+    this.#max=v
+    this.value=this.#value
+  }
   get step(){return this.#step}
   set step(v:number){this.#step=v}
   get value(){return this.#value}
   set value(v:number){
-    if(!Number.isFinite(v))return
-    if(!this.allow_lesser&&v<this.#min)v=this.#min
+    const previous=this.#value
+    this.set_value_no_signal(v)
+    if(this.is_inside_tree()&&previous!==this.#value&&!(Number.isNaN(previous)&&Number.isNaN(this.#value)))
+      this.value_changed.emit(this.#value)
+  }
+  set_value_no_signal(v:number){
+    if(this.#step>0&&Number.isFinite(v)){
+      const base=Math.abs(this.#min)>this.#step*1e14?0:this.#min
+      v=base+snapRange(v-base,this.#step)
+    }
+    // Step ties go up, but integer rounding takes negative ties away from zero.
+    if(this.rounded)v=v<0?-Math.round(-v):Math.round(v)
     if(!this.allow_greater&&v>this.#max)v=this.#max
-    if(this.rounded)v=Math.round(v)
-    if(v===this.#value)return
+    if(!this.allow_lesser&&v<this.#min)v=this.#min
     this.#value=v
-    this.value_changed.emit(v)
   }
   get ratio(){
     const span=this.#max-this.#min
-    return span>0?Math.max(0,Math.min(1,(this.#value-this.#min)/span)):0
+    if(span<1e-5*Math.max(1,Math.abs(this.#max)))return 1
+    const v=Math.max(this.#min,Math.min(this.#max,this.#value))
+    if(this.exp_edit&&this.#min>=0){
+      const low=this.#min===0?0:rangeExponent(this.#min)
+      return Math.max(0,Math.min(1,(rangeExponent(v)-low)/(rangeExponent(this.#max)-low)))
+    }
+    return (v-this.#min)/span
   }
-  set ratio(r:number){this.value=this.#min+(this.#max-this.#min)*r}
+  set ratio(r:number){
+    let v:number
+    if(this.exp_edit&&this.#min>=0){
+      const low=this.#min===0?0:rangeExponent(this.#min)
+      v=2**(low+(rangeExponent(this.#max)-low)*r)
+    }else{
+      const offset=(this.#max-this.#min)*r
+      v=this.#min+(this.#step>0?Math.round(offset/this.#step)*this.#step:offset)
+    }
+    this.value=Math.max(this.#min,Math.min(this.#max,v))
+  }
+  set_as_ratio(r:number){this.ratio=r}
+  get_as_ratio(){return this.ratio}
+}
+
+// Angles run clockwise from twelve o'clock in the unit texture rectangle.
+// Only the two rays and the corners between them are needed for the fan.
+function radialProgress(out:DrawCommand[],transform:Affine,texture:Texture,w:number,h:number,
+                        color:Color,mode:number,ratio:number){
+  const from=mode===4?0:mode===5?-ratio:-ratio/2,to=from+ratio
+  const unit=[new Vector2(.5,.5)]
+  function edge(turn:number){
+    // Round the direction to real_t before clipping. At a 45-degree corner
+    // the two components must agree exactly for pixel-center coverage ties.
+    const angle=turn*2*Math.PI,x=Math.fround(Math.sin(angle)),y=-Math.fround(Math.cos(angle))
+    const scale=.5/Math.max(Math.abs(x),Math.abs(y))
+    unit.push(new Vector2(.5+x*scale,.5+y*scale))
+  }
+  edge(from)
+  for(let corner=Math.floor(from*4+.5)/4+.125;corner<to;corner+=.25)edge(corner)
+  edge(to)
+  const indices:number[]=[]
+  for(let i=2;i<unit.length;i++)indices.push(0,i-1,i)
+  const points=unit.map(p=>new Vector2(p.x*w,p.y*h))
+  // Mesh UVs refer to the backing image. An AtlasTexture's source already
+  // includes all parent crops, even if the atlas itself is another view.
+  let image:Texture&{atlas?:Texture|null}=texture
+  while(image.atlas)image=image.atlas
+  const [x,y,sw,sh]=texture.source??[0,0,image.width,image.height]
+  const uv=texture.source?unit.map(p=>new Vector2((x+p.x*sw)/image.width,(y+p.y*sh)/image.height)):unit
+  out.push({kind:'polygon',transform,color,points,mesh:{texture:image,uv,indices}})
 }
 
 export class TextureProgressBar extends Range {
-  fill_mode=0
+  #mode=0
+  get fill_mode(){return this.#mode}
+  set fill_mode(v:number){
+    if(!Number.isInteger(v)||v<0||v>8)throw RangeError('Unsupported TextureProgressBar fill mode')
+    this.#mode=v
+  }
   #under:Texture|null=null
   #over:Texture|null=null
   #progress:Texture|null=null
   tint_under=new Color(1,1,1,1)
   tint_over=new Color(1,1,1,1)
   tint_progress=new Color(1,1,1,1)
-  nine_patch_stretch=false
+  #stretch=false
+  get nine_patch_stretch(){return this.#stretch}
+  set nine_patch_stretch(v:boolean){
+    if(this.#stretch===v)return
+    this.#stretch=v
+    this[invalidateMinSize]()
+  }
   get texture_under(){return this.#under}
   set texture_under(v:Texture|null){this.#under=v;this[invalidateMinSize]()}
   get texture_over(){return this.#over}
@@ -510,22 +624,17 @@ export class TextureProgressBar extends Range {
     if(this.#progress&&this.#progress.width>0&&this.#progress.height>0&&r>0){
       const tw=this.#progress.width,th=this.#progress.height
       const dw=this.nine_patch_stretch?size.x:tw,dh=this.nine_patch_stretch?size.y:th
-      if(this.fill_mode===1){
-        const cw=tw*r,ow=dw*r
-        out.push({kind:'image',texture:cropSprite(this.#progress,tw-cw,0,cw,th,false),
-          transform:m,offset:new Vector2(dw-ow,0),size:new Vector2(ow,dh),tint:this.tint_progress})
-      }else if(this.fill_mode===2){
-        const ch=th*r,oh=dh*r
-        out.push({kind:'image',texture:cropSprite(this.#progress,0,0,tw,ch,false),
-          transform:m,offset:new Vector2(),size:new Vector2(dw,oh),tint:this.tint_progress})
-      }else if(this.fill_mode===3){
-        const ch=th*r,oh=dh*r
-        out.push({kind:'image',texture:cropSprite(this.#progress,0,th-ch,tw,ch,false),
-          transform:m,offset:new Vector2(0,dh-oh),size:new Vector2(dw,oh),tint:this.tint_progress})
+      const mode=this.#mode
+      if((mode===4||mode===5||mode===8)&&r<1){
+        radialProgress(out,m,this.#progress,dw,dh,this.tint_progress,mode,r)
       }else{
-        const cw=tw*r,ow=dw*r
-        out.push({kind:'image',texture:cropSprite(this.#progress,0,0,cw,th,false),
-          transform:m,offset:new Vector2(),size:new Vector2(ow,dh),tint:this.tint_progress})
+        const vertical=mode===2||mode===3||mode===7
+        const anchor=mode===1||mode===3?1:mode===6||mode===7?0.5:0
+        const cw=vertical?tw:tw*r,ch=vertical?th*r:th
+        const width=vertical?dw:dw*r,height=vertical?dh*r:dh
+        const texture=cropSprite(this.#progress,(tw-cw)*anchor,(th-ch)*anchor,cw,ch,false)
+        out.push({kind:'image',texture,transform:m,offset:new Vector2((dw-width)*anchor,(dh-height)*anchor),
+          size:new Vector2(width,height),tint:this.tint_progress})
       }
     }
     if(this.#over&&this.#over.width>0&&this.#over.height>0){

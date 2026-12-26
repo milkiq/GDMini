@@ -21,7 +21,7 @@ NODE_CODECS={'Sprite2D':'sprites','AnimatedSprite2D':'sprites','TileMapLayer':'t
              'NavigationRegion2D':'navigation',
              'AudioStreamPlayer':'audio','AudioStreamPlayer2D':'audio',
              'CPUParticles2D':'particles',
-             **dict.fromkeys(UI_NODES,'ui')}
+             **dict.fromkeys((*UI_NODES,'NinePatchRect','TextureProgressBar'),'ui')}
 
 def prepare(project,raw,reg,events=(),package_owners=None):
     types={n.get('type') for scene in raw['scenes'].values() for n in scene['nodes']}
