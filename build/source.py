@@ -1,68 +1,28 @@
 """Front end. Use only trusted Godot projects. Temporary copy isolates writes, not execution."""
 from pathlib import Path
 import hashlib, json, os, re, shutil, subprocess, tempfile, collections
+if __package__:
+    from . import toolchain
+else:
+    import toolchain
 HOME=Path(__file__).resolve().parents[1]
 HERE=HOME/'build'
-CACHE=Path(os.environ.get("GDMINI_TOOLS",HOME/'.local')).resolve()
-PIN=json.loads((HERE/'toolchain.json').read_text('utf8'))
-STOCK=CACHE/PIN['editor_console']
-RECORDER=CACHE/PIN['recorder_dir']
-TRACE=RECORDER/'godot.windows.template_debug.x86_64.console.exe'
-API=HOME/'tools/extension_api.json' if (HOME/'tools/extension_api.json').is_file() else CACHE/'extension_api.json'
-_CUSTOM_STOCK=False
-_CUSTOM_RECORDER=False
+PIN=toolchain.load_pin()
 _TEMP_ROOT=None
 
 def set_temp_root(path):
     global _TEMP_ROOT
     _TEMP_ROOT=Path(path).resolve() if path else None
 
-def _resolve_godot(path_str):
-    p=Path(path_str).resolve()
-    if p.is_dir():
-        for name in (PIN['editor_console'],PIN['editor_console'].replace('_console','')):
-            cand=p/name
-            if cand.is_file():return cand
-    if p.is_file() and not p.name.endswith('_console.exe') and p.name.endswith('.exe'):
-        sib=p.with_name(p.name[:-4]+'_console.exe')
-        if sib.is_file():return sib
-    return p
-
-def _resolve_recorder(path_str):
-    p=Path(path_str).resolve()
-    if p.is_file():
-        return p.parent,p
-    for name in ('godot.windows.template_debug.x86_64.console.exe',
-                 'godot.windows.template_debug.x86_64.exe',
-                 'godot.linuxbsd.template_debug.x86_64'):
-        cand=p/name
-        if cand.is_file():return p,cand
-    return p,p/'godot.windows.template_debug.x86_64.console.exe'
-
 def configure_tools(godot_exe=None,recorder=None):
-    global STOCK,RECORDER,TRACE,API,_CUSTOM_STOCK,_CUSTOM_RECORDER
-    if (HOME/'tools/extension_api.json').is_file():
-        API=HOME/'tools/extension_api.json'
-    else:
-        API=CACHE/'extension_api.json'
-    g_src=godot_exe or os.environ.get('GDMINI_GODOT')
-    if g_src:
-        STOCK=_resolve_godot(g_src)
-        _CUSTOM_STOCK=True
-    else:
-        STOCK=CACHE/PIN['editor_console']
-        _CUSTOM_STOCK=False
-    r_src=recorder or os.environ.get('GDMINI_RECORDER')
-    if not r_src and (HOME/'bin').is_dir():
-        _,cand=_resolve_recorder(HOME/'bin')
-        if cand.is_file():r_src=str(HOME/'bin')
-    if r_src:
-        RECORDER,TRACE=_resolve_recorder(r_src)
-        _CUSTOM_RECORDER=True
-    else:
-        RECORDER=CACHE/PIN['recorder_dir']
-        TRACE=RECORDER/'godot.windows.template_debug.x86_64.console.exe'
-        _CUSTOM_RECORDER=False
+    global CACHE,STOCK,RECORDER,TRACE,API
+    CACHE=toolchain.tools_root()
+    STOCK=toolchain.editor_path(PIN,CACHE,godot_exe)
+    RECORDER=toolchain.recorder_dir(PIN,CACHE,recorder)
+    TRACE=RECORDER/toolchain.RECORDER_CONSOLE
+    API=toolchain.api_path(CACHE)
+
+configure_tools()
 
 def _pick_temp_parent(project=None):
     proj_resolved=Path(project).resolve() if project is not None else None
@@ -93,22 +53,12 @@ class Unsupported(Exception):
 def check(ok,code,where,feature,detail=''):
     if not ok:raise Unsupported(code,where,feature,detail)
 def toolcheck():
-    pin=PIN
-    if _CUSTOM_RECORDER:
-        check(TRACE.is_file(),'MISSING_RECORDER',str(TRACE),'GDScript recorder',
-              '未找到自定义 GDScript 记录器二进制，请在构建台设置正确的 Recorder 目录或将文件放入 addons/gdmini/sdk/bin/')
-    else:
-        for name,expected in pin['binaries'].items():
-            p=RECORDER/name
-            check(p.is_file() and sha(p.read_bytes())==expected,'MISSING_RECORDER',name,pin['release'],
-                  f'未找到匹配版本 ({pin["commit"][:9]}) 的 GDScript 记录器，请配置 Recorder 路径')
-    check(API.is_file() and sha(API.read_bytes())==pin['api_sha256'],'API_VERSION',API.name,'ClassDB')
-    if _CUSTOM_STOCK:
-        check(STOCK.is_file(),'MISSING_EDITOR',str(STOCK),'Godot 4.8',
-              '未找到 Godot 4.8 编辑器可执行文件，请检查 --godot-exe 参数')
-    else:
-        for k in (STOCK,STOCK.with_name(STOCK.name.replace('_console',''))):
-            check(k.is_file() and sha(k.read_bytes())==pin['editor'][k.name],'EDITOR_VERSION',k.name,pin['release'])
+    try:
+        toolchain.verify_recorder(PIN,RECORDER)
+        toolchain.verify_file(API,PIN['api_sha256'],'API_VERSION')
+        toolchain.verify_editor(PIN,STOCK)
+    except toolchain.ToolError as error:
+        raise Unsupported(error.code,str(error.path),PIN['release'],error.reason) from error
 SAMPLER_DIAGNOSTIC='ERROR: Condition "!actions.custom_samplers.has(function->arguments[j].tex_builtin)" is true. Continuing.'
 FOCUS_ACTIONS=frozenset(('ui_accept','ui_left','ui_right','ui_up','ui_down','ui_focus_prev','ui_focus_next'))
 IMPORT_PLUGIN_CALLBACKS=frozenset((
