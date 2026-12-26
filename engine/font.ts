@@ -32,8 +32,18 @@ export type TextStyle = {
   text_highlight_v_padding?:number
 }
 export type TextMeasurer = (ch:string, size:number) => number
-let measurer:TextMeasurer|undefined
-export function setTextMeasurer(fn:TextMeasurer|undefined){measurer=fn}
+// Host registrations can outlive one another in either order. Keep the last
+// live host active and restore the caller's default when all hosts are gone.
+let defaultMeasurer:TextMeasurer|undefined
+const hostMeasurers:TextMeasurer[]=[]
+export function setTextMeasurer(fn:TextMeasurer|undefined, scoped=false){
+  if(!scoped||!fn){defaultMeasurer=fn;return}
+  hostMeasurers.push(fn)
+  return ()=>{
+    const i=hostMeasurers.indexOf(fn)
+    if(i>=0)hostMeasurers.splice(i,1)
+  }
+}
 
 function estimateAdvance(ch:string,size:number){
   const cp=ch.codePointAt(0)??32
@@ -48,6 +58,7 @@ function estimateAdvance(ch:string,size:number){
   return size*0.65
 }
 function measureChar(ch:string,size:number){
+  const measurer=hostMeasurers[hostMeasurers.length-1]??defaultMeasurer
   if(measurer){
     const w=measurer(ch,size)
     if(Number.isFinite(w)&&w>0)return w
@@ -90,8 +101,8 @@ function shapeDynamic(text:string,size:number):FontRun{
 }
 
 // TextServer already shaped each complete input string. Numbers and HUD text
-// can also be assembled from whole baked tokens. Dynamic fallback only activates
-// for fonts explicitly marked dynamic by the exporter.
+// can also be assembled from whole baked tokens. Use the host only for misses
+// in a non-strict export or for a runtime size without a matching atlas.
 export function shape(font:FontData|undefined, text:string, sizeOverride?:number):FontRun {
   if(!text)return [0,0,[]]
   if(!font)throw Error('Text requires a baked project font')

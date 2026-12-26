@@ -1,4 +1,4 @@
-import type {DrawCommand,FrameCommands,RuntimePixels,Texture} from './ports.js'
+import {GlyphCache,type DrawCommand,type FrameCommands,type RuntimePixels,type Texture} from './ports.js'
 import {ViewportMapping} from './viewport.js'
 import {RenderTargets} from './targets.js'
 import {MaskTarget} from './mask-target.js'
@@ -9,6 +9,7 @@ import {pixelAlignedSprite,pixelBoundary,rectangularFill} from './coverage.js'
 // be implemented by a browser or a mini-game without pulling in DOM typings.
 type Handle=object
 declare const GDMINI_MATERIALS:boolean
+declare const GDMINI_FONTS:boolean
 declare const GDMINI_SHADERS:boolean
 const shaders=typeof GDMINI_SHADERS==='undefined'||GDMINI_SHADERS
 declare const GDMINI_SUBVIEWPORTS:boolean
@@ -288,6 +289,8 @@ export class WebGL2Renderer<Image>{
   private effects?:CanvasEffects
   private closed=false
   private readonly images=new Map<string,Resident>()
+  private readonly glyphs=typeof GDMINI_FONTS==='undefined'||GDMINI_FONTS?
+    new GlyphCache<Resident>((_,entry)=>this.deleteImage(entry)):undefined
   private readonly polygons=new WeakMap<Point[],Mesh>()
   private buffer=new Float32Array(stride*6*32)
   private imageBytes=0
@@ -303,32 +306,46 @@ export class WebGL2Renderer<Image>{
   get stats():WebGL2Stats{
     const maskBytes=(typeof GDMINI_MASKS==='undefined'||GDMINI_MASKS)?this.maskTarget?.bytes??0:0
     return {drawCalls:this.draws,vertices:this.vertices,triangles:this.vertices/3,uploads:this.uploads,
-      textures:this.images.size+(this.targets?.count??0)+(shaders?this.effects?.count??0:0)+(maskBytes?1:0),
+      textures:this.images.size+(this.glyphs?.size??0)+(this.targets?.count??0)+(shaders?this.effects?.count??0:0)+(maskBytes?1:0),
       textureBytes:this.imageBytes+(this.targets?.bytes??0)+(shaders?this.effects?.bytes??0:0)+maskBytes,bufferBytes:this.gpu?.bytes??0}
   }
+  private cacheFor(asset:string){
+    return this.glyphs&&asset.startsWith('\0g:')?this.glyphs:this.images
+  }
+  private cacheImage(asset:string,image:Image & Source){
+    const texture=upload(this.gl,image)
+    const pixels=texture.w*texture.h
+    const cache=this.cacheFor(asset)
+    if(cache===this.glyphs)cache.set(asset,texture,pixels)
+    else this.images.set(asset,texture)
+    this.imageBytes+=4*pixels
+    return texture
+  }
+  private deleteImage(texture:Resident){
+    this.imageBytes-=4*texture.w*texture.h
+    this.gl.deleteTexture(texture.id)
+  }
   preloadTexture(asset:string){
-    if(this.closed||!this.gpu||this.images.has(asset))return
+    if(this.closed||!this.gpu||this.cacheFor(asset).get(asset))return
     if(this.gl.isContextLost?.()){this.contextLost();return}
     if(subviews&&this.targets?.get(asset))return
     const image=this.image(asset)
     if(!image||!Number.isInteger(image.width)||!Number.isInteger(image.height)||
        image.width<1||image.height<1||image.width>this.gpu.maxSize||image.height>this.gpu.maxSize)return
-    const texture=upload(this.gl,image)
-    this.images.set(asset,texture)
-    this.imageBytes+=4*texture.w*texture.h
+    this.cacheImage(asset,image)
+    this.glyphs?.trim()
   }
   releaseTexture(asset:string){
+    if(this.glyphs?.delete(asset))return
     if(liveImages)for(const [key,entry] of this.images){
       if(entry.owner!==asset)continue
       this.images.delete(key)
-      this.imageBytes-=4*entry.w*entry.h
-      this.gl.deleteTexture(entry.id)
+      this.deleteImage(entry)
     }
     const texture=this.images.get(asset)
     if(!texture)return
     this.images.delete(asset)
-    this.imageBytes-=4*texture.w*texture.h
-    this.gl.deleteTexture(texture.id)
+    this.deleteImage(texture)
   }
   contextLost(){
     this.gpu=undefined
@@ -336,6 +353,7 @@ export class WebGL2Renderer<Image>{
     if(typeof GDMINI_MASKS==='undefined'||GDMINI_MASKS)this.maskTarget=undefined
     if(shaders)this.effects=undefined
     this.images.clear()
+    this.glyphs?.clear(false)
     this.imageBytes=this.draws=this.vertices=this.uploads=0
   }
   contextRestored(gl=this.gl){
@@ -352,6 +370,7 @@ export class WebGL2Renderer<Image>{
       if(typeof GDMINI_MASKS==='undefined'||GDMINI_MASKS)this.maskTarget?.dispose()
       if(shaders)this.effects?.dispose()
       for(const t of this.images.values())g.deleteTexture(t.id)
+      this.glyphs?.clear()
       g.deleteTexture(resources.white.id)
       g.deleteBuffer(resources.buffer)
       if(resources.vao){if(resources.gl2)g.deleteVertexArray!(resources.vao);else resources.vaoExt?.deleteVertexArrayOES(resources.vao)}
@@ -365,7 +384,7 @@ export class WebGL2Renderer<Image>{
     this.buffer=new Float32Array(0)
     this.closed=true
   }
-  private texture(input:string|Texture,maxSize:number){
+  private texture(input:string|Texture,maxSize:number,flush?:()=>void){
     const asset=typeof input==='string'?input:input.asset
     if(liveImages&&typeof input!=='string'){
       const pixels=input.runtimePixels?.()
@@ -406,15 +425,17 @@ export class WebGL2Renderer<Image>{
       const target=this.targets.get(asset)
       if(target)return target
     }
-    const prior=this.images.get(asset)
+    const cache=this.cacheFor(asset)
+    const prior=cache.get(asset)
     if(prior)return prior
+    // A large glyph can evict even the immediately preceding texture. Submit
+    // its queued vertices before the cache is allowed to delete that handle.
+    if(cache===this.glyphs)flush?.()
     const image=this.image(asset)
     if(!image||!Number.isInteger(image.width)||!Number.isInteger(image.height)||
        image.width<1||image.height<1||image.width>maxSize||image.height>maxSize)
       throw Error('Invalid texture dimensions for '+asset)
-    const texture=upload(this.gl,image)
-    this.images.set(asset,texture)
-    this.imageBytes+=4*texture.w*texture.h
+    const texture=this.cacheImage(asset,image)
     ++this.uploads
     return texture
   }
@@ -559,7 +580,7 @@ export class WebGL2Renderer<Image>{
         }else solidBox=!(lineMeshes&&item.mesh)&&rectangularFill(item)
         const strip=lineMeshes&&item.kind==='polygon'?item.mesh:undefined
         const texture=item.kind==='image'?item.texture:strip?.texture
-        const next=texture?this.texture(texture,gpu.maxSize):gpu.white
+        const next=texture?this.texture(texture,gpu.maxSize,flush):gpu.white
         const tile=lineMeshes&&strip?.texture?.repeat===2
         if((typeof GDMINI_MATERIALS==='undefined'||GDMINI_MATERIALS)&&!!item.additive!==additive){
           flush()
@@ -645,6 +666,6 @@ export class WebGL2Renderer<Image>{
         vertexAt(x,y,u,v);vertexAt(x+dx,y+dy,endU,endV);vertexAt(x,y+dy,u,endV)
       }
     }
-    try{paint(items);flush()}finally{unbindAttribs(g,gpu)}
+    try{paint(items);flush()}finally{this.glyphs?.trim();unbindAttribs(g,gpu)}
   }
 }

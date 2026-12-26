@@ -50,14 +50,23 @@ def project_file(project, path):
 def optional_lines(events):
     # Work on recorder literals, never on comments, GDScript tokens or regular expressions.
     result = set('0123456789-+.%: ')
+    variants = set()
     for row in events:
+        literals = {}
         for event in row['events']:
-            if event['op'] != 'add_or_get_constant':
-                continue
-            c = event['constant']
-            if c['t'] == 'String' and isinstance(c.get('v'), str) and not c['v'].startswith(('res://', 'uid://')):
-                result.update(c['v'].split('\n'))
-    return sorted(result)
+            if event['op'] == 'add_or_get_constant':
+                c = event['constant']
+                if c['t'] == 'String' and isinstance(c.get('v'), str) and not c['v'].startswith(('res://', 'uid://')):
+                    result.update(c['v'].split('\n'))
+                    literals[event['out']] = c['v']
+            elif event['op'] == 'write_call_builtin_type' and event.get('method') in ('to_upper', 'to_lower'):
+                # Preserve TextServer metrics for predictable case conversions.
+                # Leave Unicode mapping to Godot's per-code-point rules.
+                base = event['base']
+                text = literals.get(base['i']) if base['m'] == 'const' else None
+                if text and text.isascii():
+                    variants.update((text.upper() if event['method'] == 'to_upper' else text.lower()).split('\n'))
+    return sorted(result), variants
 
 
 def _text_targets(events, scripts):
@@ -129,7 +138,7 @@ def extras(project, cfg):
         check(False, 'UI_TEXT', 'project.godot/gdmini/ui_text', 'expected a res:// UTF-8 file, one string per line')
 
 
-def bake(project, jobs, files, allow_dynamic=False, force_dynamic=False):
+def bake(project, jobs, files, allow_dynamic=False):
     """The official editor sees only the selected fonts and a private job file."""
     images = set()
     with _source.temp_dir(prefix='ui-', project=project) as temp:
@@ -161,7 +170,6 @@ def bake(project, jobs, files, allow_dynamic=False, force_dynamic=False):
         check((src / 'out.json').is_file(), 'FONT_BAKE', 'TextServer', 'missing output')
         fonts = read(src / 'out.json')
         check(len(fonts) == len(jobs), 'FONT_BAKE', 'TextServer', 'missing font')
-        has_dynamic = False
         for idx_job, (job, font) in enumerate(zip(jobs, fonts)):
             if 'error' in font and allow_dynamic and 'path' not in job:
                 size = job['size']
@@ -176,7 +184,6 @@ def bake(project, jobs, files, allow_dynamic=False, force_dynamic=False):
                     'glyphs': {},
                     'runs': {},
                 }
-                has_dynamic = True
                 continue
             check('error' not in font, 'FONT_GLYPH', job['where'], font.get('error', ''),
                   'provide a compatible local FontFile, or check the supported layout settings')
@@ -209,12 +216,13 @@ def bake(project, jobs, files, allow_dynamic=False, force_dynamic=False):
                         font[group][glyph] = cells
             check(all('|' + text in font['runs'] for text in job['required']),
                   'FONT_BAKE', job['where'], 'incomplete shaped text')
-        if allow_dynamic and (has_dynamic or force_dynamic):
-            for job, font in zip(jobs, fonts):
-                if 'path' not in job:
-                    font['dynamic'] = True
-                    if job.get('outline', 0):
-                        font['outlineSize'] = job['outline']
+            # Scripts, duplicate() and external callers can all supply new text.
+            # Keep project-font bake errors above, but permit host glyphs on a
+            # runtime miss unless the project opted into a strict vocabulary.
+            if allow_dynamic:
+                font['dynamic'] = True
+                if job.get('outline', 0):
+                    font['outlineSize'] = job['outline']
         return {'fonts': fonts, 'images': sorted(images)}
 
 
@@ -364,13 +372,14 @@ def prepare(project, raw, reg, events=(), package_owners=None):
     if jobs:
         reg.feature('fonts', 'shaped Label or Button')
         more = extras(project, cfg)
+        strict_baked = bool(cfg.get('gdmini', {}).get('ui_text'))
         targets = _text_targets(events, raw.get('scripts')) if package_owners is not None else None
         for key, job in jobs.items():
             owner = key[0]
             parent = jobs.get(('main', *key[1:]))
             if owner != 'main' and parent is not None and not job.get('metrics_only'):
                 job['base'] = parent['id']
-            optional = optional_lines(row for row in events
+            optional, variants = optional_lines(row for row in events
                 if owners.get(row.get('path'), 'main') in ('main', owner)
                 and (targets is None or targets.get(row.get('path'), set()) & kinds[key]))
             job['required'] = sorted(job['required'].union(more))
@@ -379,18 +388,12 @@ def prepare(project, raw, reg, events=(), package_owners=None):
                 job['clusters'] = True
                 tokens.update(ch for line in job['required'] + optional for ch in line)
             job['optional'] = sorted(tokens.union(optional,job.pop('measure',())) - set(job['required']))
-            check(sum(map(len, job['required'] + job['optional'])) <= 65536, 'FONT_TEXT', job['where'],
-                  'too many startup text characters')
-        strict_baked = bool(cfg.get('gdmini', {}).get('ui_text'))
-        has_dynamic_runtime = any(
-            isinstance(e.get('method'), dict) and (
-                e['method'].get('class') == 'FileAccess' or
-                e['method'].get('name') == 'add_theme_font_size_override'
-            )
-            for row in events for e in row['events']
-        )
-        raw['ui'] = bake(project, list(jobs.values()), files,
-                         allow_dynamic=not strict_baked, force_dynamic=has_dynamic_runtime)
+            remaining = 65536 - sum(map(len, job['required'] + job['optional']))
+            check(remaining >= 0, 'FONT_TEXT', job['where'], 'too many startup text characters')
+            variants.difference_update(job['required'], job['optional'])
+            if not strict_baked and sum(map(len, variants)) <= remaining:
+                job['optional'].extend(sorted(variants))
+        raw['ui'] = bake(project, list(jobs.values()), files, allow_dynamic=not strict_baked)
         if any(f.get('dynamic') for f in raw['ui']['fonts']):
             reg.feature('tint', 'dynamic font')
         if constructors:raw['ui']['constructors']=constructors

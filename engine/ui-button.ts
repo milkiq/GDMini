@@ -2,7 +2,7 @@ import {Control,guiFocusLost,guiHit,guiHovered,guiKey,invalidateMinSize} from '.
 import {Signal} from './object.js'
 import {hasMounted,leaving} from './tree.js'
 import {Vector2} from './value.js'
-import {alignment, paintRun, shape, type RGBA, type TextStyle, type FontRun} from './font.js'
+import {alignment, fontLineHeight, paintRun, shape, type RGBA, type TextStyle, type FontRun} from './font.js'
 import {drawBox, type FlatBox} from './ui.js'
 import {cropSprite} from './sprite-region.js'
 import type {Affine,DrawCommand,PointerEvent2D,Texture} from './ports.js'
@@ -174,7 +174,7 @@ export class Button extends BaseButton {
   #run(){
     const style=this.gdmini_ui
     if(this.#cache?.style===style)return this.#cache.run
-    const run=shape(style.font,this.text)
+    const run=shape(style.font,this.text,style.font_size)
     this.#cache={style,run}
     return run
   }
@@ -184,7 +184,7 @@ export class Button extends BaseButton {
       return new Vector2(shape(font,this.text)[0]+8,(this.text?font.height:0)+8)
     }
     const [l,t,r,b]=this.#box().margins
-    const h=this.text?(this.gdmini_ui.font?.height??23):0
+    const h=this.text?fontLineHeight(this.gdmini_ui.font,this.gdmini_ui.font_size):0
     return new Vector2(l+this.#run()[0]+r,t+h+b)
   }
   drawCommands(m:Affine,out:DrawCommand[]){
@@ -199,11 +199,11 @@ export class Button extends BaseButton {
     const layout=Math.ceil(Math.max(1,width))
     const x=l+(this.alignment===1?(width-layout)/2+Math.floor((layout-run[0])/2):
       this.alignment===2?layout-run[0]:0)
-    const y=t+(size.y-t-b-(style.font?.height??23))/2
+    const y=t+(size.y-t-b-fontLineHeight(style.font,style.font_size))/2
     const color:RGBA=mode===3?style.font_disabled_color??[.875,.875,.875,.5]:
       mode===1?style.font_pressed_color??[1,1,1,1]:mode===2?style.font_hover_color??[.95,.95,.95,1]:
       style.font_color??[.875,.875,.875,1]
-    paintRun(out,m,style.font,run,x,y,color)
+    paintRun(out,m,style.font,run,x,y,color,false,Infinity,style.font_size)
   }
 }
 
