@@ -41,6 +41,17 @@ def check_plugin(archive, full):
         raise ValueError('Expected the slim plugin without an embedded Recorder')
 
 
+def verify_applied(result, scope, draft):
+    if result.get('status') != 'checked':
+        raise AssertionError(f'Unexpected apply status: {result!r}')
+    # Windows TEMP may use an 8.3 alias. The CLI resolves the project first.
+    expected = scope.parent.resolve(strict=True) / scope.name
+    if Path(result.get('applied', '')) != expected:
+        raise AssertionError(f"Wrong applied path: {result.get('applied')!r}, expected {str(expected)!r}")
+    if json.loads(scope.read_bytes()) != draft:
+        raise AssertionError(f'Written scope does not match the draft: {scope}')
+
+
 def preflight(root, full):
     toolcheck()
     sdk = root / SDK
@@ -101,7 +112,7 @@ def preflight(root, full):
     report['draft']=dict(version=1,resources=['res://leaf.tscn'])
     save(proposal,report)
     applied=invoke('--apply-scan',proposal)
-    assert applied['status']=='checked' and Path(applied['applied'])==scope and json.loads(scope.read_bytes())==report['draft']
+    verify_applied(applied, scope, report['draft'])
     assert invoke('--apply-scan',proposal,expected=2)['code']=='SCAN_CONFLICT'
     assert sentinel.read_bytes()==b'previous build' and previous_zip.read_bytes()==b'previous archive'
 

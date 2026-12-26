@@ -105,6 +105,22 @@ class CompatibilityGuards(unittest.TestCase):
             self.assertIn(f'SKIP {name} (not verified): {case}', log.getvalue())
             self.assertIn(case, (out / 'junit.xml').read_text('utf8'))
 
+    def test_apply_checks_canonical_project_path_status_and_contents(self):
+        # Exercise distinct spellings of the same directory even without 8.3 names.
+        child = self.root / 'child'
+        child.mkdir()
+        scope = child / '..' / 'gdmini.resources.json'
+        draft = dict(version=1, resources=['res://leaf.tscn'])
+        save(scope, draft)
+        result = dict(status='checked', applied=str(scope.resolve(strict=True)))
+        ci_plugin.verify_applied(result, scope, draft)
+        with self.assertRaisesRegex(AssertionError, 'Wrong applied path'):
+            ci_plugin.verify_applied(dict(result, applied=str(child / scope.name)), scope, draft)
+        with self.assertRaisesRegex(AssertionError, 'Unexpected apply status'):
+            ci_plugin.verify_applied(dict(result, status='blocked'), scope, draft)
+        with self.assertRaisesRegex(AssertionError, 'does not match'):
+            ci_plugin.verify_applied(result, scope, dict(draft, resources=['res://other.tscn']))
+
     def test_wrong_or_missing_api_blocks_even_a_valid_zip(self):
         path = self.root / 'plugin.zip'
         sdk = ci_plugin.SDK
