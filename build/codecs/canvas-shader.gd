@@ -6,6 +6,17 @@ extends RefCounted
 func accepts(v):
     return v is ShaderMaterial or v is Shader
 
+# A parent's overrides of an instanced scene are applied in a separate
+# local-resource pass from the child's own serialized properties.
+func property(reader,item,key,v,loc):
+    if not item.type.is_empty() or not (v is ShaderMaterial and v.resource_local_to_scene):
+        return false
+    var ref = encode(reader,v,loc+"."+key)
+    if ref != null:
+        ref.override_scene = loc.trim_suffix("#"+item.path)
+        item.props.append([key,ref])
+    return true
+
 func param(reader,v,loc):
     if v is Vector4:
         return {"k":"Vector4","v":[v.x,v.y,v.z,v.w]}
