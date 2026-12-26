@@ -1,6 +1,6 @@
 import {GDObject,Signal,alive,defer,callableValid} from './object.js'
-import {Vector2,Color} from './value.js'
-import {blendValue,PropertyChannel} from './property.js'
+import {Vector2,Vector3,Color} from './value.js'
+import {blendValue,PropertyChannel,spatialChannels} from './property.js'
 import type {TweenTarget,TweenHandle,TweenScheduler,TweenProperty,TweenCall,TweenValue,TweenMethod} from './tween-port.js'
 
 declare const GDMINI_TWEEN_METHOD:boolean
@@ -62,6 +62,7 @@ type PropertyValue=TweenValue|boolean
 function add(a:PropertyValue,b:PropertyValue):TweenValue{
   if(typeof a==='number'&&typeof b==='number')return a+b
   if(a instanceof Vector2&&b instanceof Vector2)return a.plus(b)
+  if(spatialChannels&&a instanceof Vector3&&b instanceof Vector3)return new Vector3(a.x+b.x,a.y+b.y,a.z+b.z)
   if(a instanceof Color&&b instanceof Color)return new Color(a.r+b.r,a.g+b.g,a.b+b.b,a.a+b.a)
   throw TypeError('Tween property mismatch')
 }
@@ -137,7 +138,8 @@ export class PropertyTweener extends Tweener implements TweenProperty {
   }
   #current(){
     const v=this.#channel!.read()
-    if(typeof v!=='number'&&typeof v!=='boolean'&&!(v instanceof Vector2)&&!(v instanceof Color))
+    if(typeof v!=='number'&&typeof v!=='boolean'&&!(v instanceof Vector2)&&!(v instanceof Color)&&
+       !(spatialChannels&&v instanceof Vector3))
       throw Error('Unsupported tween target property')
     return v
   }

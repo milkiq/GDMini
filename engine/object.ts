@@ -3,6 +3,7 @@
 export const defer = Symbol('defer')
 export const dispose = Symbol('dispose')
 export const alive = Symbol('alive')
+export const signalConnections = Symbol('signalConnections')
 // Checking a property before a scene/deferred write must not call its getter.
 // User accessors may inspect the tree or emit a signal while being read.
 export function isMethodSlot(object:object,name:string){
@@ -21,6 +22,17 @@ const receiver = new WeakMap<Listener,GDObject>()
 const base = new WeakMap<Listener,Listener>()
 const methods = new WeakMap<CoreObject,Map<string,Listener>>()
 const metadata = /* @__PURE__ */ new WeakMap<CoreObject,Map<string,unknown>>()
+// Some mini-game uploaders reject Unicode property escapes in regex literals.
+// Keep ASCII keys usable even on hosts without Unicode property support.
+let unicodeKey:RegExp|undefined
+function validMetadataKey(name:string){
+  if(/^[A-Za-z_]\w*$/.test(name))return true
+  if(!unicodeKey){
+    try{unicodeKey=new RegExp('^[_\\p{ID_Start}][_\\p{ID_Continue}]*$','u')}
+    catch{return false}
+  }
+  return unicodeKey.test(name)
+}
 const identities= /* @__PURE__ */ new WeakMap<ServiceObject,number>()
 let lastIdentity=0
 type ScriptDefinition=GDObject & {
@@ -57,7 +69,7 @@ class CoreObject {
 class ScriptObject extends CoreObject {
   get_script(){return attachedScripts.get(this.constructor)??null}
   set_meta(name:string,value:unknown){
-    if(typeof name!=='string'||!/^[_\p{ID_Start}][_\p{ID_Continue}]*$/u.test(name))throw TypeError('Invalid metadata key')
+    if(typeof name!=='string'||!validMetadataKey(name))throw TypeError('Invalid metadata key')
     if(value==null){this.remove_meta(name);return}
     let values=metadata.get(this)
     if(!values){values=new Map();metadata.set(this,values)}
@@ -221,6 +233,7 @@ export class Signal<A extends unknown[]=[]> {
   }
   disconnect(fn:(...args:A)=>void){this.#listeners.get(base.get(fn)??fn)?.remove()}
   is_connected(fn:(...args:A)=>void){return this.#listeners.has(base.get(fn)??fn)}
+  [signalConnections](){return Array.from(this.#listeners.values(),({fn,flags})=>({fn,flags}))}
   emit(...args:A){
     // 4.8 removes every one-shot connection BEFORE the first recursive callback.
     const snapshot=Array.from(this.#listeners)

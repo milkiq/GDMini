@@ -23,7 +23,9 @@ export function webAudio(ctx,read,cleanup,callbacks=false){
         if(loading.get(asset)!==pending)throw Error('Audio was released: '+asset)
         if(!(buffer?.duration>0))throw Error('Empty audio buffer '+asset)
         buffers.set(asset,buffer)
-      }).finally(()=>{if(loading.get(asset)===pending)loading.delete(asset)})
+      })
+      const clear=()=>{if(loading.get(asset)===pending)loading.delete(asset)}
+      pending.then(clear,clear)
       loading.set(asset,pending)
     }
     return loading.get(asset)

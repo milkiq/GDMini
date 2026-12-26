@@ -315,7 +315,17 @@ def cmd_smoke(args: argparse.Namespace) -> int:
             if result.returncode:
                 raise SystemExit(f'{target} export failed ({result.returncode}): {result.stdout}')
         subprocess.run(['node', HOME / 'tests/plugin_smoke.cjs', work], cwd=HOME, check=True, timeout=150)
-    print('[ok] All 4 plugin exports and startup checks passed!')
+        print('[smoke] Exporting spatial -> browser (WebGL 2)', flush=True)
+        output = work / 'spatial'
+        result = subprocess.run(
+            [sys.executable, '-B', '-X', 'utf8', cli, HOME / 'examples/spatial', '--godot-exe', godot,
+             '--recorder', sdk / 'bin', '--target', 'browser', '--renderer', 'webgl3d', '--deploy-dir', output],
+            cwd=work, env=env, stdout=subprocess.PIPE, encoding='utf8',
+        )
+        if result.returncode:
+            raise SystemExit(f'3D export failed ({result.returncode}): {result.stdout}')
+        subprocess.run(['node', HOME / 'compat/spatial.cjs', output, 'browser'], cwd=HOME, check=True, timeout=150)
+    print('[ok] All four 2D hosts and the 3D plugin export passed startup checks!')
     return 0
 
 
@@ -341,7 +351,7 @@ def main() -> int:
     p_rec.set_defaults(func=cmd_recorder)
     p_all.set_defaults(func=cmd_all)
 
-    p_smoke = sub.add_parser('smoke', help='Export and launch four targets in Chromium',
+    p_smoke = sub.add_parser('smoke', help='Export and launch four 2D hosts and a 3D scene in Chromium',
                              description='Run npm ci --prefix compat first. Set CHROME if Chrome is not in its default location.')
     p_smoke.add_argument('--plugin-zip', default=None, help='Trusted full plugin ZIP (default: last packaging manifest)')
     p_smoke.add_argument('--godot-exe', default=None, help='Path to Godot 4.8 console executable')

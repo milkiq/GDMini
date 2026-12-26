@@ -27,8 +27,12 @@ var tabs := TabContainer.new()
 
 # Tab 1: Basic & Output
 var target_opt := OptionButton.new()
+var profile_opt := OptionButton.new()
 var renderer_opt := OptionButton.new()
 var physics_opt := OptionButton.new()
+var compact_3d_opt := OptionButton.new()
+var spatial_hint := Label.new()
+var only_2d: Array[Control] = []
 var output_dir_edit := LineEdit.new()
 var output_zip_chk := CheckBox.new()
 var sdk_info_label := Label.new()
@@ -41,6 +45,7 @@ var sdk_fallback_row := HBoxContainer.new()
 # Tab 2: Platform configs (per-target panels)
 var platform_sections := {}
 var plat_fields := {}
+var module_label := Label.new()
 
 # Tab 3: Subpackages & Media Optimization
 var single_pkg_chk := CheckBox.new()
@@ -48,6 +53,8 @@ var strict_chk := CheckBox.new()
 var main_budget_edit := LineEdit.new()
 var total_budget_edit := LineEdit.new()
 var startup_budget_edit := LineEdit.new()
+var spatial_packages_hint := Label.new()
+var budget_controls: HBoxContainer
 var pkg_rows_box := VBoxContainer.new()
 var pkg_rows: Array[Dictionary] = []
 var media_edits := {}
@@ -150,6 +157,7 @@ func _build_ui():
     tabs.set_tab_title(2, "3. 分包与资源压缩")
     tabs.add_child(_build_log_tab())
     tabs.set_tab_title(3, "4. 预检与日志")
+    _sync_platform_visibility()
 
     # Fixed bottom action bar (never pushed off-screen)
     var sep := HSeparator.new()
@@ -230,13 +238,26 @@ func _build_basic_tab() -> Control:
     target_opt.item_selected.connect(func(_idx): _sync_platform_visibility())
     _form_row(sec1, "目标平台", target_opt, "选择要导出的小游戏平台或 Web 目标。")
 
+    profile_opt.add_item("2D 场景")
+    profile_opt.add_item("3D 场景 · WebGL 2（webgl3d）")
+    profile_opt.item_selected.connect(func(_idx): _sync_platform_visibility())
+    _form_row(sec1, "工程类型", profile_opt, "含有 Node3D、Camera3D 或 3D 网格的工程请选择 3D。")
+
     for r in RENDERERS:
         renderer_opt.add_item(r)
-    _form_row(sec1, "渲染后端", renderer_opt, "webgl2 支持着色器/遮罩且批处理性能更好；canvas2d 兼容性最广。")
+    _form_row(sec1, "2D 渲染后端", renderer_opt, "webgl2 支持着色器和遮罩，canvas2d 兼容性最广。")
 
     for p in PHYSICS:
         physics_opt.add_item(p.label)
-    _form_row(sec1, "2D 物理后端", physics_opt, "Planck.js 零 Wasm 开销、包体最小；Rapier2D 在高密度多体碰撞中峰值更低。")
+    only_2d.append(_form_row(sec1, "2D 物理后端", physics_opt, "Planck.js 零 Wasm 开销、包体最小。Rapier2D 在高密度多体碰撞中峰值更低。"))
+
+    compact_3d_opt.add_item("自动")
+    compact_3d_opt.add_item("开启 · 平台贴图压缩和字体子集")
+    compact_3d_opt.add_item("关闭 · 保留原始素材")
+    compact_3d_opt.item_selected.connect(func(_idx): _sync_platform_visibility())
+    _form_row(sec1, "3D 资源压缩", compact_3d_opt, "仅修改导出产物。自动模式下小游戏开启，浏览器和 ESM 模块关闭。")
+    spatial_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    sec1.add_child(spatial_hint)
 
     var sec2 := _section(body, "构建产物输出路径")
     var out_row := HBoxContainer.new()
@@ -331,7 +352,6 @@ func _build_platform_tab() -> Control:
     platform_sections["browser"] = br
     var br_box := _section(br, "Web 浏览器配置（index.html）")
     var br_title := LineEdit.new()
-    br_title.placeholder_text = "留空默认显示 GDMini 2D"
     var br_bg := LineEdit.new()
     br_bg.placeholder_text = "#101820"
     _form_row(br_box, "网页标题 (<title>)", br_title)
@@ -340,14 +360,11 @@ func _build_platform_tab() -> Control:
 
     # Module section
     var mod_sec := VBoxContainer.new()
-    var mod_lbl := Label.new()
-    mod_lbl.text = "纯 ESM 模块模式（module）仅输出标准 game.mjs 供外部宿主集成，无平台专属清单配置。"
-    mod_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    mod_sec.add_child(mod_lbl)
+    module_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    mod_sec.add_child(module_label)
     body.add_child(mod_sec)
     platform_sections["module"] = mod_sec
 
-    _sync_platform_visibility()
     return pair[0]
 
 func _build_mini_fields(box: VBoxContainer, kind: String, appid_hint: String, name_hint: String) -> Dictionary:
@@ -452,12 +469,16 @@ func _build_packages_tab() -> Control:
     var sec1 := _section(body, "分包策略与体积预算（字节）")
     var mode_row := HBoxContainer.new()
     mode_row.add_theme_constant_override("separation", 16)
-    single_pkg_chk.text = "单包模式（忽略下方分包规则）"
+    single_pkg_chk.text = "单包模式（忽略分包规则与预算）"
+    single_pkg_chk.toggled.connect(func(_pressed): _sync_platform_visibility())
     strict_chk.text = "同步依赖冲突时停止 (strict)"
     strict_chk.button_pressed = true
+    only_2d.append(strict_chk)
     mode_row.add_child(single_pkg_chk)
     mode_row.add_child(strict_chk)
     sec1.add_child(mode_row)
+    spatial_packages_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    sec1.add_child(spatial_packages_hint)
 
     var budget_row := HBoxContainer.new()
     budget_row.add_theme_constant_override("separation", 8)
@@ -470,7 +491,7 @@ func _build_packages_tab() -> Control:
         e.placeholder_text = item[1]
         e.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         budget_row.add_child(e)
-    _form_row(sec1, "体积预算", budget_row, "留空表示不限制；抖音默认主包上限 4MB、总包 20MB。")
+    budget_controls = _form_row(sec1, "体积预算", budget_row, "主包和总预算按字节计算，留空表示不额外设限。")
 
     var add_row := HBoxContainer.new()
     var add_btn := Button.new()
@@ -484,8 +505,13 @@ func _build_packages_tab() -> Control:
     sec1.add_child(add_row)
     pkg_rows_box.add_theme_constant_override("separation", 4)
     sec1.add_child(pkg_rows_box)
+    only_2d.append(add_row)
+    only_2d.append(pkg_rows_box)
 
-    var sec2 := _section(body, "图片与音频交付压缩（仅修改导出产物，不动原工程素材）")
+    var media_box := VBoxContainer.new()
+    body.add_child(media_box)
+    only_2d.append(media_box)
+    var sec2 := _section(media_box, "图片与音频交付压缩（仅修改导出产物，不动原工程素材）")
     var img_row := HBoxContainer.new()
     img_row.add_theme_constant_override("separation", 8)
     for item in [
@@ -533,19 +559,21 @@ func _build_packages_tab() -> Control:
         b.text = "浏览..."
         b.pressed.connect(func(): _pick_filesystem(ed, false))
         r.add_child(b)
-        _form_row(sec3, item[0], r)
+        var row := _form_row(sec3, item[0], r)
+        if ed != import_edit:
+            only_2d.append(row)
 
     scan_btn.text = "自动扫描生成…"
     scan_btn.tooltip_text = "仅对可信工程执行。使用当前表单扫描并预览，确认后预检，通过才写入清单。"
     scan_btn.pressed.connect(_start_job.bind("scan"))
-    _form_row(sec3, "动态依赖", scan_btn)
+    only_2d.append(_form_row(sec3, "动态依赖", scan_btn))
     var actions := HBoxContainer.new()
     for item in [["安装 Skill 到当前工程", _install_skill], ["复制适配提示词", _copy_prompt], ["打开适配文档", _open_docs]]:
         var button := Button.new()
         button.text = item[0]
         button.pressed.connect(item[1])
         actions.add_child(button)
-    _form_row(sec3, "AI 适配", actions)
+    only_2d.append(_form_row(sec3, "AI 适配", actions))
 
     return pair[0]
 
@@ -701,12 +729,67 @@ func _set_banner(level: String, text: String, show_jump := false):
 func _current_target() -> String:
     return TARGETS[target_opt.selected].id
 
+func _is_spatial() -> bool:
+    return profile_opt.selected == 1
+
+func _spatial_conflicts() -> PackedStringArray:
+    # Switching profiles must never silently erase existing 2D project settings.
+    var fields := PackedStringArray()
+    if PHYSICS[physics_opt.selected].id == "rapier":
+        fields.append("Rapier2D（改回默认 Planck）")
+    if not touch_edit.text.strip_edges().is_empty():
+        fields.append("触控布局")
+    if not resources_edit.text.strip_edges().is_empty():
+        fields.append("动态资源白名单")
+    if not single_pkg_chk.button_pressed:
+        if not pkg_rows.is_empty():
+            fields.append("按需分包")
+        for edit in media_edits.values():
+            if not edit.text.strip_edges().is_empty():
+                fields.append("2D 图片或音频压缩参数")
+                break
+    var errors := PackedStringArray()
+    if not fields.is_empty():
+        errors.append("3D 不支持以下设置，请切回 2D 调整后再导出：" + "、".join(fields) + "。")
+    if FileAccess.file_exists("res://gdmini.resources.json"):
+        errors.append("3D 不支持工程根目录的 gdmini.resources.json，导出前请将该 2D 清单移出工程。")
+    return errors
+
 func _sync_platform_visibility():
     var cur := _current_target()
+    var spatial := _is_spatial()
+    var mini := cur not in ["browser", "module"]
     for k in platform_sections:
         platform_sections[k].visible = (k == cur)
-    renderer_opt.disabled = (cur == "module")
+    for control in only_2d:
+        control.visible = not spatial
+    renderer_opt.disabled = spatial or cur == "module"
     renderer_opt.get_parent().visible = not renderer_opt.disabled
+    scan_btn.disabled = spatial or save_btn.disabled
+    plat_fields.browser.title.placeholder_text = "留空使用工程名称" if spatial else "留空默认显示 GDMini 2D"
+    module_label.text = "输出 game.mjs 和资源文件，供外部宿主集成。模块不包含渲染器。"
+    if spatial:
+        module_label.text += " 3D 模块导出 createGame、SpatialGame 和场景数据。"
+    compact_3d_opt.get_parent().visible = spatial
+    compact_3d_opt.set_item_text(0, "自动 · 当前目标" + ("开启" if mini else "关闭"))
+    spatial_hint.visible = spatial
+    spatial_hint.text = "3D 模块由外部宿主负责渲染。" if cur == "module" else "3D 运行时需要宿主支持 WebGL 2。"
+    if compact_3d_opt.selected == 1 or (compact_3d_opt.selected == 0 and mini):
+        spatial_hint.text += " 压缩保留贴图原尺寸，按工程文本裁剪字体。请检查动态文字。构建环境需安装 Pillow，未内置 fontTools 的插件还需安装 fonttools。"
+    spatial_packages_hint.visible = spatial
+    budget_controls.visible = not spatial or not single_pkg_chk.button_pressed
+    if single_pkg_chk.button_pressed:
+        spatial_packages_hint.text = "单包模式不使用启动分包，也不检查此处的预算。"
+    else:
+        spatial_packages_hint.text = "3D 资源在启动时加载，不支持按需分包。"
+        if mini:
+            spatial_packages_hint.text += " 启动分包上限留空时默认为 3,800,000 字节，单个资源须能放入一个分包。"
+        else:
+            spatial_packages_hint.text += " 浏览器和模块默认不拆分启动资源。"
+    if spatial:
+        var conflicts := _spatial_conflicts()
+        if not conflicts.is_empty():
+            spatial_hint.text += "\n" + "\n".join(conflicts)
 
 func _refresh_toolchain_status():
     var root := Locator.resolve_sdk_root()
@@ -816,14 +899,19 @@ func _load_config():
     output_dir_edit.text = "../gdmini-build/" + default_name.to_lower().replace(" ", "-")
     output_zip_chk.button_pressed = true
     target_opt.select(0)
+    profile_opt.select(0)
     renderer_opt.select(0)
     physics_opt.select(0)
+    compact_3d_opt.select(0)
 
     var t_id := str(data.get("target", "douyin"))
     for i in range(TARGETS.size()):
         if TARGETS[i].id == t_id:
             target_opt.select(i)
-    var r_idx := RENDERERS.find(str(data.get("renderer", "webgl2")))
+    var renderer := str(data.get("renderer", "webgl2"))
+    var r_idx := RENDERERS.find(renderer)
+    if renderer == Platform.SPATIAL_RENDERER:
+        profile_opt.select(1)
     if r_idx >= 0:
         renderer_opt.select(r_idx)
     var p_id := str(data.get("physics", "planck"))
@@ -839,6 +927,8 @@ func _load_config():
 
     var opts = data.get("options", {})
     if opts is Dictionary:
+        if opts.has("compact_3d"):
+            compact_3d_opt.select(1 if opts.compact_3d else 2)
         single_pkg_chk.button_pressed = opts.get("single_package", false)
         trusted_chk.button_pressed = opts.get("trusted_plugins", false)
         touch_edit.text = str(opts.get("touch_layout", ""))
@@ -1072,22 +1162,27 @@ func _collect_config() -> Dictionary:
     if not errs.is_empty():
         return {}
 
+    var options := {
+        "single_package": single_pkg_chk.button_pressed,
+        "trusted_plugins": trusted_chk.button_pressed,
+        "touch_layout": touch_edit.text.strip_edges(),
+        "resources": resources_edit.text.strip_edges(),
+        "import_settings": import_edit.text.strip_edges(),
+    }
+    # Absence means follow the selected host, including after changing targets.
+    if compact_3d_opt.selected != 0:
+        options["compact_3d"] = compact_3d_opt.selected == 1
+    var renderer: String = Platform.SPATIAL_RENDERER if _is_spatial() else RENDERERS[renderer_opt.selected]
     return {
         "version": 1,
         "target": _current_target(),
-        "renderer": Platform.renderer_for(_current_target(), RENDERERS[renderer_opt.selected]),
+        "renderer": Platform.renderer_for(_current_target(), renderer),
         "physics": PHYSICS[physics_opt.selected].id,
         "output": {
             "dir": out_dir,
             "zip": output_zip_chk.button_pressed,
         },
-        "options": {
-            "single_package": single_pkg_chk.button_pressed,
-            "trusted_plugins": trusted_chk.button_pressed,
-            "touch_layout": touch_edit.text.strip_edges(),
-            "resources": resources_edit.text.strip_edges(),
-            "import_settings": import_edit.text.strip_edges(),
-        },
+        "options": options,
         "platforms": plats,
         "packages": pkg_data,
     }
@@ -1102,7 +1197,9 @@ func _prepare_config(mode: String) -> String:
     if worker != null or _config_revision.is_empty():
         return ""
     var data := _collect_config()
-    if data.is_empty():
+    if _is_spatial() and mode != "save":
+        last_errors.append_array(_spatial_conflicts())
+    if not last_errors.is_empty():
         _set_banner("error", "配置校验未通过（共 %d 处问题）：%s" % [last_errors.size(), last_errors[0]], true)
         log_box.text = "=== 配置校验失败 ===\n" + "\n".join(last_errors)
         return ""
@@ -1164,6 +1261,9 @@ func _run_build():
 func _start_job(mode: String, request: Dictionary = {}):
     if worker != null or _config_revision.is_empty():
         return
+    if _is_spatial() and mode in ["scan", "apply"]:
+        _set_banner("error", "3D 工程使用自动资源索引，不支持 2D 动态依赖扫描。")
+        return
     var args := _prepare_cli_args(mode)
     if args.is_empty():
         return
@@ -1208,7 +1308,7 @@ func _set_busy(busy: bool):
     save_btn.disabled = busy or _config_revision.is_empty()
     review_btn.disabled = save_btn.disabled
     build_btn.disabled = save_btn.disabled
-    scan_btn.disabled = save_btn.disabled
+    scan_btn.disabled = save_btn.disabled or _is_spatial()
 
 func _job_label() -> String:
     return {"scan":"动态扫描", "apply":"清单预检", "review":"预检"}.get(worker_mode, "构建")
@@ -1219,18 +1319,7 @@ static func _exec_cli(args: PackedStringArray, draft: String, proposal := "") ->
     for path in [draft, proposal]:
         if not path.is_empty():
             DirAccess.remove_absolute(path)
-    var text := "\n".join(output)
-    var lines := text.split("\n")
-    for i in range(lines.size() - 1, -1, -1):
-        var line := lines[i].strip_edges()
-        if line.begins_with("{"):
-            var parsed = JSON.parse_string(line)
-            if parsed is Dictionary and (parsed.has("status") or parsed.has("code")):
-                if not parsed.has("status"):
-                    return {"status": "blocked", "issues": [parsed], "_raw": text}
-                parsed["_raw"] = text
-                return parsed
-    return {"status": "blocked", "issues": [{"code": "CLI_EXIT_" + str(rc), "where": "cli.py", "detail": text.right(2000)}], "_raw": text}
+    return Locator.parse_result("\n".join(output), rc)
 
 func _process(_delta):
     if worker == null or worker.is_alive():
@@ -1261,9 +1350,12 @@ func _show_result(info: Dictionary):
         return
     var root := report_tree.create_item()
     var ok: bool = str(info.get("status", "")) in ["checked", "built"]
+    var spatial: bool = info.get("profile") == "spatial" or info.get("renderer") == Platform.SPATIAL_RENDERER
     var lines := PackedStringArray()
     if ok:
         var summary := "%s / %s / %s" % [str(info.get("target", "")), str(info.get("renderer", "")), str(info.get("physics", "planck"))]
+        if spatial:
+            summary = "%s / 3D / %s" % [info.target, "ESM" if info.target == "module" else Platform.SPATIAL_RENDERER]
         if info.has("applied"):
             lines.append("✓ 预检通过，已写入 " + str(info.applied))
             _set_banner("ok", "已合并动态清单。请验证运行时调用，新增场景后可再次扫描。")
@@ -1284,13 +1376,20 @@ func _show_result(info: Dictionary):
             lines.append("可选导入建议（请先核实插件设置，未自动应用）\n" + JSON.stringify(info.importSuggestion, "  "))
         for issue in issues:
             if issue is Dictionary:
-                lines.append(Locator.explain_issue(issue))
+                lines.append(Locator.explain_issue(issue, spatial))
                 var row := report_tree.create_item(root)
                 row.set_text(0, str(issue.get("code", "ERROR")))
                 row.set_text(3, str(issue.get("where", "")) + "  " + str(issue.get("detail", "")))
                 row.set_custom_color(0, Color.CORAL)
         var first_code := str(issues[0].get("code", "BUILD_ERROR")) if issues.size() > 0 and issues[0] is Dictionary else "ERROR"
         _set_banner("error", "%s失败 [%s]，请查看下方中文诊断与修复建议。" % [_job_label(), first_code], true)
+
+    if info.get("spatial") is Dictionary:
+        var stats: Dictionary = info.spatial
+        lines.append("3D 资源：网格 %d | 着色器 %d | 贴图 %d | 脚本类 %d | 启动分包 %d | 压缩%s" % [
+            int(stats.get("meshes", 0)), int(stats.get("shaders", 0)), int(stats.get("textures", 0)),
+            int(stats.get("classes", 0)), stats.get("startup", []).size(), "开启" if stats.get("compact", false) else "关闭",
+        ])
 
     var warns: Array = info.get("warnings", [])
     if not warns.is_empty():
@@ -1333,10 +1432,15 @@ static func _fmt_bytes(n: int) -> String:
 
 func _populate_tree(root: TreeItem, plan: Dictionary):
     if plan.has("media") and plan.media is Dictionary:
-        var codecs := _entry(root, "媒体交付压缩", plan.media.get("after", 0), null, "物理体积节省 " + _fmt_bytes(int(plan.media.get("saved", 0))))
+        var label := "媒体交付压缩"
+        if plan.media.has("compact"):
+            label = "3D 资源压缩（%s）" % ("开启" if plan.media.compact else "关闭")
+        var codecs := _entry(root, label, plan.media.get("after"), null, "节省 " + _fmt_bytes(int(plan.media.get("saved", 0))))
         codecs.collapsed = true
         for m in plan.media.get("encodings", []):
-            _entry(codecs, ", ".join(m.get("sources", [])), m.get("after", 0), null, "%s → %s  %s" % [_fmt_bytes(int(m.get("before", 0))), _fmt_bytes(int(m.get("after", 0))), str(m.get("reason", ""))])
+            var source := str(m.get("path", ", ".join(m.get("sources", []))))
+            var reason := str(m.get("reason", m.get("codec", "")))
+            _entry(codecs, source, m.get("after", 0), null, "%s → %s  %s" % [_fmt_bytes(int(m.get("before", 0))), _fmt_bytes(int(m.get("after", 0))), reason])
     for lim in plan.get("budgets", []):
         var item := _entry(root, str(lim.name) + " 预算", lim.bytes, null, "上限 %s | 超出 %s" % [_fmt_bytes(int(lim.limit)), _fmt_bytes(int(lim.over))])
         if int(lim.over) > 0:

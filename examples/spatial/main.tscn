@@ -1,0 +1,46 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="1_script"]
+[ext_resource type="Shader" path="res://bands.gdshader" id="2_shader"]
+
+[sub_resource type="StandardMaterial3D" id="Mat_Base"]
+albedo_color = Color(0.33, 0.46, 0.64, 1)
+
+[sub_resource type="BoxMesh" id="Base"]
+material = SubResource("Mat_Base")
+size = Vector3(6.2, 0.2, 6.2)
+
+[sub_resource type="ShaderMaterial" id="Mat_Core"]
+shader = ExtResource("2_shader")
+shader_parameter/ink = Color(0.01, 0.3, 0.56, 1)
+
+[sub_resource type="SphereMesh" id="Core"]
+material = SubResource("Mat_Core")
+radius = 1.05
+height = 2.1
+radial_segments = 32
+rings = 16
+
+[node name="Orbit" type="Node3D"]
+script = ExtResource("1_script")
+spin_rate = 0.85
+
+[node name="Camera3D" type="Camera3D" parent="."]
+position = Vector3(4, 5.25, 7.25)
+current = true
+fov = 44.0
+
+[node name="Key" type="DirectionalLight3D" parent="."]
+rotation = Vector3(-0.85, -0.58, 0)
+light_energy = 1.25
+shadow_enabled = true
+
+[node name="Base" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.1, 0)
+mesh = SubResource("Base")
+
+[node name="Rotor" type="Node3D" parent="."]
+
+[node name="Core" type="MeshInstance3D" parent="Rotor"]
+position = Vector3(0, 1.18, 0)
+mesh = SubResource("Core")

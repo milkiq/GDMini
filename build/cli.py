@@ -113,6 +113,11 @@ def build_payload(work,target,ir,files,renderer='canvas2d',rules=None,physics='p
             continue
         q=output/name;q.parent.mkdir(exist_ok=True,parents=True);q.write_bytes(content)
     if urls:save(report/'image-urls.json',urls)
+    return bundle_payload(work,target,ir,renderer,physics,packages,platform_cfg)
+
+def bundle_payload(work,target,ir,renderer,physics,packages,platform_cfg):
+    output=work/'payload'
+    report=work/'report'
     host_config(target,output,ir,packages,platform_cfg)
     res=subprocess.run(['node',HERE/'pack.mjs',work,target,renderer,physics],cwd=HOME,capture_output=True,timeout=45)
     check(not res.returncode,'BUNDLE','build/pack.mjs',target,res.stderr.decode('utf8','replace')[:1200])
@@ -133,7 +138,7 @@ def build_payload(work,target,ir,files,renderer='canvas2d',rules=None,physics='p
     return members
 def project_build(src,work,target,disabled=(),only_check=False,seed=None,touch_layout=None,renderer='canvas2d',packages=None,
                   trusted_plugins=False,resources=None,import_settings=None,physics='planck',platform_cfg=None,
-                  rules_override=None):
+                  rules_override=None,compact_3d=None,single_package=False):
     src=src.resolve();work=work.resolve()
     check(not work.is_relative_to(src),'DESTINATION',str(work),'choose a directory outside the project')
     work.mkdir(parents=True,exist_ok=True)
@@ -143,7 +148,7 @@ def project_build(src,work,target,disabled=(),only_check=False,seed=None,touch_l
     try:
         check(target in TARGETS,'TARGET',str(target),'unknown host')
         renderer=renderer_for(target,renderer)
-        check(renderer in ('canvas2d','webgl2'),'RENDERER','--renderer',str(renderer),'choose canvas2d or webgl2')
+        check(renderer in ('canvas2d','webgl2','webgl3d'),'RENDERER','--renderer',str(renderer),'choose canvas2d, webgl2 or webgl3d')
         if target=='browser' and isinstance(platform_cfg,dict):
             browser_color(platform_cfg.get('backgroundColor',''))
         check(physics in ('planck','rapier'),'PHYSICS','--physics',str(physics),'choose planck or rapier')
@@ -171,7 +176,15 @@ def project_build(src,work,target,disabled=(),only_check=False,seed=None,touch_l
             check(isinstance(spec,dict),'RESOURCE_SCOPE','--resources','JSON object required')
             scope['resource_scope']=spec
         if trusted_plugins:info['trusted_plugins']=True
-        raw,events,issues=extract(src,trusted_plugins=trusted_plugins,**scope)
+        if renderer=='webgl3d':
+            import spatial
+            info.update(profile='spatial',physics='none')
+            check(not disabled and physics=='planck' and touch_layout is None and 'resource_scope' not in scope,
+                  'SPATIAL_OPTIONS','webgl3d','2D feature, physics, touch-layout and resource overrides are unavailable')
+            raw,events,issues=spatial.extract(src,trusted_plugins=trusted_plugins,**scope)
+        else:
+            check(compact_3d is not True,'SPATIAL_OPTIONS','--compact-3d','choose --renderer webgl3d')
+            raw,events,issues=extract(src,trusted_plugins=trusted_plugins,**scope)
         info['issues']=issues
         if raw:
             save(report/'scene.json',raw)
@@ -182,7 +195,10 @@ def project_build(src,work,target,disabled=(),only_check=False,seed=None,touch_l
                 save(report/'script-profile.json',raw['scriptProfile'])
                 info['script_profile']={k:raw['scriptProfile'].get(k) for k in ('input','retained','open_reflection')}
             info.update(entry=raw['project']['entry'],scenes=len(raw['scenes']),scripts=len(raw['scripts']),functions=len(events),importNotes=raw.get('importNotes',[]))
-        if not issues:
+        if not issues and renderer=='webgl3d':
+            spatial.build(src,work,target,raw,events,seed,rules,compact_3d,single_package,platform_cfg,
+                          only_check,info,bundle_payload)
+        elif not issues:
             layout=None
             if touch_layout is not None:
                 try:layout=read(Path(touch_layout))
@@ -251,7 +267,9 @@ def main():
     p.add_argument('--import-settings',type=Path,help='temporary trusted plugin settings for editor import (default gdmini.import.json)')
     p.add_argument('--trusted-plugins',action='store_true',
                    help='enable the project editor plugins during stock import and link runtime @tool scripts (executes code)')
-    p.add_argument('--renderer',choices=('canvas2d','webgl2'),default=None,help='compile a single rendering backend for the chosen host')
+    p.add_argument('--renderer',choices=('canvas2d','webgl2','webgl3d'),default=None,help='canvas2d or webgl2 for 2D, webgl3d for spatial scenes on WebGL 2')
+    p.add_argument('--compact-3d',action=argparse.BooleanOptionalAction,default=None,
+                   help='platform-specific texture compression and font subsets (3D mini games default to on)')
     p.add_argument('--physics',choices=('planck','rapier'),default=None,help='compile a single 2D physics backend (planck pure JS or rapier Wasm)')
     p.add_argument('--check',action='store_true',help='compile, link and report missing capabilities without a distribution')
     p.add_argument('--touch-layout',type=Path,help='JSON v1 digital action regions or v2 physical key stick and mouse buttons')
@@ -278,6 +296,8 @@ def main():
     renderer=renderer_for(target,a.renderer or ucfg.get('renderer') or 'canvas2d')
     physics=a.physics or ucfg.get('physics') or 'planck'
     opts=ucfg.get('options',{})
+    compact_3d=a.compact_3d
+    if renderer=='webgl3d' and compact_3d is None:compact_3d=opts.get('compact_3d')
     trusted_plugins=a.trusted_plugins or opts.get('trusted_plugins',False)
     single_package=a.single_package or opts.get('single_package',False)
     touch_layout=a.touch_layout or _resolve_opt_path(proj,opts.get('touch_layout'))
@@ -292,6 +312,7 @@ def main():
     declared=proj/'gdmini.resources.json'
     if resources is None and declared.is_file():resources=declared
     if a.scan_dependencies or a.apply_scan:
+        check(renderer!='webgl3d','SPATIAL_OPTIONS','webgl3d','dependency scans are only available for 2D')
         import discovery
         if a.check or a.zip_out:p.error('scan and apply cannot be combined with --check or --zip-out')
         path=(resources or declared).absolute()
@@ -327,14 +348,14 @@ def main():
             scope=Path(work)/'proposed.json'
             save(scope,proposed)
         info=project_build(proj,work,target,a.without,a.check,a.seed,touch_layout,renderer,packages,
-                           trusted_plugins,scope,import_settings,physics,platform_cfg,rules_override)
+                           trusted_plugins,scope,import_settings,physics,platform_cfg,rules_override,compact_3d,single_package)
         if a.apply_scan and info['status']=='checked':
             discovery.commit(proj,path,request)
             info['applied']=str(path)
         if a.review or deploy_dir:
             layout=Path(work)/'report/packages.json'
             if a.review:
-                info={k:info[k] for k in ('status','target','renderer','physics','issues','warnings','resource_scope','script_profile','import_settings','applied') if k in info}
+                info={k:info[k] for k in ('status','target','renderer','physics','profile','spatial','issues','warnings','resource_scope','script_profile','import_settings','applied') if k in info}
             if layout.exists():info['layout']=read(layout)
         return info
     if a.out:

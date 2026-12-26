@@ -1,9 +1,9 @@
 // The tree requires only this contract. A closed package without tweens
 // never imports an interpolation function, sequence or property channel.
 import type {GDObject,Signal} from './object.js'
-import type {Color,Vector2} from './value.js'
+import type {Color,Vector2,Vector3} from './value.js'
 
-export type TweenValue=number|Color|Vector2
+export type TweenValue=number|Color|Vector2|Vector3
 export type TweenTarget=GDObject & {is_inside_tree():boolean;can_process?():boolean}
 export interface TweenPiece extends GDObject {
   readonly finished:Signal

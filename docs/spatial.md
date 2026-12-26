@@ -1,0 +1,90 @@
+# 3D 导出与验证
+
+GDMini 3D 把 Godot 4.8 的场景、资源和 GDScript 编译成静态 JavaScript 和本地资源文件。浏览器、微信、抖音和 TapTap 通过 WebGL 2 渲染。ESM 模块提供相同的游戏逻辑，便于接入自定义宿主和自动化测试。
+
+使用 [Godot 构建台或标准导出预设](spatial-editor.md) 时，选择 **GDMini 3D**。命令行用 `--renderer webgl3d` 选择这条导出流程。已有的 `webgl2` 和 `canvas2d` 选项仍用于 2D。
+
+## JS Runtime 架构
+
+3D 沿用 GDMini 的离线编译、纯 JavaScript 运行和平台适配分层。游戏端直接使用宿主提供的 WebGL 2，未引入 Three.js、Babylon.js、Godot Wasm、Planck 或 Rapier。Godot 的接口语义和部分数学算法是实现参考，许可见 [第三方说明](../THIRD_PARTY_NOTICES.md)。
+
+| 阶段 | 实现与边界 |
+| --- | --- |
+| 工程导出 | 官方 Godot 读取场景，配套 Recorder 记录脚本指令。[3D 编译器](../build/spatial_script.py) 生成静态 JS 函数和类表，[资源处理](../build/spatial_media.py) 生成媒体和分包。esbuild 与 Acorn 只在构建时运行。 |
+| 游戏逻辑 | [SpatialGame](../engine/spatial/runtime.ts) 复用对象、信号、SceneTree、Tween、基础值类型、视口映射和输入事件。3D 节点、投影、材质、网格以及部分脚本方法由空间模块实现。 |
+| 渲染 | [SpatialRenderer](../engine/spatial/renderer.ts) 协调 3D 场景、子视口和 2D 界面。[WorldRenderer](../engine/spatial/world-render.ts) 收集绘制命令，[着色器转换](../engine/spatial/shader.ts) 生成 GLSL，[Device](../engine/spatial/gpu.ts) 管理 GPU 资源和绘制调用。 |
+| 平台接入 | [宿主接口](../engine/spatial/contracts.ts) 隔离图像、字体、音频、存档等能力。[平台启动](../hosts/spatial.mjs) 处理画布、输入、资源挂载、帧循环和上下文恢复。模块导出省略平台启动和渲染器。 |
+
+与 2D 的差异在于 `webgl3d` 使用独立的场景读取、脚本生成和游戏入口。[打包器](../build/pack.mjs) 为 3D 选择固定的共享能力集合，再交由 esbuild 移除未引用代码。目前 3D 尚未使用 2D 全套按工程特性推导的裁剪和兼容性检查。可在每次构建的 `report/modules.json` 核对进入产物的原始模块及其贡献字节数，在 `report/packages.json` 核对实际包大小。
+
+## 在工作区构建
+
+需要官方 Godot 4.8-stable、与当前工具锁配套的 Recorder、Python 3.10+ 和 Node.js 18+。从源码构建时先按 [仓库说明](../README.md#从源码构建与测试) 准备工具并执行 `npm run build`。如果有旧版 Recorder，请安装或构建新版。导出时会检查二进制摘要。
+
+小游戏默认按平台压缩贴图并裁剪字体，在实际构建所用的 Python 里运行 `python -m pip install Pillow fonttools` 即可安装依赖。浏览器与模块默认保留原媒体。可用 `--compact-3d` 开启压缩，或用 `--no-compact-3d` 关闭。
+
+制作自带字体裁剪工具的完整插件时，可先运行 `python -m pip install --target .local/spatial-tools fonttools==4.69.1`，再执行 `npm run build:plugin:full -- --fonttools-dir .local/spatial-tools`。这个选项只把纯 Python 模块和许可文件加入完整插件。目标开发机仍需安装 Pillow。
+
+下面的命令在 GDMini 根目录执行。`--out` 需要新的或空的目录，支持在交付前查看编译报告。
+
+```powershell
+python -B -X utf8 build/cli.py examples/spatial --renderer webgl3d --target browser --out .work/orbit
+python -B -X utf8 build/cli.py D:/project/Knotlings --renderer webgl3d --target wechat --review
+python -B -X utf8 build/cli.py D:/project/Knotlings --renderer webgl3d --target wechat --out .work/knotlings-wechat
+```
+
+- `payload/` 是运行目录，`export.zip` 以该目录的内容为根。只交付其中一份即可。`report/` 含工程元数据和生成代码，留作开发诊断。
+- `report/result.json` 记录状态、节点、脚本、着色器、资源和模块信息。`report/packages.json` 包含最终文件大小、压缩记录、包体预算和资源归属。大小按平台开发者工具二次编译前的实际字节计算。
+- `--review` 进行一次真实编译并返回预检结果。`--check --out <新目录>` 保留报告。超预算时不会生成可交付的目录或 ZIP。
+- 重复构建可改用 `--deploy-dir <工程外目录> --zip-out <工程外文件.zip>`。使用已有 `gdmini.json` 时，加 `--config <文件>` 指定配置。
+- 源工程只用于读取。编辑器导入和 Recorder 运行在暂存副本上。只构建可信工程。第三方编辑器插件仍需显式开启 `--trusted-plugins`。
+
+## 运行产物
+
+| 目标 | 使用方式 |
+| --- | --- |
+| `wechat`、`douyin`、`taptap` | 在对应开发者工具中导入含 `game.js`、`game.json` 和 `project.config.json` 的目录，配置自己的 AppID 或 Client ID。开启 WebGL 2 并检查分包和真机运行。 |
+| `browser` | 将 `payload/` 作为静态站点根目录。资源按相对路径读取，需通过 HTTP(S) 访问，直接打开本地 HTML 可能被浏览器拦截。 |
+| `module` | 从 `game.mjs` 导入 `createGame`，配置宿主后调用 `startGame()` 和 `step(delta)`。此目标不包含渲染器。图像采样、声音、测字、存档等功能依赖宿主提供的接口。 |
+
+浏览器示例可用 `python -m http.server 8080 --bind 127.0.0.1 --directory .work/orbit/payload` 进行本地测试。点击画面可改变旋转方向。Knotlings 工程本身识别 `--level`、`--home` 和 `--no-save`，浏览器入口支持对应的查询参数。例如 `/?level=120&lang=zh&no-save=1` 可在不改存档的情况下打开第 120 关。`?gdmini_debug=1` 可启用浏览器调试对象 `globalThis.__gdmini`。
+
+## 支持范围
+
+| 领域 | 当前覆盖 |
+| --- | --- |
+| 场景与几何 | `Node3D` 层级和变换、透视与正交相机、射线和屏幕坐标换算、`MeshInstance3D`、`MultiMeshInstance3D`、`Sprite3D`、`Label3D`、三角网格、`SurfaceTool`、盒体、平面、球体和四边形网格 |
+| 渲染 | WebGL 2 深度与剔除、实例化、主方向光及阴影、标准材质常用属性、部分 `spatial` 与 `canvas_item` 着色器语法、工程内 `.gdshaderinc`、材质与实例参数 |
+| 界面和输入 | 常用 Control、容器、CanvasLayer、SubViewport、离屏文字绘制、鼠标与多点触控、可视区域变化、前后台暂停与恢复 |
+| 脚本与数据 | GDScript 类、继承、信号、回调、等待、Tween、自动加载、资源目录枚举、CSV 翻译、`user://` 下单层文本存档 |
+| 媒体 | 图像与字体、打包音频、浏览器和小游戏音频适配。可用的编解码器和字体加载接口取决于目标设备。 |
+
+- 以 Knotlings 所用功能为基准。暂不支持通用 3D 物理、骨骼与蒙皮、GPU 粒子、完整 PBR、多光源累加和任意着色器语法。光照、阴影、字体和抗锯齿可能与原生 Godot 有差异。部分项目脚本调用和 GLSL 编译错误只有运行时才能发现。
+- 3D 导出会索引工程内符合条件的脚本、场景和资产，用于运行时格式化资源路径和目录枚举。隐藏目录、`.gdignore` 目录和 `addons/` 不参与额外枚举。常量路径的 `res://` 文本读取支持 UTF-8 JSON、CSV、TXT。工程里无关的可导出资源也可能进入成品，请发布前核对资源表。
+- 小游戏默认将媒体按每包 3,800,000 字节规划启动分包，全部挂载并完成图像解码后再启动场景。可通过 `packages.startup_pack_bytes` 调整分包预算，或用 `--single-package` 取消分包。当前不支持按需分包。包体大小和内存用量不同，原尺寸图片解码后会占用更多内存。
+- 微信主包和分包在打包时按 ES2015 语法解析，并检查 3D 媒体扩展名。为避免开发者工具过滤 WebP 和 OTF，微信使用 JPEG、PNG 和 TrueType，关闭压缩时仍会按平台转换不兼容的格式。微信压缩模式下，大尺寸透明图使用 JPEG 色彩和独立的灰度 PNG 保存透明度。抖音与 TapTap 仍优先使用 WebP。各平台压缩都保留尺寸和透明通道，颜色可能有损。字体按导出文本裁剪，动态输入可能需要关闭压缩。建议在目标设备检查首屏耗时、峰值内存、音频解码、缺字、触摸定位与切后台恢复。
+
+## 复现测试
+
+`npm run test:all` 含运行时、着色器参数和依赖边界检查。`npm run test:spatial` 还使用配套 Godot 和 Recorder 验证独立样例、预检、失败路径和编辑器预设。仓库中的 [独立样例](../examples/spatial) 不依赖 Knotlings。
+
+有 Knotlings 源工程时，可另行导出模块和各平台包后运行下面的回归。测试代码不会进入发布包。
+
+```powershell
+python -B -X utf8 build/cli.py D:/project/Knotlings --renderer webgl3d --target module --out .work/knotlings-module
+python -B -X utf8 build/cli.py D:/project/Knotlings --renderer webgl3d --target browser --out .work/knotlings-browser
+node tests/spatial_knotlings.mjs .work/knotlings-module/payload/game.mjs --stress
+node tests/spatial_knotlings.mjs .work/knotlings-module/payload/game.mjs --touch-all
+npm ci --prefix compat
+node compat/spatial.cjs .work/orbit/payload browser
+node compat/spatial.cjs .work/knotlings-wechat/payload wechat --knotlings --restore --tray
+node compat/spatial.cjs .work/knotlings-browser/payload browser --knotlings --restore --campaign
+```
+
+模块测试复核 120 个主线关卡和 30 个每日关卡的 948 步解法，并在部分场景执行触摸和存档回归。图形测试使用本地 Chrome，可以通过 `CHROME` 指定可执行文件。它直接加载构建产物，在真实 WebGL 2 上读取像素。小游戏平台接口由测试模拟，未连接平台审核系统或真机。
+
+`--touch-all` 通过相机投影确定拾取和落点，逐步派发合成触摸事件，检查抓取、悬停、放下和胜负。第 4 关额外检查入槽毛线球的倾角和相机投影宽高比。可追加范围参数单独验证一组关卡，例如 `--touch-all 1-30`。编号 1 到 120 对应主线，121 到 150 对应指定连续 30 天的每日挑战，使用游戏内的日期重组逻辑。
+
+`--tray` 在隔离的微信模拟环境中进入第 4 关，完成教学点击和两次拖拽，直接从 WebGL 画面检查第一格橙色毛线球的高度。测试存档只保存在本次浏览器会话中。
+
+`--restore` 模拟 WebGL 上下文丢失和重建。`--campaign` 从浏览器包读取着色器，逐个编译和链接，再启动 120 个主线场景。每关推进 230 帧，抽样绘制入场过程和棋盘，检查相机、三角形与中心像素。它只检查画面能否正常输出，每关的解法由模块测试另行验证。设置 `GDMINI_CAPTURE` 可将截图和逐关统计写入指定目录。

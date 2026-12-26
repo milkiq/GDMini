@@ -1,7 +1,7 @@
 # GDMini
 
-> **面向商业化小游戏交付的 Godot 4.8 2D 运行时与多平台导出插件**  
-> 一键将官方 Godot 4.8-stable 2D 工程编译并打包至 **抖音小游戏**、**微信小游戏**、**TapTap 小游戏** 与 **Web H5**，无需 Godot Wasm 运行时，首包轻量、启动迅速。
+> **Godot 4.8 的 2D 与 3D 小游戏运行时和多平台导出插件**
+> 将官方 Godot 4.8-stable 工程编译并打包至 **抖音小游戏**、**微信小游戏**、**TapTap 小游戏** 与 **Web H5**，无需 Godot Wasm 运行时。3D 支持范围以 Knotlings 工程为基准，详见 [3D 导出与验证](docs/spatial.md)。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Godot](https://img.shields.io/badge/Godot-4.8--stable-478cbf.svg)](https://godotengine.org/)
@@ -10,6 +10,7 @@
 
 - **零环境变量、开箱即用**：每个 Release 直接提供标准 `addons/gdmini/` 插件压缩包，内置 JS 运行时、构建管线、esbuild 与可选 GDScript Recorder，并自动复用当前运行的官方 Godot 4.8 编辑器。
 - **统一小游戏构建台**：顶部工具栏一键打开，集中管理多平台参数（AppID / Client ID / 方向 / 超时 / 编译选项）、工程外输出目录、分包预算预检与图片/音频交付压缩。完整配置示例见 [`examples/gdmini.example.json`](examples/gdmini.example.json)。
+- **3D 导出**可在构建台选择「3D 场景 · WebGL 2」，也可使用标准 **GDMini 3D** 预设或 CLI 参数 `--renderer webgl3d`。支持自定义着色器、动态网格、触控、子视口和 2D 界面。参见 [编辑器操作](docs/spatial-editor.md) 与 [独立样例](examples/spatial)。
 - **导出期双 2D 物理后端切换**：默认 **Planck.js**（纯 JS 轻量，零 Wasm 开销），可选 **Rapier2D**（Rust + Wasm，适合高密度多体碰撞）；未选中后端 0 字节打入产物。
 
 ## 快速开始
@@ -17,7 +18,7 @@
 ### 1. 环境要求
 
 - 官方 [Godot 4.8-stable](https://godotengine.org/download/archive/4.8-stable/)（Windows x64 标准版）
-- Python 3.10+（图片压缩需 `pip install pillow`，MP3 转码需本机 `ffmpeg`）
+- Python 3.10+（3D 小游戏默认压缩需 `python -m pip install Pillow fonttools`，2D 图片优化需 Pillow，MP3 转码需本机 `ffmpeg`）
 - Node.js 18+
 
 ### 2. 安装插件
@@ -72,6 +73,9 @@ npm run test:all
 npm run setup:tools           # 等价于先跑 npm run setup:godot 再跑 npm run build:recorder
 # 若缺失 Python 依赖（scons / zstandard），可追加自动安装参数：
 python -X utf8 build/setup_tools.py recorder --install-deps
+
+# 3D 运行时、示例导出、错误处理和 Godot 编辑器预设
+npm run test:spatial
 
 # 打包 Godot 插件（轻量包 / 含 Recorder 一体包）并运行四端导出冒烟测试
 npm run build:plugin

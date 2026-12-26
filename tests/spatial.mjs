@@ -1,0 +1,159 @@
+import assert from 'node:assert/strict'
+import {Vector2,Vector3} from '../dist/value.js'
+import {Basis,Transform3D,CameraProjection,multiply4,normalized,minus} from '../dist/spatial/math.js'
+import {array,arrayType,indexOf,Dictionary} from '../dist/spatial/containers.js'
+import {binary,makeValue} from '../dist/spatial/values.js'
+import {GDObject} from '../dist/object.js'
+import {triangulate} from '../dist/spatial/geometry.js'
+import {SpatialGame} from '../dist/spatial/runtime.js'
+import {shaderSource} from '../dist/spatial/shader.js'
+import {Device} from '../dist/spatial/gpu.js'
+
+function near(actual,expected,epsilon=0.0001){
+  if(typeof actual==='number'){
+    assert.ok(Math.abs(actual-expected)<epsilon,actual+' != '+expected)
+  }else for(const k of Object.keys(expected))near(actual[k],expected[k],epsilon)
+}
+
+const angles=new Vector3(-.54,.2,.37),origin=new Vector3(.3,2,6)
+// Serialized script constants and scene transforms are column-major, even
+// when the first column resembles an axis-angle argument list.
+const tilt=-59*Math.PI/180,cs=Math.cos(tilt),sn=Math.sin(tilt)
+const columns=[1,0,0,0,cs,sn,0,-sn,cs]
+const expectedTilt=Basis.fromAxis(new Vector3(1,0,0),tilt)
+near(makeValue('Basis',...columns),expectedTilt)
+near(makeValue('Basis',new Vector3(1,0,0),tilt),expectedTilt)
+near(makeValue('Transform3D',...columns,.3,2,6),new Transform3D(expectedTilt,origin))
+near(makeValue('Basis',0,2,0,-3,0,0,0,0,4).transform(new Vector3(1,2,3)),new Vector3(-6,2,12))
+const eye=new Transform3D(Basis.from_euler(angles),origin)
+near(eye.basis.get_euler(),angles)
+const pose=eye.compose(new Transform3D(Basis.from_scale(new Vector3(2,3,4))))
+const pt=new Vector3(4.5,2.5,-7)
+near(pose.affine_inverse().transform(pose.transform(pt)),pt)
+near(multiply4(pose.matrix(),pose.affine_inverse().matrix()),new Transform3D().matrix())
+assert.throws(()=>Basis.from_scale(new Vector3(1,0,1)).inverse(),/Singular/)
+for(const size of [new Vector2(432,936),new Vector2(1920,1080)]){
+  for(const ortho of [true,false])for(const keepWidth of [true,false]){
+    const camera=new CameraProjection(eye,size,ortho,keepWidth,ortho?8:54,.1,200)
+    for(const pixel of [new Vector2(),size,size.times(.5),new Vector2(260,480)]){
+      const world=camera.project(pixel,4.5)
+      near(camera.unproject(world),pixel,.001)
+      near(camera.direction(pixel),normalized(minus(world,camera.origin(pixel))))
+    }
+  }
+}
+assert.deepEqual(array('PackedByteArray',[256,-1,42]),[0,255,42])
+assert.equal(arrayType(array('PackedVector3Array',[pt])),'PackedVector3Array')
+assert.equal(indexOf([1,2,3],-1),2)
+assert.throws(()=>indexOf([1],2),RangeError)
+// Keep the 64-bit reference implementation in tests only. A JS shift masks
+// the shift count to five bits, while GDScript keeps six.
+const inputs=[0,1,-1,0x80000000,-0x80000001,0x100000001,-0x100000002,Number.MAX_SAFE_INTEGER,Number.MIN_SAFE_INTEGER]
+for(const a of inputs){
+  const x=BigInt(a)
+  for(const b of inputs){
+    const y=BigInt(b)
+    for(const [op,expected] of [['&',x&y],['|',x|y],['^',x^y]])
+      assert.equal(binary(op,a,b),Number(BigInt.asIntN(64,expected)),[a,op,b].join(' '))
+  }
+  for(const b of [-1,0,1,15,31,32,33,48,62,63,64,127]){
+    const shift=BigInt(b&63)
+    assert.equal(binary('<<',a,b),Number(BigInt.asIntN(64,x<<shift)),a+' << '+b)
+    assert.equal(binary('>>',a,b),Number(x>>shift),a+' >> '+b)
+  }
+}
+assert.throws(()=>binary('<<',2.5,1),RangeError)
+const meta=new GDObject()
+for(const key of ['_a1','关卡_2','éclair','A\u0301']){
+  meta.set_meta(key,42)
+  assert.equal(meta.get_meta(key),42)
+}
+for(const key of ['','1key','a b','a.b','a-b','$a'])assert.throws(()=>meta.set_meta(key,1),TypeError)
+assert.equal(JSON.stringify(new Dictionary(['__proto__',42,'plain',3])),'{"__proto__":42,"plain":3}')
+const shape=[[0,0],[4,0],[4,4],[2,2],[0,4]].map(([x,y])=>new Vector2(x,y))
+assert.equal(triangulate(shape).length,9)
+
+function simple(){
+  const scene={nodes:[{type:'Node3D',path:'.',name:'Root',props:[]},
+    {type:'Camera3D',path:'./Main',name:'Main',props:[],owner:'.',unique_name_in_owner:true}],connections:[]}
+  const data={project:{fps:60,width:432,height:936,entry:'entry',aspect:'keep',seed:14},
+    autoloads:[],scenes:{entry:scene},textures:{},catalog:{},aliases:{},lineage:{},translations:{},dataFiles:{}}
+  return new SpatialGame(data,{classes:[],bind:()=>[]}).startGame()
+}
+
+const game=simple(),root=game.tree.current_scene,camera=root.get_node('%Main')
+assert.equal(game.root.get_camera_3d(),camera)
+const other=game.makeNative('Camera3D')
+root.add_child(other)
+other.make_current()
+assert.equal(game.camera,other)
+assert.equal(camera.current,false)
+other.clear_current()
+assert.equal(game.camera,camera)
+const sub=game.makeNative('SubViewport'),subCam=game.makeNative('Camera3D')
+sub.size=new Vector2(120,80)
+sub.add_child(subCam)
+root.add_child(sub)
+assert.equal(subCam.get_viewport(),sub)
+assert.equal(sub.get_camera_3d(),subCam)
+assert.equal(game.camera,camera)
+near(subCam.get_viewport_rect().size,new Vector2(120,80))
+near(subCam.unproject_position(new Vector3(0,0,-2)),new Vector2(60,40))
+sub.remove_child(subCam)
+assert.equal(sub.get_camera_3d(),null)
+assert.equal(subCam.get_viewport(),null)
+assert.equal(game.camera,camera)
+const parent=game.makeNative('Node3D'),child=game.makeNative('MeshInstance3D')
+parent.transform=pose
+child.position=pt
+parent.add_child(child)
+root.add_child(parent)
+near(child.global_position,pose.transform(pt))
+child.reparent(root,true)
+near(child.global_position,pose.transform(pt))
+child.position=new Vector3()
+child.create_tween().tween_property(child,'position',new Vector3(1,4,2),1)
+for(let i=0;i<30;i++)game.step(1/60)
+near(child.position,new Vector3(.5,2,1))
+assert.equal(simple().frame,0)
+
+const surface=game.makeNative('SurfaceTool')
+surface.begin(4)
+for(const v of [[0,0],[1,0],[0,1],[1,1]])surface.add_vertex(new Vector3(...v,0))
+const mesh=surface.commit().get_surfaces()[0]
+assert.deepEqual(mesh[12],[0,1,2,2,1,3])
+assert.equal(mesh[1].length,12)
+assert.equal(mesh[4].length,8)
+const shader=shaderSource('shader_type spatial; instance uniform float amount=1.0; uniform vec3 palette[2]; '+
+  'void vertex(){VERTEX.y+=amount;} void fragment(){ALBEDO=palette[0];}')
+assert.equal(shader.uniforms.get('amount').instance,true)
+assert.equal(shader.uniforms.get('amount').value,1)
+assert.ok(shader.vertex.includes('VERTEX.y+=amount'))
+assert.ok(shader.fragment.includes('ALBEDO=palette[0]'))
+assert.throws(()=>shaderSource('shader_type sky;'),/Expected spatial/)
+assert.throws(()=>shaderSource('shader_type spatial; uniform sampler2D maps[2];'),/array declaration/)
+assert.throws(()=>shaderSource('shader_type spatial; void fragment(){'),/Missing/)
+
+// Shadow and color passes reuse the same shader program for many materials.
+// Inspect writes for consecutive draws where one material omits part of an array.
+const writes=[],active=[{name:'amount',size:1},{name:'palette[0]',size:2}]
+const gl=new Proxy({
+  ACTIVE_UNIFORMS:1,getParameter:()=>16,
+  getProgramParameter:(_,key)=>key===1?active.length:true,
+  getActiveUniform:(_,index)=>active[index],getUniformLocation:(_,name)=>name,
+  uniform3fv:(name,value)=>writes.push([name,value]),uniform1f:(name,value)=>writes.push([name,value])
+},{get:(obj,k)=>obj[k]??(()=>({}))})
+const device=new Device(gl),frame={width:320,height:240,viewport:[0,0,320,240],time:0}
+device.begin()
+const draw={surface:mesh,shader,model:eye.matrix(),instance:{amount:3},params:{palette:[pt,pt]}}
+device.draw(frame,draw)
+device.draw(frame,{...draw,instance:{},params:{amount:4,palette:[new Vector3(1,2,3)]}})
+device.draw(frame,{...draw,params:{}})
+assert.deepEqual(writes.slice(2),[
+  ['amount',1],['palette[0]',[1,2,3,0,0,0]],
+  ['amount',3],['palette[0]',[0,0,0,0,0,0]]
+])
+assert.equal(device.triangles,6)
+assert.throws(()=>device.draw(frame,{...draw,surface:{0:[0,0,0],12:[0,1,2]}}),/index out of range/)
+device.finish(true)
+console.log('PASS spatial transforms, camera projections, subviewports, mesh, tween and shader uniforms')

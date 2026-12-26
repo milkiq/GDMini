@@ -88,6 +88,23 @@ def default_arch() -> str:
     return 'linux-x64' if '64' in mach else f'linux-{mach}'
 
 
+def bundle_fonttools(sdk: Path, installed: Path) -> None:
+    """Include a pip --target installation without pinning the plugin to a Python ABI."""
+    installed = installed.resolve(strict=True)
+    package = installed / 'fontTools'
+    metadata = list(installed.glob('fonttools-*.dist-info'))
+    if len(metadata) != 1 or not (package / 'subset/__init__.py').is_file():
+        raise ValueError('Expected a single fonttools installation under --fonttools-dir')
+    dest = sdk / 'tools/fonttools'
+    # The wheel has pure Python implementations of the optional native
+    # extensions. Omit platform-specific binaries, generated C and pip files.
+    for path in sorted(package.rglob('*.py')):
+        copy_file(path, dest / 'fontTools' / path.relative_to(package))
+    for name in ('LICENSE', 'LICENSE.external'):
+        copy_file(metadata[0] / 'licenses' / name, dest / name)
+    (dest / 'VERSION').write_text(metadata[0].name.removesuffix('.dist-info') + '\n', 'utf8', newline='\n')
+
+
 def assemble_plugin(stage_addon: Path, version: str, api_path: Path | None) -> None:
     stage_addon.mkdir(parents=True)
 
@@ -129,6 +146,7 @@ def assemble_plugin(stage_addon: Path, version: str, api_path: Path | None) -> N
     copy_dir(HOME / 'hosts', sdk / 'hosts')
     copy_dir(HOME / 'features', sdk / 'features')
     copy_dir(HOME / 'skills/gdmini-adapt', sdk / 'skills/gdmini-adapt')
+    copy_file(HOME / 'docs/spatial-editor.md', sdk / 'docs/spatial-editor.md')
 
     # Build scripts & codecs (exclude C++ recorder build sources & __pycache__)
     copy_dir(
@@ -149,6 +167,10 @@ def assemble_plugin(stage_addon: Path, version: str, api_path: Path | None) -> N
         for pkg in sorted(esb_scope.iterdir()):
             if pkg.is_dir():
                 copy_dir(pkg, sdk_nm / '@esbuild' / pkg.name)
+
+    # WeChat syntax preflight runs in Node, outside the game bundle.
+    for name in ('package.json', 'dist/acorn.mjs', 'LICENSE'):
+        copy_file(nm / 'acorn' / name, sdk_nm / 'acorn' / name)
 
     # planck (only package.json + dist/planck.mjs = ~0.38 MB)
     copy_file(nm / 'planck/package.json', sdk_nm / 'planck/package.json')
@@ -173,11 +195,14 @@ def main() -> int:
     parser.add_argument('--allow-missing-api', action='store_true', help='Allow a structure-only slim package if the API is absent')
     parser.add_argument('--recorder-dir', type=Path, default=None, help='Directory containing custom GDScript recorder binaries')
     parser.add_argument('--with-recorder', action='store_true', help='Also emit full all-in-one zip and standalone recorder zip')
+    parser.add_argument('--fonttools-dir', type=Path, help='Bundle fontTools from a trusted pip --target directory in the full plugin')
     parser.add_argument('--smoke', action='store_true', help='Test the staged full ZIP before publishing (requires --with-recorder)')
     args = parser.parse_args()
 
     if args.smoke and not args.with_recorder:
         parser.error('--smoke requires --with-recorder')
+    if args.fonttools_dir and not args.with_recorder:
+        parser.error('--fonttools-dir requires --with-recorder')
     version = args.version.removeprefix('v')
     if not all(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+-]*', part) for part in (version, args.arch)):
         parser.error('Invalid version or architecture for an archive name')
@@ -209,6 +234,8 @@ def main() -> int:
         produced = [slim_zip]
 
         if args.with_recorder:
+            if args.fonttools_dir:
+                bundle_fonttools(addon / 'sdk', args.fonttools_dir)
             # Add exactly the pinned files, then take them back out for the standalone archive.
             binaries = addon / 'sdk/bin'
             for name in pin['binaries']:

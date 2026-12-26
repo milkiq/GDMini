@@ -70,8 +70,8 @@ static func _find_recorder_in(path: String) -> String:
 # Locate custom GDScript trace recorder:
 # 1. Embedded <sdk>/bin/
 # 2. EditorSettings gdmini/paths/recorder_dir
-# 3. <sdk>/.local/recorders/4.8-p6-v6-accessors (dev repo fallback)
-# 4. GDMINI_RECORDER environment variable
+# 3. GDMINI_RECORDER environment variable
+# 4. <sdk>/.local/recorders/4.8-p6-v6-spatial (dev repo fallback)
 static func resolve_recorder() -> Dictionary:
     var root := resolve_sdk_root()
     if not root.is_empty():
@@ -87,7 +87,7 @@ static func resolve_recorder() -> Dictionary:
     if not env_bin.is_empty():
         return {"path": env_bin, "source": "环境变量 GDMINI_RECORDER"}
     if not root.is_empty():
-        var dev_bin := _find_recorder_in(root.path_join(".local/recorders/4.8-p6-v6-accessors"))
+        var dev_bin := _find_recorder_in(root.path_join(".local/recorders/4.8-p6-v6-spatial"))
         if not dev_bin.is_empty():
             return {"path": dev_bin, "source": "开发仓库 (.local)"}
     return {"path": "", "source": "未找到"}
@@ -121,7 +121,21 @@ static func check_editor_version() -> Dictionary:
         }
     return {"ok": true, "message": "Godot %s 官方版已就绪" % str(lock.get("release", "4.8-stable"))}
 
-static func explain_issue(issue: Dictionary) -> String:
+static func parse_result(text: String, exit_code: int) -> Dictionary:
+    # The CLI ends with a single report or a top-level diagnostic on stderr.
+    var lines := text.split("\n")
+    for i in range(lines.size() - 1, -1, -1):
+        var line := lines[i].strip_edges()
+        if line.begins_with("{"):
+            var parsed = JSON.parse_string(line)
+            if parsed is Dictionary and (parsed.has("status") or parsed.has("code")):
+                if not parsed.has("status"):
+                    return {"status": "blocked", "issues": [parsed], "_raw": text}
+                parsed["_raw"] = text
+                return parsed
+    return {"status": "blocked", "issues": [{"code": "CLI_EXIT_" + str(exit_code), "where": "cli.py", "detail": text.right(2000)}], "_raw": text}
+
+static func explain_issue(issue: Dictionary, spatial := false) -> String:
     var code := str(issue.get("code", "BUILD_ERROR"))
     var where := str(issue.get("where", ""))
     var feature := str(issue.get("feature", ""))
@@ -150,11 +164,39 @@ static func explain_issue(issue: Dictionary) -> String:
             hint = "建议：工程使用了已禁用的功能模块，请移除对应的 --without 禁用项。"
         "IMAGE_OPTIMIZE_TOOL":
             hint = "建议：启用图片交付压缩需要 Python 安装 Pillow（pip install pillow），或留空图片压缩参数关闭此功能。"
+        "SPATIAL_OPTIONS":
+            hint = "建议：3D 工程请选择 webgl3d。请移除 Rapier2D、触控布局和动态资源清单配置，并检查工程根目录是否有 gdmini.resources.json。"
+        "SPATIAL_CLASS", "SPATIAL_SINGLETON":
+            hint = "建议：3D 运行时尚不支持该节点、资源或单例。请检查上方位置和脚本的基类。"
+        "SPATIAL_SCRIPT":
+            hint = "建议：3D 脚本编译器无法转换该指令。请检查对应函数及其表达式。"
+        "SPATIAL_SHADER":
+            hint = "建议：检查 3D 着色器的 #include 路径、文件扩展名和循环引用。"
+        "SPATIAL_TRANSLATION":
+            hint = "建议：请保留翻译资源对应的 CSV，并检查表头是否包含该语言列。"
+        "SPATIAL_FONT":
+            hint = "建议：请检查字体文件并用构建所用的 Python 安装 fonttools，或关闭「3D 资源压缩」。"
     var advice: Dictionary = issue.get("diagnosis", {})
     if advice.has("hint"):
         hint = "建议：" + str(advice.hint)
     if advice.has("example"):
         hint += "\n  " + str(advice.file) + " 示例（请替换为实际值并合并）\n" + JSON.stringify(advice.example, "  ")
+    if not spatial and code in ["MISSING_CLASS", "SCENE_FEATURE", "RESOURCE_TYPE"]:
+        if feature.ends_with("3D") or feature in ["Variant Vector3", "resource BoxMesh", "resource ArrayMesh"]:
+            hint = "建议：若工程包含 3D 场景，请在「基础与输出 → 工程类型」选择 3D 场景（webgl3d），或使用 GDMini 3D 导出预设。"
+    if spatial:
+        # CLI hints for common diagnostics may refer to 2D-only controls.
+        match code:
+            "IMAGE_OPTIMIZE_TOOL":
+                hint = "建议：请用构建所用的 Python 安装 Pillow，或关闭「3D 资源压缩」。"
+            "PACKAGE_BUDGET", "BUDGET":
+                hint = "建议：请检查主包、总包和启动分包上限。可开启「3D 资源压缩」或精简素材，单个资源必须能放入一个启动分包。"
+            "PACKAGE_RULE":
+                if where == "webgl3d":
+                    hint = "建议：3D 使用启动分包，请改用 startup_pack_bytes 和「3D 资源压缩」，移除按需分包及 2D 媒体参数。"
+            "BUNDLE":
+                if detail.replace("\\", "/").contains("dist/spatial/") and ("Could not resolve" in detail or "ERR_MODULE_NOT_FOUND" in detail):
+                    hint = "建议：SDK 缺少已编译的 3D 运行时。请安装完整的插件，源码开发时请在 SDK 根目录运行 npm run build。"
     var lines := PackedStringArray()
     lines.append("[%s] %s%s" % [code, where, "" if feature.is_empty() else " (" + feature + ")"])
     if not detail.is_empty():

@@ -6,9 +6,19 @@ import {fileURLToPath} from 'node:url'
 const home=path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 const [work,target,renderer='canvas2d',physics='planck']=process.argv.slice(2)
 if(!['browser','douyin','wechat','taptap','module'].includes(target))throw Error('unsupported target')
-if(!['canvas2d','webgl2'].includes(renderer))throw Error('unsupported renderer')
+if(!['canvas2d','webgl2','webgl3d'].includes(renderer))throw Error('unsupported renderer')
 if(!['planck','rapier'].includes(physics))throw Error('unsupported physics backend')
 const plan=JSON.parse(fs.readFileSync(path.join(work,'report/linked.json'),'utf8'))
+const spatial=renderer==='webgl3d'
+if(spatial){
+  const {shaderSource}=await import('../dist/spatial/shader.js')
+  for(const [name,spec] of Object.entries(plan.catalog))if(spec.kind==='Shader'){
+    try{shaderSource(spec.code)}catch(e){throw Error(name+' '+e.message)}
+  }
+  plan.actions={}
+  plan.features=['scripts','script_services','node_groups','mouse_input','touch','viewports','scene_timers',
+    'tween_method','transform_2d','scene_bindings','gui_router'].map(id=>({id}))
+}
 const hasPhysics=plan.features.some(f=>['physics','areas','picking'].includes(f.id))
 const notices=['Godot-MIT.txt']
 if(plan.features.some(f=>f.id==='noise'))notices.push('build/FastNoiseLite-MIT.txt')
@@ -37,7 +47,22 @@ const rapierImport=useRapier?['import {bootWithRapier} from "./hosts/rapier-wasm
 const startCall=useRapier?
   'bootWithRapier('+JSON.stringify(wasmFile)+','+(target==='browser'?'undefined':'platform()')+',()=>'+bootCall+')':
   bootCall
-const entry=target==='module'?moduleEntry:plan.package_manifest?[
+const spatialEntry=[
+  'import {SpatialGame} from "./dist/spatial/runtime.js"',
+  'import {data,classes,bind} from "generated-game"',
+  'const createGame=(host={})=>new SpatialGame(data,{classes,bind},host)',
+  ...(target==='module'?[
+    'export {createGame,data,SpatialGame}',
+    'export {Vector2,Vector3,Color} from "./dist/value.js"',
+    'export {Basis,Transform3D} from "./dist/spatial/math.js"',
+    'export {InputEventScreenTouch,InputEventScreenDrag} from "./dist/ports.js"'
+  ]:[
+    'import {bootSpatial} from "./hosts/spatial.mjs"',
+    ...(target==='browser'?[]:['import {platform} from "./hosts/'+target+'.mjs"']),
+    'bootSpatial(data,createGame'+(target==='browser'?'':',platform()')+')'
+  ])
+].join('\n')
+const entry=spatial?spatialEntry:target==='module'?moduleEntry:plan.package_manifest?[
   'import {bootPackages} from "@gdmini/engine2d"',
   'import {host'+(target==='browser'?'':',platform')+'} from "./hosts/'+target+'.mjs"',
   'import {packageHost} from "./hosts/packages.mjs"',
@@ -56,12 +81,38 @@ const entry=target==='module'?moduleEntry:plan.package_manifest?[
 const result=await build({
   absWorkingDir:home,stdin:{contents:entry,resolveDir:home,sourcefile:'bootstrap.mjs'},
   alias:{'@gdmini/engine2d':path.join(home,'dist/index.js'),'generated-game':game},
-  bundle:true,platform:'neutral',format:target==='module'?'esm':'iife',target:'es2020',
+  bundle:true,platform:'neutral',format:target==='module'?'esm':'iife',
+  // WeChat's device-debug uploader parses game.js before passing it to the JS VM.
+  // Ship compatible syntax even when the IDE's ES6/enhance passes are disabled.
+  target:target==='wechat'?'es2015':'es2020',
   outfile:path.join(work,'payload',target==='module'?'game.mjs':'game.js'),
   treeShaking:true,minify:true,metafile:true,legalComments:'none',
   banner:{js:'/*!\n'+notices.map(name=>fs.readFileSync(path.join(home,name),'utf8').replace(/\r\n/g,'\n')).join('\n')+'\n*/'},
   define:defines(work,plan,target,renderer,physics)
 })
+if(target==='wechat'){
+  // Check final files, including subpackage entries. esbuild's target alone
+  // can leave unsupported syntax such as property escapes in regex classes.
+  const {parse}=await import('acorn')
+  const root=path.join(work,'payload')
+  // Some IDE versions silently filter WebP and OTF at upload time. Only
+  // allow formats emitted by the WeChat 3D delivery pipeline.
+  const spatialFiles=new Set(['.js','.json','.png','.jpg','.jpeg','.ttf','.ogg','.mp3','.wav'])
+  function checkPayload(dir){
+    for(const entry of fs.readdirSync(dir,{withFileTypes:true})){
+      const file=path.join(dir,entry.name)
+      if(entry.isDirectory()){checkPayload(file);continue}
+      if(!entry.isFile())continue
+      if(spatial&&!spatialFiles.has(path.extname(file)))
+        throw Error('Unsupported WeChat 3D file type: '+path.relative(root,file))
+      if(entry.name.endsWith('.js')){
+        try{parse(fs.readFileSync(file,'utf8'),{ecmaVersion:2015,sourceType:'script'})}
+        catch(e){throw Error('WeChat ES2015 syntax check failed in '+path.relative(root,file)+': '+e.message)}
+      }
+    }
+  }
+  checkPayload(root)
+}
 const summary={}
 for(const output of Object.values(result.metafile.outputs)){
   for(const [key,item] of Object.entries(output.inputs)){
@@ -84,4 +135,6 @@ for(const backend of ['webgl2','canvas2d']){
   if(Boolean(summary[file])!==(target!=='module'&&renderer===backend))
     throw Error('Renderer selection mismatch: '+file)
 }
+if(Boolean(summary['dist/spatial/renderer.js'])!==(spatial&&target!=='module'))
+  throw Error('Spatial renderer selection mismatch')
 fs.writeFileSync(path.join(work,'report/modules.json'),JSON.stringify(summary,null,2)+'\n')

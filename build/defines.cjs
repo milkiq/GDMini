@@ -6,6 +6,7 @@ module.exports=function defines(work,plan,target,renderer,physics='planck'){
   const has=(...names)=>JSON.stringify(names.some(n=>ids.has(n)))
   const embedded=path.join(work,'report/image-urls.json')
   return {
+    GDMINI_SPATIAL:JSON.stringify(renderer==='webgl3d'),
     GDMINI_IMAGES:target==='browser'&&fs.existsSync(embedded)?fs.readFileSync(embedded,'utf8'):'null',
     GDMINI_WEBGL2:JSON.stringify(renderer==='webgl2'),
     GDMINI_RAPIER:JSON.stringify(physics==='rapier'),
