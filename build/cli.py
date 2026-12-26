@@ -94,15 +94,9 @@ def check_renderer(target,ir,renderer):
 def build_payload(work,target,ir,files,renderer='canvas2d',rules=None,physics='planck',platform_cfg=None):
     check_renderer(target,ir,renderer)
     check(physics in ('planck','rapier'),'PHYSICS','--physics',str(physics),'choose planck or rapier')
-    import base64, copy as _copy
+    import base64
     report=work/'report';report.mkdir(exist_ok=True)
-    if target in ('douyin','wechat','taptap') and not (isinstance(rules,dict) and isinstance(rules.get('media'),dict) and rules['media'].get('audio')):
-        wav_bytes=sum(len(v) for k,v in files.items() if k.endswith('.wav'))
-        if wav_bytes>2*1024*1024 and shutil.which('ffmpeg'):
-            from audio_optimize import optimize_audio
-            ir=_copy.deepcopy(ir)
-            files=dict(files)
-            optimize_audio(ir,files,{'wav_to_mp3_kbps':96})
+    # Only explicit media rules may change audio, before package sizing and hashing.
     ir,files,packages=arrange(ir,files,rules,target)
     output=work/'payload';output.mkdir()
     save(report/'linked.json',ir)
