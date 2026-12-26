@@ -134,7 +134,8 @@ class Registry:
         self.global_names={}
         for path,spec in self.scripts.items():
             if 'global_name' not in spec:continue
-            name=symbol(spec['global_name'],path)
+            raw_name=spec['global_name']
+            name=raw_name if 'outer' in spec else symbol(raw_name,path)
             check(name not in self.native and name not in self.global_names,'SCRIPT_CLASS',path,name)
             self.global_names[name]='script:'+path
         self.scene_types={p:'PackedScene' for p in raw['scenes']}
@@ -308,7 +309,7 @@ class Registry:
             check(targets and not any(p in self.parents(bad) for p in targets for bad in incompatible),
                   'SCRIPT_ARITY',where,owner+'.'+name)
         if argc is None and targets:
-            check(len(types)==1 and next(iter(types)) not in ('','Nil','Variant'),
+            check(len(types)==1 and next(iter(types)) not in ('','Nil'),
                   'AMBIGUOUS_FIELD',where,owner+'.'+name)
         return targets,next(iter(types),None)
     def field_owners(self,owner,name):
@@ -331,10 +332,51 @@ class Registry:
             owners=[t for t in candidates if t in self.classes and name in self.attributes[t]]
         else:
             owners=self.field_owners(owner,name)
+        if write:
+            owners=[t for t in owners if name not in self.classes[t][1].get('readonly','').split()]
         if not owners:return [],None
         types={self.prop(t,name,where,write) for t in owners}
+        if len(types)>1 and owner=='Variant':return owners,'Variant'
         check(len(types)==1,'AMBIGUOUS_FIELD',where,owner+'.'+name)
         return owners,types.pop()
+    def native_methods(self,owner,name,argc,where):
+        """Resolve a dynamically-typed native method call against registered classes."""
+        if owner not in ('Variant','Object','Node') and owner not in self.classes:return [],'Variant'
+        owners=[]
+        returns=set()
+        for (cls,mname),sig in sorted(self.methods.items()):
+            if mname!=name or sig.get('is_virtual') or sig.get('is_static'):continue
+            if cls not in self.classes:continue
+            if owner not in ('Variant','Object') and owner not in self.lineage(cls):continue
+            params=sig.get('arguments',[])
+            required=sum('default_value' not in p for p in params)
+            if not (required<=argc and (sig.get('is_vararg') or argc<=len(params))):continue
+            # Only include concrete/used runtime classes (avoid abstract or unrelated singletons).
+            if self.classes[cls][1].get('abstract') and cls not in ('CanvasItem','Control','BaseButton','Node2D','Tween'):
+                continue
+            owners.append(cls)
+            returns.add(sig.get('return_value',{}).get('type','Nil'))
+        if not owners:return [],'Variant'
+        for cls in owners:
+            self.use(cls,where)
+            self.member(cls,name,where)
+        ret=next(iter(returns)) if len(returns)==1 else 'Variant'
+        return owners,ret
+    def native_signals(self,owner,name,where):
+        if owner not in ('Variant','Object','Node') and owner not in self.classes:return [],None
+        owners=[]
+        arities=set()
+        for cls,sigs in sorted(self.signals.items()):
+            if name not in sigs or cls not in self.classes:continue
+            if owner not in ('Variant','Object') and owner not in self.lineage(cls):continue
+            spec=next(p for p in self.native[cls]['signals'] if p['name']==name)
+            owners.append(cls)
+            arities.add(len(spec.get('arguments',[])))
+        if not owners:return [],None
+        for cls in owners:
+            self.use(cls,where)
+            self.member(cls,name,where)
+        return owners,next(iter(arities)) if len(arities)==1 else 0
     def signal_receivers(self,owner,name,where):
         if owner=='Variant':owner='Node'
         if owner not in self.classes or 'Node' not in self.lineage(owner):return [],None
@@ -408,7 +450,7 @@ class Registry:
         self.feature(module,where)
         params=desc.get('arguments',[])
         check(desc['is_vararg'] or (sum('default_value' not in a for a in params)<=len(args)<=len(params)
-                and all(p['type'] in (arg['type'],'Variant') or static and arg['type']=='Variant' or
+                and all(p['type'] in (arg['type'],'Variant') or arg['type']=='Variant' or
                       p['type']=='float' and arg['type']=='int' or
                       p['type']=='String' and arg['type']=='StringName' or
                       p['type']=='Array' and arg['type'].startswith('Array[')

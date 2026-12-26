@@ -8,22 +8,24 @@ def family(ty):
     return ty.split('[',1)[0] if ty in ('Array','Dictionary') or ty.startswith(('Array[','Dictionary[')) else None
 
 def value_type(reg,ty):
+    ty=reg.global_names.get(ty,ty)
     return ty in VALUES or ty in reg.classes or bool(reg.script(ty))
 
 def element_types(reg,ty,loc):
     if ty in ('Array','Dictionary'):return ('int' if ty=='Array' else 'Variant'),'Variant'
     key='int'
-    if ty.startswith('Array[') and ty.endswith(']'):value=ty[6:-1]
+    if ty.startswith('Array[') and ty.endswith(']'):value=reg.global_names.get(ty[6:-1],ty[6:-1])
     else:
         parts=ty[11:-1].split(',') if ty.startswith('Dictionary[') and ty.endswith(']') else []
         check(len(parts)==2 and parts[0] in (*KEYS,'Variant'),'DICTIONARY_KEY',loc,ty)
-        key,value=parts
+        key,value=parts[0],reg.global_names.get(parts[1],parts[1])
     check(value_type(reg,value),'COLLECTION_TYPE',loc,ty)
     return key,value
 
 def assignable(reg,ty,arg,loc):
+    ty=reg.global_names.get(ty,ty)
     actual=arg['type']
-    known=ty in ('Variant',actual) or ty in reg.lineage(actual)
+    known=ty in ('Variant',actual) or ty in reg.lineage(actual) or actual=='Variant'
     if reg.script(actual):known|=ty.startswith('script:') and ty[7:] in reg.parents(actual[7:])
     known|=actual=='Nil' and 'Object' in reg.lineage(ty)
     known|=ty in ('Array','Dictionary') and family(actual)==ty
@@ -55,7 +57,11 @@ def access(reg,base,index,loc,value=None):
     key,element=element_types(reg,base['type'],loc)
     is_dict=family(base['type'])=='Dictionary'
     if is_dict:check_key(reg,key,index,loc)
-    else:check(index['type']=='int','ARRAY_INDEX',loc,base['type'])
+    else:
+        if index['type']=='Variant':
+            reg.feature('collections',loc)
+            index=dict(kind='collection',helper='checkedInteger',type='int',args=[index])
+        check(index['type']=='int','ARRAY_INDEX',loc,base['type'])
     if value is not None:assignable(reg,element,value,loc)
     reg.feature('collections',loc)
     if value is None:
@@ -94,12 +100,30 @@ def method_call(reg,base,method,args,loc):
                 helper=reg.features[reg.builtins[api][0]]['helpers'][api])
 
 def variant_call(reg,base,method,args,where):
-    operations={'has':('variantHas','bool',1),'length':('variantLength','int',0),
-                'size':('variantSize','int',0),'is_empty':('variantEmpty','bool',0),
-                'duplicate':('variantDuplicate','Variant',0)}
+    operations={
+        'has':('variantHas','bool',(1,1)),
+        'length':('variantLength','Variant',(0,0)),
+        'size':('variantSize','int',(0,0)),
+        'is_empty':('variantEmpty','bool',(0,0)),
+        'duplicate':('variantDuplicate','Variant',(0,1)),
+        'clear':('variantClear','Nil',(0,0)),
+        'push_back':('variantPushBack','Nil',(1,1)),
+        'append':('variantPushBack','Nil',(1,1)),
+        'push_front':('variantPushFront','Nil',(1,1)),
+        'pop_front':('variantPopFront','Variant',(0,0)),
+        'pop_back':('variantPopBack','Variant',(0,0)),
+        'count':('variantCount','int',(1,1)),
+        'erase':('variantErase','Variant',(1,1)),
+        'get':('variantGet','Variant',(1,2)),
+        'find':('variantFind','int',(1,2)),
+        'remove_at':('variantRemoveAt','Nil',(1,1)),
+        'replace':('variantReplace','String',(2,2)),
+        'shuffle':('variantShuffle','Nil',(0,0)),
+        'pick_random':('variantPickRandom','Variant',(0,0)),
+    }
     if method not in operations:return None
-    helper,ty,count=operations[method]
-    check(len(args)==count or method=='duplicate' and len(args)==1 and args[0]['type']=='bool',
+    helper,ty,(lo,hi)=operations[method]
+    check(lo<=len(args)<=hi and (method!='duplicate' or len(args)==0 or args[0]['type'] in ('bool','Variant')),
           'BUILTIN_ARGS',where,'Variant.'+method)
     reg.feature('collections',where)
     return dict(kind='collection',helper=helper,type=ty,args=[base,*args])

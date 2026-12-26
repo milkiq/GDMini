@@ -1,7 +1,7 @@
 {
   "id":"canvas",
   "types":{
-    "CanvasItem":{"virtuals":"_draw","properties":"top_level y_sort_enabled clip_children","methods":"queue_redraw draw_rect set_clip_children_mode get_clip_children_mode set_y_sort_enabled is_y_sort_enabled set_as_top_level is_set_as_top_level get_transform get_global_transform get_canvas_transform get_global_transform_with_canvas","signals":"draw visibility_changed hidden"},
+    "CanvasItem":{"virtuals":"_draw","properties":"top_level y_sort_enabled clip_children","methods":"queue_redraw draw_rect set_clip_children_mode get_clip_children_mode set_y_sort_enabled is_y_sort_enabled set_as_top_level is_set_as_top_level get_transform get_global_transform get_canvas_transform get_global_transform_with_canvas get_global_mouse_position get_local_mouse_position","signals":"draw visibility_changed hidden"},
     "Node2D":{
       "constructible":true,
       "properties":"transform global_transform global_scale global_rotation global_rotation_degrees skew global_skew",

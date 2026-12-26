@@ -17,6 +17,17 @@ export function stringFind(s:string,needle:string,start=0){
   const at=s.indexOf(needle,letters.slice(0,start).join('').length)
   return at<0?-1:Array.from(s.slice(0,at)).length
 }
+export function stringCount(s:string,what:string,from=0,to=0){
+  if(!what.length)return 0
+  safeInteger(from);safeInteger(to)
+  const letters=Array.from(s)
+  const end=to>0?Math.min(to,letters.length):letters.length
+  const sub=letters.slice(Math.max(0,from),end).join('')
+  return sub.split(what).length-1
+}
+export function stringContains(s:string,what:string){return what.length>0&&s.includes(what)}
+export function stringTrimPrefix(s:string,prefix:string){return prefix&&s.startsWith(prefix)?s.slice(prefix.length):s}
+export function stringTrimSuffix(s:string,suffix:string){return suffix&&s.endsWith(suffix)?s.slice(0,-suffix.length):s}
 export function stringLeft(s:string,count:number){
   return Array.from(s).slice(0,safeInteger(count)).join('')
 }

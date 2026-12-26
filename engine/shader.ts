@@ -42,4 +42,15 @@ export class ShaderMaterial extends Material {
   effect(time:number):CanvasEffect{
     return {program:this.shader.program,path:this.shader.resource_path,values:this.#values,time}
   }
+  _getAnimationParameter(path:string){
+    if(!path.startsWith('shader_parameter/'))throw Error('Invalid shader parameter '+path)
+    return this.get_shader_parameter(path.slice(17))
+  }
+  _setAnimationParameter(path:string,value:UniformValue){
+    if(!path.startsWith('shader_parameter/'))throw Error('Invalid shader parameter '+path)
+    this.set_shader_parameter(path.slice(17),value)
+  }
+  duplicate(_subresources=false):ShaderMaterial{
+    return new ShaderMaterial('',this.shader,Array.from(this.#values.entries()))
+  }
 }

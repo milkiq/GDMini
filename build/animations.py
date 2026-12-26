@@ -51,7 +51,7 @@ def validate(path,spec,raw,reg):
             check(name not in used,'ANIMATION_MODE',path,name)
             used.add(name)
         check(0<len(times)==len(track['kinds'])==len(track['values'])==len(track['transitions'])
-              and all(number(t) and t>=0 and (mode=='bezier' or t<=spec['length']+1e-6) for t in times)
+              and all(number(t) and (mode=='bezier' or t<=spec['length']+1e-6) for t in times)
               and all(t<u for t,u in zip(times,times[1:]))
               and all(number(x) for x in track['transitions']),'ANIMATION_KEYS',path,name)
         if mode!='value' or set(track['kinds']).intersection((*TEXT,*REFERENCES,'Nil')):
@@ -108,6 +108,14 @@ def property_type(reg,owner,key,where,node=None):
         return 'float'
     ty=owner
     for i,part in enumerate(parts):
+        if part.startswith('shader_parameter/'):
+            check(i==len(parts)-1,'ANIMATION_PATH',where,key)
+            param=part[17:]
+            symbol(param,where)
+            check(ty in ('Material','ShaderMaterial','CanvasItemMaterial,ShaderMaterial','Variant') or
+                  'Material' in reg.lineage(ty),'ANIMATION_PROPERTY',where,key,ty)
+            reg.feature('shaders',where)
+            return 'float'
         if ty in FIELDS:
             check(i==len(parts)-1,'ANIMATION_PATH',where,key)
             check(part in tuple(FIELDS[ty]),'ANIMATION_COMPONENT',where,key)

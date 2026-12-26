@@ -50,5 +50,33 @@ def run(out):
     text='Unloading addon: editor\nERROR: Cannot get path of node as it is not in a scene tree.\n   at: get_path (scene/main/node.cpp:2463)'
     assert frontend_errors(text,True,True)
     assert frontend_errors('ERROR: Failed loading resource: unknown file',True,True)
+    addon=('res://addons/phantom_camera/',)
+    updater=("Unloading addon: res://addons/phantom_camera/plugin.cfg\n"
+             "SCRIPT ERROR: Trying to assign value of type 'Dictionary' to a variable of type 'Array'.\n"
+             "   at: _request_request_completed (res://addons/phantom_camera/scripts/panel/updater/update_button.gd:62)\n"
+             "   GDScript backtrace (most recent call first):\n"
+             "       [0] _request_request_completed (res://addons/phantom_camera/scripts/panel/updater/update_button.gd:62)\n")
+    assert frontend_errors(updater,True,True,addon)==[]
+    assert frontend_errors(updater,True,False,addon)
+    assert frontend_errors(updater,False,True,addon)
+    assert frontend_errors(updater,True,True,('res://addons/other/',))
+    importer=("Unloading addon: res://addons/phantom_camera/plugin.cfg\n"
+              "SCRIPT ERROR: Bad import.\n"
+              "   at: helper (res://addons/phantom_camera/importer.gd:12)\n"
+              "   GDScript backtrace (most recent call first):\n"
+              "       [0] helper (res://addons/phantom_camera/importer.gd:12)\n"
+              "       [1] _import (res://addons/phantom_camera/importer.gd:25)\n")
+    assert frontend_errors(importer,True,True,addon)==['SCRIPT ERROR: Bad import.']
+    mixed=("Unloading addon: res://addons/phantom_camera/plugin.cfg\n"
+           "SCRIPT ERROR: Game frame.\n"
+           "   at: helper (res://addons/phantom_camera/foo.gd:10)\n"
+           "   GDScript backtrace (most recent call first):\n"
+           "       [0] helper (res://addons/phantom_camera/foo.gd:10)\n"
+           "       [1] _ready (res://game/main.gd:4)\n")
+    assert frontend_errors(mixed,True,True,addon)==['SCRIPT ERROR: Game frame.']
+    parse_err=("Unloading addon: res://addons/phantom_camera/plugin.cfg\n"
+               "ERROR: Parse Error: Unexpected token.\n"
+               "   at: GDScript::reload (res://addons/phantom_camera/scripts/panel/updater/update_button.gd:62)\n")
+    assert frontend_errors(parse_err,True,True,addon)
 
 if __name__=='__main__':run(sys.argv[1])

@@ -7,7 +7,8 @@ from source import check
 def validate(path,spec,raw,reg):
     script=spec.get('script')
     info=raw['scripts'].get(script)
-    check(info and info['base']=='Resource','RESOURCE_SCRIPT',path,str(script))
+    check(info and 'Resource' in reg.lineage(info['base']),'RESOURCE_SCRIPT',path,str(script))
+    reg.use(info['base'],path)
     reg.feature('scripts',path)
     seen=set()
     deps={script}

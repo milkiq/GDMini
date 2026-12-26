@@ -21,7 +21,10 @@ export function miniHost(config,sdk){
   }
   resize()
   if(typeof sdk.onWindowResize==='function')sdk.onWindowResize(resize)
-  const sink=canvasTarget(canvas,()=>sdk.createImage(),config,()=>sdk.createCanvas(),undefined,locale)
+  const sysInfo=typeof sdk.getSystemInfoSync==='function'?sdk.getSystemInfoSync():{}
+  const plat=(sysInfo?.platform||'').toLowerCase()
+  const features=['mobile',...(plat.includes('ios')?['ios']:plat.includes('android')?['android']:[])]
+  const sink=canvasTarget(canvas,()=>sdk.createImage(),config,()=>sdk.createCanvas(),undefined,locale,{touchscreen:true,features})
   if(typeof GDMINI_TOUCH_CONTROLS!=='undefined'&&GDMINI_TOUCH_CONTROLS)
     controls=touchControls(sink,config.touch_controls,true)
   return {...sink,audio:typeof GDMINI_AUDIO!=='undefined'&&GDMINI_AUDIO?douyinAudio(sdk):undefined,

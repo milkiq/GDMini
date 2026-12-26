@@ -9,10 +9,10 @@ interface EffectGL extends WebGL2Surface<unknown> {
   uniform1i(location:Handle,x:number):void
   uniform1f(location:Handle,x:number):void
   uniform4f(location:Handle,x:number,y:number,z:number,w:number):void
-  createSampler():Handle|null
-  bindSampler(unit:number,value:Handle|null):void
-  samplerParameteri(sampler:Handle,key:number,value:number):void
-  deleteSampler(value:Handle):void
+  createSampler?():Handle|null
+  bindSampler?(unit:number,value:Handle|null):void
+  samplerParameteri?(sampler:Handle,key:number,value:number):void
+  deleteSampler?(value:Handle):void
   copyTexImage2D(target:number,level:number,format:number,x:number,y:number,width:number,height:number,border:number):void
   copyTexSubImage2D(target:number,level:number,left:number,top:number,x:number,y:number,width:number,height:number):void
   generateMipmap(target:number):void
@@ -47,6 +47,7 @@ uniform vec4 gmDestination,gmSource,gmTint,gmBasis;
 uniform vec2 gmOrigin;
 uniform bool gmSnap;
 vec2 VERTEX;
+mat4 MODEL_MATRIX;
 const vec2 gmCorners[6]=vec2[6](vec2(0),vec2(1,0),vec2(1),vec2(0),vec2(1),vec2(0,1));
 void gmVertex();
 void main(){
@@ -54,6 +55,7 @@ void main(){
   VERTEX=gmDestination.xy+p*gmDestination.zw;
   UV=gmSource.xy+p*gmSource.zw;
   COLOR=gmTint;
+  MODEL_MATRIX=mat4(vec4(gmBasis.xy,0.0,0.0),vec4(gmBasis.zw,0.0,0.0),vec4(0.0,0.0,1.0,0.0),vec4(gmOrigin,0.0,1.0));
   gmVertex();
   gmUV=UV;
   gmColor=COLOR;
@@ -81,29 +83,135 @@ void main(){
 }
 void gmFragment(){
 `
+const prefix1=`#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform vec2 gmView;
+uniform vec4 gmViewport;
+uniform vec2 TEXTURE_PIXEL_SIZE;
+uniform sampler2D TEXTURE;
+uniform bool gmFlip;
+uniform float TIME;
+const float PI=3.141592653589793, TAU=6.283185307179586, E=2.718281828459045;
+vec2 UV;
+vec4 COLOR;
+vec4 gmRead(sampler2D t,vec2 uv){
+  vec4 s=texture2D(t,uv);
+  return s.a>0.0?vec4(s.rgb/s.a,s.a):s;
+}
+vec4 gmOriented(sampler2D t,bool invertY,vec2 uv){return gmRead(t,invertY?vec2(uv.x,1.0-uv.y):uv);}
+vec4 gmScreen(sampler2D t,vec2 uv){return gmRead(t,vec2(uv.x,1.0-uv.y));}
+`
+const vs1=`
+attribute vec2 gmCorner;
+varying vec2 gmUV;
+varying vec4 gmColor;
+uniform vec4 gmDestination,gmSource,gmTint,gmBasis;
+uniform vec2 gmOrigin;
+uniform bool gmSnap;
+vec2 VERTEX;
+mat4 MODEL_MATRIX;
+void gmVertex();
+void main(){
+  vec2 p=gmCorner;
+  VERTEX=gmDestination.xy+p*gmDestination.zw;
+  UV=gmSource.xy+p*gmSource.zw;
+  COLOR=gmTint;
+  MODEL_MATRIX=mat4(vec4(gmBasis.xy,0.0,0.0),vec4(gmBasis.zw,0.0,0.0),vec4(0.0,0.0,1.0,0.0),vec4(gmOrigin,0.0,1.0));
+  gmVertex();
+  gmUV=UV;
+  gmColor=COLOR;
+  vec2 screen=mat2(gmBasis.xy,gmBasis.zw)*VERTEX+gmOrigin;
+  if(gmSnap)screen=floor(screen+vec2(.5));
+  gl_Position=vec4((screen/gmView*2.0-1.0)*vec2(1,-1),0,1);
+}
+void gmVertex(){
+`
+const fs1=`
+varying vec2 gmUV;
+varying vec4 gmColor;
+vec2 SCREEN_PIXEL_SIZE, SCREEN_UV;
+vec4 FRAGCOORD;
+void gmFragment();
+void main(){
+  FRAGCOORD=vec4(vec2(gl_FragCoord.x,gmView.y-gl_FragCoord.y)-gmViewport.xy,gl_FragCoord.zw);
+  SCREEN_PIXEL_SIZE=1.0/gmViewport.zw;
+  SCREEN_UV=FRAGCOORD.xy*SCREEN_PIXEL_SIZE;
+  UV=gmUV;
+  COLOR=gmOriented(TEXTURE,gmFlip,UV)*gmColor;
+  gmFragment();
+  gl_FragColor=vec4(COLOR.rgb*clamp(COLOR.a,0.0,1.0),COLOR.a);
+}
+void gmFragment(){
+`
+const isPot=(w:number,h:number)=>w>0&&h>0&&(w&(w-1))===0&&(h&(h-1))===0
+const quadCorners=new Float32Array([0,0,1,0,1,1,0,0,1,1,0,1])
+
+// Lower WebGL2-style GLSL constructs (float suffixes, dynamic int for-loop
+// bounds) so Godot canvas shaders compile cleanly on WebGL 1.0 / GLSL ES 1.00.
+function lowerGLSL1(src:string):string{
+  let out=src.replace(/(\b\d+\.\d*|\.\d+|\b\d+[eE][+-]?\d+)[fF]\b/g,'$1')
+  let lid=0
+  const intLit=/^[+-]?\d+$/
+  out=out.replace(
+    /\bfor\s*\(\s*int\s+([A-Za-z_]\w*)\s*=\s*([^;]+);\s*([A-Za-z_]\w*)\s*(<=?|>=?)\s*([^;]+);\s*([^)]+)\)\s*\{/g,
+    (all,v:string,startRaw:string,cv:string,op:string,endRaw:string,stepRaw:string)=>{
+      if(v!==cv)return all
+      const s=startRaw.trim(),e=endRaw.trim(),step=stepRaw.trim()
+      if(intLit.test(s)&&intLit.test(e))return all
+      const inc=step===v+'++'||step==='++'+v||step.replace(/\s+/g,'')===v+'+=1'
+      const dec=step===v+'--'||step==='--'+v||step.replace(/\s+/g,'')===v+'-=1'
+      const maxIter=128
+      if(intLit.test(s)&&inc&&(op==='<'||op==='<=')){
+        return `for(int ${v}=${s};${v}<${Number(s)+maxIter};${v}++){if(!(${v}${op}(${e})))break;`
+      }
+      if(intLit.test(s)&&dec&&(op==='>'||op==='>=')){
+        return `for(int ${v}=${s};${v}>${Number(s)-maxIter};${v}--){if(!(${v}${op}(${e})))break;`
+      }
+      const k='gmL'+(lid++)
+      if(inc)return `for(int ${k}=0;${k}<${maxIter};${k}++){int ${v}=(${s})+${k};if(!(${v}${op}(${e})))break;`
+      if(dec)return `for(int ${k}=0;${k}<${maxIter};${k}++){int ${v}=(${s})-${k};if(!(${v}${op}(${e})))break;`
+      const addM=step.match(new RegExp('^'+v+'\\s*([+-])=\\s*(.+)$'))
+      if(addM)return `for(int ${k}=0;${k}<${maxIter};${k}++){int ${v}=(${s})${addM[1]}${k}*(${addM[2]});if(!(${v}${op}(${e})))break;`
+      return all
+    }
+  )
+  return out
+}
 
 function need(obj:Handle|null){
   if(!obj)throw Error('WebGL2 effect allocation failed')
   return obj
 }
-function link(g:EffectGL,e:CanvasEffect):Linked{
+function link(g:EffectGL,e:CanvasEffect,gl2:boolean):Linked{
   const program=need(g.createProgram())
   const source=e.program
   const names=['gmView','gmViewport','TEXTURE_PIXEL_SIZE','TEXTURE','gmFlip','TIME','gmDestination','gmSource',
     'gmTint','gmBasis','gmOrigin','gmSnap',...source.uniforms.map(s=>s.name)]
   for(const slot of source.uniforms)if(slot.type==='sampler2D'&&!slot.screen)names.push('gmOriginOf'+slot.name)
-  function stage(kind:number,shader:string){
+  const vsVary=gl2?(source.varyings??[]).map(v=>(v.interp?v.interp+' ':'')+'out '+v.type+' '+v.name+';\n').join('')
+    :(source.varyings??[]).map(v=>'varying '+v.type+' '+v.name+';\n').join('')
+  const fsVary=gl2?(source.varyings??[]).map(v=>(v.interp?v.interp+' ':'')+'in '+v.type+' '+v.name+';\n').join('')
+    :vsVary
+  const head=gl2?prefix:prefix1
+  const common=gl2?source.common:lowerGLSL1(source.common)
+  const vBody=gl2?source.vertex:lowerGLSL1(source.vertex)
+  const fBody=gl2?source.fragment:lowerGLSL1(source.fragment)
+  function stage(kind:number,varyDecls:string,shader:string){
     const h=need(g.createShader(kind))
     try{
-      g.shaderSource(h,prefix+source.common+shader+'\n}')
+      g.shaderSource(h,head+varyDecls+common+shader+'\n}')
       g.compileShader(h)
       if(!g.getShaderParameter(h,g.COMPILE_STATUS))throw Error(e.path+' '+g.getShaderInfoLog(h))
       g.attachShader(program,h)
     }finally{g.deleteShader(h)}
   }
   try{
-    stage(g.VERTEX_SHADER,vs+source.vertex)
-    stage(g.FRAGMENT_SHADER,fs+source.fragment)
+    stage(g.VERTEX_SHADER,vsVary,(gl2?vs:vs1)+vBody)
+    stage(g.FRAGMENT_SHADER,fsVary,(gl2?fs:fs1)+fBody)
+    if(!gl2)g.bindAttribLocation?.(program,0,'gmCorner')
     g.linkProgram(program)
     if(!g.getProgramParameter(program,g.LINK_STATUS))throw Error(e.path+' '+g.getProgramInfoLog(program))
     const uniforms=new Map<string,Handle>()
@@ -116,13 +224,17 @@ function link(g:EffectGL,e:CanvasEffect):Linked{
 }
 
 export class CanvasEffects {
+  readonly #gl2:boolean
   readonly #cache=new Map<CanvasProgram,Linked>()
   readonly #samplers=new Map<number,Handle>()
+  #quad?:Handle
   #copy?:(Image&{format:number})
   #offscreen=false
   #captured=false
   #mips=false
-  constructor(private g:EffectGL){}
+  constructor(private g:EffectGL){
+    this.#gl2=typeof g.createSampler==='function'&&typeof g.texStorage2D==='function'
+  }
   get count(){return this.#copy?1:0}
   get bytes(){
     if(!this.#copy)return 0
@@ -132,7 +244,8 @@ export class CanvasEffects {
   }
   dispose(){
     for(const p of this.#cache.values())this.g.deleteProgram(p.program)
-    for(const sampler of this.#samplers.values())this.g.deleteSampler(sampler)
+    if(this.#gl2)for(const sampler of this.#samplers.values())this.g.deleteSampler!(sampler)
+    if(this.#quad){this.g.deleteBuffer(this.#quad);this.#quad=undefined}
     if(this.#copy)this.g.deleteTexture(this.#copy.id)
     this.#cache.clear();this.#samplers.clear()
     this.#copy=undefined
@@ -140,7 +253,7 @@ export class CanvasEffects {
   // All screen readers in a canvas pass use the image from immediately
   // before the first one. Subsequent draws cannot feed back into the copy.
   beginPass(offscreen:boolean){this.#captured=false;this.#mips=false;this.#offscreen=offscreen}
-  #screen(view:Box,height:number,mips:boolean){
+  #screen(view:Box,height:number,mips:boolean):Image{
     const g=this.g,t=g.TEXTURE_2D
     // Screen-space shaders sample only the active viewport. Attachment
     // coordinates include the host's bars and start at the bottom left.
@@ -157,34 +270,61 @@ export class CanvasEffects {
       this.#copy={id,w,h,format}
       this.#captured=true
     }
-    if(mips&&!this.#mips){
+    if(mips&&!this.#mips&&(this.#gl2||isPot(w,h))){
       g.bindTexture(t,this.#copy!.id)
       g.generateMipmap(t);this.#mips=true
     }
-    return this.#copy!.id
+    return this.#copy!
   }
-  #sample(unit:number,texture:Handle,filter:number,repeat:boolean,mips:boolean){
-    const g=this.g,wrap=repeat?g.REPEAT:g.CLAMP_TO_EDGE
+  #sample(unit:number,img:Image,filter:number,repeat:boolean,mips:boolean){
+    const g=this.g
+    if(!this.#gl2){
+      const pot=isPot(img.w,img.h)
+      const wrap=repeat&&pot?g.REPEAT:g.CLAMP_TO_EDGE
+      const useMips=mips&&pot
+      g.activeTexture(g.TEXTURE0+unit)
+      g.bindTexture(g.TEXTURE_2D,img.id)
+      g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,useMips?
+        filter===g.LINEAR?g.LINEAR_MIPMAP_LINEAR:g.NEAREST_MIPMAP_NEAREST:filter)
+      g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MAG_FILTER,filter)
+      g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_S,wrap)
+      g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_T,wrap)
+      return
+    }
+    const wrap=repeat?g.REPEAT:g.CLAMP_TO_EDGE
     const key=filter*4+Number(repeat)*2+Number(mips)
     let sampler=this.#samplers.get(key)
     if(!sampler){
-      sampler=need(g.createSampler())
-      g.samplerParameteri(sampler,g.TEXTURE_MIN_FILTER,mips?
+      sampler=need(g.createSampler!())
+      g.samplerParameteri!(sampler,g.TEXTURE_MIN_FILTER,mips?
         filter===g.LINEAR?g.LINEAR_MIPMAP_LINEAR:g.NEAREST_MIPMAP_NEAREST:filter)
-      g.samplerParameteri(sampler,g.TEXTURE_MAG_FILTER,filter)
-      g.samplerParameteri(sampler,g.TEXTURE_WRAP_S,wrap)
-      g.samplerParameteri(sampler,g.TEXTURE_WRAP_T,wrap)
+      g.samplerParameteri!(sampler,g.TEXTURE_MAG_FILTER,filter)
+      g.samplerParameteri!(sampler,g.TEXTURE_WRAP_S,wrap)
+      g.samplerParameteri!(sampler,g.TEXTURE_WRAP_T,wrap)
       this.#samplers.set(key,sampler)
     }
     g.activeTexture(g.TEXTURE0+unit)
-    g.bindTexture(g.TEXTURE_2D,texture)
-    g.bindSampler(unit,sampler)
+    g.bindTexture(g.TEXTURE_2D,img.id)
+    g.bindSampler!(unit,sampler)
+  }
+  #bindQuad(){
+    const g=this.g
+    if(!this.#quad){
+      this.#quad=need(g.createBuffer())
+      g.bindBuffer(g.ARRAY_BUFFER,this.#quad)
+      g.bufferData(g.ARRAY_BUFFER,quadCorners.byteLength,g.DYNAMIC_DRAW)
+      g.bufferSubData(g.ARRAY_BUFFER,0,quadCorners)
+    }else g.bindBuffer(g.ARRAY_BUFFER,this.#quad)
+    g.enableVertexAttribArray(0)
+    g.vertexAttribPointer(0,2,g.FLOAT,false,0,0)
+    g.disableVertexAttribArray?.(1)
+    g.disableVertexAttribArray?.(2)
   }
   draw(e:CanvasEffect,w:number,h:number,m:Affine,dst:Box,src:Box,tint:Box,tex:Image,filter:number,
        snap:boolean,flip:boolean,load:(asset:Texture)=>Image,white:Image,flipped:(asset:Texture)=>boolean,view:Box){
     const g=this.g
     let linked=this.#cache.get(e.program)
-    if(!linked){linked=link(g,e);this.#cache.set(e.program,linked)}
+    if(!linked){linked=link(g,e,this.#gl2);this.#cache.set(e.program,linked)}
     g.useProgram(linked.program)
     const u=linked.uniforms
     const vec=(k:string,v:Box)=>{const l=u.get(k);if(l)g.uniform4f(l,...v)}
@@ -197,7 +337,7 @@ export class CanvasEffects {
     if(u.has('TIME'))g.uniform1f(u.get('TIME')!,e.time)
     let unit=0
     try{
-      this.#sample(0,tex.id,filter,false,false)
+      this.#sample(0,tex,filter,false,false)
       for(const s of e.program.uniforms){
         const l=u.get(s.name)
         if(!l)continue
@@ -209,14 +349,15 @@ export class CanvasEffects {
           const mips=!!s.filter?.endsWith('_mipmap')
           const asset=value&&typeof value==='object'&&'asset' in value?value:null
           if(!s.screen)integer('gmOriginOf'+s.name,asset&&flipped(asset)?1:0)
-          const id=s.screen?this.#screen(view,h,mips):asset?load(asset).id:white.id
-          this.#sample(unit,id,s.filter?.startsWith('nearest')?g.NEAREST:g.LINEAR,!!s.repeat,mips)
+          const img=s.screen?this.#screen(view,h,mips):asset?load(asset):white
+          this.#sample(unit,img,s.filter?.startsWith('nearest')?g.NEAREST:g.LINEAR,!!s.repeat,mips)
           g.uniform1i(l,unit)
         }else this.#set(l,s,value)
       }
+      if(!this.#gl2)this.#bindQuad()
       g.drawArrays(g.TRIANGLES,0,6)
     }finally{
-      for(let i=0;i<=unit;i++)g.bindSampler(i,null)
+      if(this.#gl2)for(let i=0;i<=unit;i++)g.bindSampler!(i,null)
       g.activeTexture(g.TEXTURE0)
     }
   }

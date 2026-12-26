@@ -90,6 +90,11 @@ def dependencies(raw,rows):
             check(isinstance(ramp,str) and resources.get(ramp)=='Gradient','TEXTURE_GRADIENT',key,'expected a shared Gradient')
             edges[key].add(ramp)
             preloads[key].add(ramp)
+        if 'gradient1d' in image:
+            ramp=image['gradient1d'].get('path') if isinstance(image['gradient1d'],dict) else None
+            check(isinstance(ramp,str) and resources.get(ramp)=='Gradient','TEXTURE_GRADIENT',key,'expected a shared Gradient')
+            edges[key].add(ramp)
+            preloads[key].add(ramp)
     for script,loc,literal,usage in references(rows,raw.get('resourceSettings'),raw.get('resourceScope')):
         key=aliases.get(literal,literal)
         if usage=='script_ref':
@@ -108,6 +113,8 @@ def dependencies(raw,rows):
     for path,script in raw['scripts'].items():
         preloads[path].update(script.get('preloads',()))
         if 'parent' in script:preloads[path].add(script['parent'])
+        for inner_path in script.get('inner_classes',{}).values():
+            preloads[path].add(inner_path)
         edges[path].update(preloads[path])
     for path,scene in raw['scenes'].items():
         for item in scene['nodes']:

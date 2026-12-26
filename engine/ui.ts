@@ -1,5 +1,5 @@
-import {Control,childOrderChanged,childrenOf,containerQueueSort,fitChildRect,flushLayoutSort,invalidateMinSize,isContainer,leaving,queueLayoutSort} from './control.js'
-import {Color,Vector2} from './value.js'
+import {Control,childOrderChanged,childrenOf,containerQueueSort,fitChildRect,flushLayoutSort,invalidateMinSize,isContainer,leaving,queueLayoutSort,canvasViewport,Signal} from './control.js'
+import {Color,Rect2,Vector2,Vector2i} from './value.js'
 import {compose} from './affine.js'
 import {cropSprite} from './sprite-region.js'
 import type {Affine,DrawCommand,Texture} from './ports.js'
@@ -178,7 +178,7 @@ export class TextureRect extends Control {
   is_flipped_v(){return this.flip_v}
   get expand_mode(){return this.#expand}
   set expand_mode(v:number){
-    if(v!==0&&v!==1)throw RangeError('Unsupported TextureRect expand mode')
+    if(v!==0&&v!==1&&v!==2)throw RangeError('Unsupported TextureRect expand mode')
     if(this.#expand===v)return
     this.#expand=v
     this[invalidateMinSize]()
@@ -411,3 +411,176 @@ export abstract class BoxContainer extends Container {
 
 export class HBoxContainer extends BoxContainer {constructor(){super(false)}}
 export class VBoxContainer extends BoxContainer {constructor(){super(true)}}
+
+export class NinePatchRect extends Control {
+  #texture:Texture|null=null
+  draw_center=true
+  region_rect=new Rect2()
+  patch_margin_left=0
+  patch_margin_top=0
+  patch_margin_right=0
+  patch_margin_bottom=0
+  axis_stretch_horizontal=0
+  axis_stretch_vertical=0
+  constructor(){super();this.mouse_filter=2}
+  get texture(){return this.#texture}
+  set texture(v:Texture|null){
+    if(this.#texture===v)return
+    this.#texture=v
+    this[invalidateMinSize]()
+  }
+  get_minimum_size(){
+    return new Vector2(this.patch_margin_left+this.patch_margin_right,this.patch_margin_top+this.patch_margin_bottom)
+  }
+  drawCommands(m:Affine,out:DrawCommand[]){
+    const tex=this.#texture
+    if(!tex||!(tex.width>0&&tex.height>0))return
+    const r=this.region_rect
+    const hasRegion=r.size.x>0&&r.size.y>0
+    const box:PanelBox={
+      margins:[0,0,0,0],
+      slice:[this.patch_margin_left,this.patch_margin_top,this.patch_margin_right,this.patch_margin_bottom],
+      region:hasRegion?[r.position.x,r.position.y,r.size.x,r.size.y]:[0,0,tex.width,tex.height],
+      center:this.draw_center,
+    }
+    drawPanel(out,m,this.size,box,tex)
+  }
+}
+
+export class Range extends Control {
+  readonly value_changed=new Signal<[number]>(this)
+  #min=0
+  #max=100
+  #step=1
+  #value=0
+  exp_edit=false
+  rounded=false
+  allow_greater=false
+  allow_lesser=false
+  get min_value(){return this.#min}
+  set min_value(v:number){this.#min=v;this.value=this.#value}
+  get max_value(){return this.#max}
+  set max_value(v:number){this.#max=v;this.value=this.#value}
+  get step(){return this.#step}
+  set step(v:number){this.#step=v}
+  get value(){return this.#value}
+  set value(v:number){
+    if(!Number.isFinite(v))return
+    if(!this.allow_lesser&&v<this.#min)v=this.#min
+    if(!this.allow_greater&&v>this.#max)v=this.#max
+    if(this.rounded)v=Math.round(v)
+    if(v===this.#value)return
+    this.#value=v
+    this.value_changed.emit(v)
+  }
+  get ratio(){
+    const span=this.#max-this.#min
+    return span>0?Math.max(0,Math.min(1,(this.#value-this.#min)/span)):0
+  }
+  set ratio(r:number){this.value=this.#min+(this.#max-this.#min)*r}
+}
+
+export class TextureProgressBar extends Range {
+  fill_mode=0
+  #under:Texture|null=null
+  #over:Texture|null=null
+  #progress:Texture|null=null
+  tint_under=new Color(1,1,1,1)
+  tint_over=new Color(1,1,1,1)
+  tint_progress=new Color(1,1,1,1)
+  nine_patch_stretch=false
+  get texture_under(){return this.#under}
+  set texture_under(v:Texture|null){this.#under=v;this[invalidateMinSize]()}
+  get texture_over(){return this.#over}
+  set texture_over(v:Texture|null){this.#over=v;this[invalidateMinSize]()}
+  get texture_progress(){return this.#progress}
+  set texture_progress(v:Texture|null){this.#progress=v;this[invalidateMinSize]()}
+  get_minimum_size(){
+    const t=this.#under??this.#progress??this.#over
+    return t&&!this.nine_patch_stretch?new Vector2(t.width,t.height):new Vector2()
+  }
+  drawCommands(m:Affine,out:DrawCommand[]){
+    const size=this.size
+    if(size.x<=0||size.y<=0)return
+    if(this.#under&&this.#under.width>0&&this.#under.height>0){
+      const s=this.nine_patch_stretch?size:new Vector2(this.#under.width,this.#under.height)
+      out.push({kind:'image',texture:this.#under,transform:m,offset:new Vector2(),size:s,tint:this.tint_under})
+    }
+    const r=this.ratio
+    if(this.#progress&&this.#progress.width>0&&this.#progress.height>0&&r>0){
+      const tw=this.#progress.width,th=this.#progress.height
+      const dw=this.nine_patch_stretch?size.x:tw,dh=this.nine_patch_stretch?size.y:th
+      if(this.fill_mode===1){
+        const cw=tw*r,ow=dw*r
+        out.push({kind:'image',texture:cropSprite(this.#progress,tw-cw,0,cw,th,false),
+          transform:m,offset:new Vector2(dw-ow,0),size:new Vector2(ow,dh),tint:this.tint_progress})
+      }else if(this.fill_mode===2){
+        const ch=th*r,oh=dh*r
+        out.push({kind:'image',texture:cropSprite(this.#progress,0,0,tw,ch,false),
+          transform:m,offset:new Vector2(),size:new Vector2(dw,oh),tint:this.tint_progress})
+      }else if(this.fill_mode===3){
+        const ch=th*r,oh=dh*r
+        out.push({kind:'image',texture:cropSprite(this.#progress,0,th-ch,tw,ch,false),
+          transform:m,offset:new Vector2(0,dh-oh),size:new Vector2(dw,oh),tint:this.tint_progress})
+      }else{
+        const cw=tw*r,ow=dw*r
+        out.push({kind:'image',texture:cropSprite(this.#progress,0,0,cw,th,false),
+          transform:m,offset:new Vector2(),size:new Vector2(ow,dh),tint:this.tint_progress})
+      }
+    }
+    if(this.#over&&this.#over.width>0&&this.#over.height>0){
+      const s=this.nine_patch_stretch?size:new Vector2(this.#over.width,this.#over.height)
+      out.push({kind:'image',texture:this.#over,transform:m,offset:new Vector2(),size:s,tint:this.tint_over})
+    }
+  }
+}
+
+type ChildSubViewport={
+  [canvasViewport]:unknown
+  get_texture():Texture
+  set_size(size:Vector2i):void
+  size:Vector2i
+}
+export class SubViewportContainer extends Container {
+  #stretch=false
+  #shrink=1
+  mouse_target=false
+  get stretch(){return this.#stretch}
+  set stretch(v:boolean){if(this.#stretch!==v){this.#stretch=v;this[containerQueueSort]()}}
+  set_stretch(v:boolean){this.stretch=v}
+  is_stretch_enabled(){return this.#stretch}
+  get stretch_shrink(){return this.#shrink}
+  set stretch_shrink(v:number){if(v>=1&&this.#shrink!==v){this.#shrink=Math.trunc(v);this[containerQueueSort]()}}
+  get_minimum_size(){
+    if(this.#stretch)return new Vector2()
+    let w=0,h=0
+    for(const child of childrenOf(this)){
+      if(canvasViewport in child){
+        const vp=child as unknown as ChildSubViewport
+        w=Math.max(w,vp.size.x);h=Math.max(h,vp.size.y)
+      }
+    }
+    return new Vector2(w,h)
+  }
+  [sortContainerChildren](){
+    if(!this.#stretch)return
+    const w=Math.max(2,Math.floor(this.size.x/this.#shrink))
+    const h=Math.max(2,Math.floor(this.size.y/this.#shrink))
+    for(const child of childrenOf(this)){
+      if(canvasViewport in child){
+        const vp=child as unknown as ChildSubViewport
+        if(vp.size.x!==w||vp.size.y!==h)vp.set_size(new Vector2i(w,h))
+      }
+    }
+  }
+  drawCommands(m:Affine,out:DrawCommand[]){
+    for(const child of childrenOf(this)){
+      if(canvasViewport in child){
+        const vp=child as unknown as ChildSubViewport
+        const tex=vp.get_texture()
+        const s=this.#stretch?this.size:new Vector2(tex.width,tex.height)
+        if(s.x>0&&s.y>0)out.push({kind:'image',texture:tex,transform:m,offset:new Vector2(),size:s})
+      }
+    }
+  }
+}

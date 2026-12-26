@@ -1,6 +1,6 @@
 """One command used by the stock editor and the standalone operator."""
 from source import (read,save,HERE,HOME,CACHE,Path,extract,sha,check,Unsupported,
-                    configure_tools,tempfile,subprocess,shutil,json,os)
+                    configure_tools,set_temp_root,temp_dir,tempfile,subprocess,shutil,json,os)
 from link import link
 from emit import compile_js
 from distribution import arrange,measure,enforce
@@ -94,8 +94,15 @@ def check_renderer(target,ir,renderer):
 def build_payload(work,target,ir,files,renderer='canvas2d',rules=None,physics='planck',platform_cfg=None):
     check_renderer(target,ir,renderer)
     check(physics in ('planck','rapier'),'PHYSICS','--physics',str(physics),'choose planck or rapier')
-    import base64
+    import base64, copy as _copy
     report=work/'report';report.mkdir(exist_ok=True)
+    if target in ('douyin','wechat','taptap') and not (isinstance(rules,dict) and isinstance(rules.get('media'),dict) and rules['media'].get('audio')):
+        wav_bytes=sum(len(v) for k,v in files.items() if k.endswith('.wav'))
+        if wav_bytes>2*1024*1024 and shutil.which('ffmpeg'):
+            from audio_optimize import optimize_audio
+            ir=_copy.deepcopy(ir)
+            files=dict(files)
+            optimize_audio(ir,files,{'wav_to_mp3_kbps':96})
     ir,files,packages=arrange(ir,files,rules,target)
     output=work/'payload';output.mkdir()
     save(report/'linked.json',ir)
@@ -326,19 +333,30 @@ def main():
             if layout.exists():info['layout']=read(layout)
         return info
     if a.out:
-        info=run(a.out)
-        print(json.dumps(info,ensure_ascii=False))
+        out_dir=a.out.resolve()
+        if not out_dir.parent.is_relative_to(proj):
+            out_dir.parent.mkdir(parents=True,exist_ok=True)
+            set_temp_root(out_dir.parent)
+        info=run(out_dir)
+        print(json.dumps(info,ensure_ascii=True))
         return 0 if info['status']!='blocked' else 2
     if a.review:
-        with tempfile.TemporaryDirectory(prefix='gdmini-review-') as work:
+        out_cfg=ucfg.get('output',{}) if isinstance(ucfg,dict) else {}
+        if isinstance(out_cfg,dict) and str(out_cfg.get('dir') or '').strip():
+            cand=_resolve_opt_path(proj,out_cfg['dir']).parent
+            if not cand.is_relative_to(proj):
+                cand.mkdir(parents=True,exist_ok=True)
+                set_temp_root(cand)
+        with temp_dir(prefix='gdmini-review-',project=proj) as work:
             info=run(Path(work))
-            print(json.dumps(info,ensure_ascii=False))
+            print(json.dumps(info,ensure_ascii=True))
             return 0 if info['status']!='blocked' else 2
     if deploy_dir:
         dest_dir=deploy_dir.resolve()
         check(not dest_dir.is_relative_to(proj),'DESTINATION',str(dest_dir),'输出目录必须位于 Godot 工程目录之外')
         dest_dir.parent.mkdir(parents=True,exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix='gdmini-deploy-') as d:
+        set_temp_root(dest_dir.parent)
+        with temp_dir(prefix='gdmini-deploy-',project=proj) as d:
             work=Path(d)
             info=run(work)
             if info['status']!='blocked':
@@ -350,19 +368,20 @@ def main():
                     zpath.parent.mkdir(parents=True,exist_ok=True)
                     shutil.copy2(work/'export.zip',zpath)
                     info['zip_out']=str(zpath)
-            print(json.dumps(info,ensure_ascii=False))
+            print(json.dumps(info,ensure_ascii=True))
             return 0 if info['status']!='blocked' else 2
     path=a.zip.resolve()
     check(not path.is_relative_to(proj) and path.suffix.lower()=='.zip','DESTINATION',str(path),'external .zip required')
     path.parent.mkdir(parents=True,exist_ok=True)
+    set_temp_root(path.parent)
     with tempfile.TemporaryDirectory(dir=path.parent,prefix='gdmini-') as d:
         work=Path(d)
         info=run(work)
-        print(json.dumps(info,ensure_ascii=False))
+        print(json.dumps(info,ensure_ascii=True))
         if info['status']=='blocked':return 2
         (work/'export.zip').replace(path)
     return 0
 if __name__=='__main__':
     try:sys.exit(main())
     except Unsupported as e:
-        print(json.dumps(e.issue,ensure_ascii=False),file=sys.stderr);sys.exit(2)
+        print(json.dumps(e.issue,ensure_ascii=True),file=sys.stderr);sys.exit(2)

@@ -44,6 +44,7 @@ module.exports=function defines(work,plan,target,renderer,physics='planck'){
     GDMINI_EVENT_ACTIONS:has('event_actions'),
     GDMINI_PICKING:has('picking'),
     GDMINI_AUDIO:has('audio'),
+    GDMINI_FONTS:has('fonts'),
     GDMINI_FILTER:has('sprite_sheet','atlas','animated','tiles','ui_texture','fonts','particle_motion'),
     GDMINI_STATIC_PROFILE:JSON.stringify(target!=='module'),
     GDMINI_ZONES:has('zones'),

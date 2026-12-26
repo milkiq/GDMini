@@ -5,11 +5,13 @@ import type {SurfacePass} from './ports.js'
 type Handle=object
 export type TargetsGL={
   FRAMEBUFFER:number;COLOR_ATTACHMENT0:number
-  FRAMEBUFFER_COMPLETE:number;RGBA8:number;RGBA:number
+  FRAMEBUFFER_COMPLETE:number;RGBA8?:number;RGBA:number;UNSIGNED_BYTE:number
   TEXTURE_2D:number;COLOR_BUFFER_BIT:number;NEAREST:number;CLAMP_TO_EDGE:number;SCISSOR_TEST:number
   TEXTURE_WRAP_S:number;TEXTURE_WRAP_T:number;TEXTURE_MIN_FILTER:number;TEXTURE_MAG_FILTER:number
   createTexture():Handle|null;bindTexture(target:number,texture:Handle|null):void
-  texStorage2D(target:number,levels:number,format:number,w:number,h:number):void
+  texStorage2D?(target:number,levels:number,format:number,w:number,h:number):void
+  texImage2D(target:number,level:number,internal:number,width:number,height:number,border:number,
+             format:number,type:number,pixels:Uint8Array|null):void
   texParameteri(target:number,key:number,value:number):void
   createFramebuffer():Handle|null
   checkFramebufferStatus(target:number):number
@@ -55,7 +57,8 @@ export class RenderTargets{
     const result:Target={id,w,h,filter:g.NEAREST,resolve}
     try{
       g.bindTexture(texture,id)
-      g.texStorage2D(texture,1,g.RGBA8,w,h)
+      if(typeof g.texStorage2D==='function'&&g.RGBA8)g.texStorage2D(texture,1,g.RGBA8,w,h)
+      else g.texImage2D(texture,0,g.RGBA,w,h,0,g.RGBA,g.UNSIGNED_BYTE,null)
       g.texParameteri(texture,g.TEXTURE_WRAP_S,g.CLAMP_TO_EDGE)
       g.texParameteri(texture,g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE)
       g.texParameteri(texture,g.TEXTURE_MIN_FILTER,g.NEAREST)

@@ -1,11 +1,11 @@
 import {CanvasItem,computeLocalMatrixSymbol,dynamicTransform,invalidateLocalTransform,layerOf,localVisibilityHook} from './canvas.js'
 import {Color,Rect2,Vector2} from './value.js'
 import {Signal} from './object.js'
-import {childOrderChanged,childrenOf,entered,flushLayoutSort,leaving,nodeGroups,nodeViewport,queueLayoutSort,reparentPose,type Node,type SceneTree} from './tree.js'
+import {childOrderChanged,childrenOf,entered,flushLayoutSort,leaving,nodeGroups,nodeViewport,queueLayoutSort,reparentPose,canvasViewport,type Node,type SceneTree} from './tree.js'
 import {determinant,local,inverse,transformPoint} from './affine.js'
 import {InputEventScreenTouch,type InputEventKey,type PointerEvent2D,type Affine} from './ports.js'
 
-export {childOrderChanged,childrenOf,flushLayoutSort,leaving,queueLayoutSort}
+export {childOrderChanged,childrenOf,flushLayoutSort,leaving,queueLayoutSort,canvasViewport,Signal}
 const zero=new Vector2()
 const unitScale=new Vector2(1,1)
 export const guiHit=Symbol('guiHit')
@@ -74,7 +74,7 @@ const ControlBase=(typeof GDMINI_MOUSE_INPUT==='undefined'||GDMINI_MOUSE_INPUT?H
 declare const GDMINI_UI_COLORS:boolean
 abstract class ThemeControl extends ControlBase {
   #themeField(name:string){
-    if(!['font_color','font_outline_color','font_pressed_color','font_disabled_color','font_hover_color','default_color'].includes(name))
+    if(!['font_color','font_outline_color','font_shadow_color','font_pressed_color','font_disabled_color','font_hover_color','default_color'].includes(name))
       throw RangeError('Unsupported color override '+name)
     return name==='default_color'?'font_color':name
   }
@@ -84,6 +84,18 @@ abstract class ThemeControl extends ControlBase {
     // scene instance sharing the same baked style or font.
     const self=this as unknown as {gdmini_ui?:Record<string,unknown>}
     self.gdmini_ui={...self.gdmini_ui,[this.#themeField(name)]:[value.r,value.g,value.b,value.a]}
+  }
+  add_theme_font_size_override(name:string,font_size:number){
+    if(!Number.isFinite(font_size)||font_size<=0)throw RangeError('Expected a positive font size override')
+    const self=this as unknown as {gdmini_ui?:Record<string,unknown>}
+    const key=name==='normal_font_size'?'font_size':name
+    self.gdmini_ui={...self.gdmini_ui,[key]:Math.trunc(font_size)}
+  }
+  add_theme_constant_override(name:string,constant:number){
+    if(!Number.isFinite(constant))throw RangeError('Expected a finite constant override')
+    const self=this as unknown as {gdmini_ui?:Record<string,unknown>}
+    const key=name==='line_separation'?'line_spacing':name
+    self.gdmini_ui={...self.gdmini_ui,[key]:Math.trunc(constant)}
   }
   has_theme_color_override(name:string){
     const self=this as unknown as {gdmini_ui?:Record<string,unknown>}
@@ -305,6 +317,8 @@ export class Control extends RoutedBase {
   #pivot=zero
   get rotation(){return this.#rot}
   set rotation(v:number){if(this.#rot===v)return;this.#rot=v;this[invalidateLocalTransform]()}
+  get rotation_degrees(){return this.#rot*180/Math.PI}
+  set rotation_degrees(angle:number){this.rotation=angle*Math.PI/180}
   get scale(){return this.#scale}
   set scale(v:Vector2){
     if(this.#scale===v||(this.#scale.x===v.x&&this.#scale.y===v.y))return
@@ -594,6 +608,7 @@ class GuiRouter extends PointerBase {
     return match as Control|null
   }
   handle(event:PointerEvent2D){
+    if('emulatesMouse' in event&&event.emulatesMouse)return false
     this.tree[flushLayoutSort]()
     const id=event.index
     const mouse=mouseInput&&id===-1

@@ -1,8 +1,9 @@
 {
   "id":"subviewports",
-  "depends":["viewports","scene_bindings"],
+  "depends":["viewports","scene_bindings","ui"],
   "types":{
     "SubViewport":{"properties":"size render_target_update_mode render_target_clear_mode","methods":"get_size set_size"},
+    "SubViewportContainer":{"constructible":true,"properties":"stretch stretch_shrink mouse_target","methods":"set_stretch is_stretch_enabled"},
     "ViewportTexture":{"abstract":true,"readonly":"viewport_path"}
   },
   "limits":["2D viewports. Textures reference a viewport in the same scene instance."]

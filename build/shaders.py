@@ -115,8 +115,8 @@ def lower(path,code,defaults):
     header=re.match(r'^\s*shader_type\s+canvas_item\s*;',src)
     expect(header,'shader_type canvas_item')
     src=src[header.end():]
-    outside=re.search(r'#|\b(?:gm[A-Z]\w*|gl_\w+|global|instance|varying|light|POINT_SIZE|POINT_COORD|'
-                      r'INSTANCE_ID|INSTANCE_CUSTOM|VERTEX_ID|NORMAL\w*|MODEL_MATRIX|CANVAS_MATRIX|'
+    outside=re.search(r'#|\b(?:gm[A-Z]\w*|gl_\w+|global|instance|light|POINT_SIZE|POINT_COORD|'
+                      r'INSTANCE_ID|INSTANCE_CUSTOM|VERTEX_ID|NORMAL\w*|CANVAS_MATRIX|'
                       r'SCREEN_MATRIX|AT_LIGHT_PASS|REGION_RECT|LIGHT_\w*|SPECULAR_\w*|SDF\w*|'
                       r'textureLod|textureGrad|texelFetch|textureProj|textureGather|textureQueryLod)\b',src)
     if outside:expect(False,outside[0])
@@ -159,7 +159,16 @@ def lower(path,code,defaults):
             init[name]=literal(path+'#'+name,kind,(text or '').strip()) if v is None else v
         return ''
     src=decl.sub(uniform,src)
-    expect(not re.search(r'\b(?:uniform|shader_type|render_mode|group_uniforms)\b',src),'unsupported declaration')
+    varyings=[]
+    varying_re=re.compile(r'\bvarying\s+(?:(flat|smooth)\s+)?(float|int|uint|vec2|vec3|vec4|ivec2|ivec3|ivec4|mat2|mat3|mat4)\s+([A-Za-z_]\w*)\s*;')
+    def collect_varying(m):
+        interp,vtype,vname=m.groups()
+        entry={'type':vtype,'name':vname}
+        if interp:entry['interp']=interp
+        varyings.append(entry)
+        return ''
+    src=varying_re.sub(collect_varying,src)
+    expect(not re.search(r'\b(?:uniform|varying|shader_type|render_mode|group_uniforms)\b',src),'unsupported declaration')
     expect(set(defaults)==set(init),'uniform reflection differs from shader source')
     expect(sum(s['type']=='sampler2D' for s in slots)<=7,'more than seven additional samplers')
     # Godot accepts sampler as a formal argument. ESSL reserves that token.
@@ -184,9 +193,11 @@ def lower(path,code,defaults):
     expect(not re.search(r'\b(?:void\s+(?:vertex|fragment|main)|(?:SCREEN_UV|COLOR|UV|VERTEX|FRAGCOORD))\b',src),
            'use stage inputs inside their entry point')
     expect('gmScreen(' not in stages.get('vertex',''),'vertex screen texture')
-    return dict(uniforms=slots,common='\n'.join(header)+'\n'+src.strip(),
-                vertex=stages.get('vertex',''),fragment=stages.get('fragment',''),
-                additive='blend_add' in modes),init
+    program=dict(uniforms=slots,common='\n'.join(header)+'\n'+src.strip(),
+                 vertex=stages.get('vertex',''),fragment=stages.get('fragment',''),
+                 additive='blend_add' in modes)
+    if varyings:program['varyings']=varyings
+    return program,init
 
 
 def validate(path,spec,raw,reg):

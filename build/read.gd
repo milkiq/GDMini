@@ -166,12 +166,16 @@ func scripted_resource(v,loc):
     if catalog.has(path):return ref
     var script = read_script(v.get_script(),loc)
     if script.is_empty():return null
-    if scripts[script].base != "Resource":
+    if scripts[script].base != "Resource" and not ClassDB.is_parent_class(scripts[script].base, "Resource"):
         problem(loc,"scripted resource requires a direct or inherited Resource base")
         return null
     if not path.contains("::"):identity(path)
     resources[path]=v
     var spec={"kind":"Resource","script":script,"props":[],"dependencies":[script]}
+    if v is RichTextEffect:
+        var tag = v.get("bbcode")
+        if typeof(tag) == TYPE_STRING and not tag.is_empty():
+            spec["bbcode"] = tag
     catalog[path]=spec
     for key in scripts[script].exports:
         var encoded=value(v.get(key),path+"."+str(key))
@@ -264,68 +268,95 @@ func value(v, loc, depth=0):
             problem(loc,"Variant "+type_string(typeof(v)))
     return null
 
+func _read_script_record(s, path, outer_path, inner_name):
+    var item = {"base":s.get_instance_base_type(),"exports":[], "fields":[], "methods":[], "signals":[], "signal_arity":{}, "field_types":{}}
+    if not outer_path.is_empty():
+        item.outer = outer_path
+        item.inner_name = inner_name
+        var outer_name = scripts[outer_path].get("global_name", outer_path)
+        item.global_name = outer_name + "::" + inner_name
+    elif not str(s.get_global_name()).is_empty():
+        item.global_name = str(s.get_global_name())
+    scripts[path]=item
+    resources[path]=s
+    if s.get_base_script()!=null:
+        item.parent=read_script(s.get_base_script(),path)
+    item.preloads = []
+    var cmap = s.get_script_constant_map()
+    var inner_classes = {}
+    var constants = {}
+    for cname in cmap:
+        var c = cmap[cname]
+        if c is GDScript and (c.resource_path.is_empty() or c.resource_path == path):
+            var inner_key = path + "::" + str(cname)
+            inner_classes[str(cname)] = inner_key
+            if not scripts.has(inner_key):
+                _read_script_record(c, inner_key, path, str(cname))
+        elif c is PackedScene or c is Texture2D or c is RectangleShape2D or c is SpriteFrames or (c is Resource and resource_codec(c)!=null):
+            var ref = value(c,path)
+            if ref != null and ref.has('path') and not item.preloads.has(ref.path):item.preloads.append(ref.path)
+        elif typeof(c) in [TYPE_BOOL, TYPE_INT, TYPE_FLOAT, TYPE_STRING, TYPE_STRING_NAME, TYPE_VECTOR2, TYPE_VECTOR2I, TYPE_RECT2, TYPE_RECT2I, TYPE_COLOR]:
+            constants[str(cname)] = value(c, path + "." + str(cname))
+    if not inner_classes.is_empty():item.inner_classes = inner_classes
+    if not constants.is_empty():item.constants = constants
+    item.preloads.sort()
+    var static_vars = []
+    for prop in s.get_property_list():
+        if prop.usage & PROPERTY_USAGE_SCRIPT_VARIABLE:
+            var sv_type = str(prop.class_name) if prop.type==TYPE_OBJECT else ("Variant" if prop.type==TYPE_NIL else type_string(prop.type))
+            static_vars.append([str(prop.name), sv_type])
+    if not static_vars.is_empty():item.static_vars = static_vars
+    var reflected_fields = request.get("metadata_fields", [])
+    if reflected_fields is Dictionary:reflected_fields=reflected_fields.get(path,[])
+    for prop in s.get_script_property_list():
+        if prop.usage & PROPERTY_USAGE_SCRIPT_VARIABLE:
+            item.fields.append(prop.name)
+            if prop.name in reflected_fields:
+                if not item.has("property_metadata"):item.property_metadata=[]
+                item.property_metadata.append(prop)
+            item.field_types[prop.name] = str(prop.class_name) if prop.type==TYPE_OBJECT else ("Variant" if (prop.type==TYPE_NIL and (prop.usage & PROPERTY_USAGE_NIL_IS_VARIANT)) else type_string(prop.type))
+            # Exported Array[Node] uses TYPE_STRING metadata on the
+            # container and a node hint on its elements. Array[NodePath]
+            # and ordinary string arrays must remain values.
+            if prop.type == TYPE_ARRAY and prop.hint == PROPERTY_HINT_TYPE_STRING:
+                var prefix = "%d/%d:" % [TYPE_OBJECT, PROPERTY_HINT_NODE_TYPE]
+                if prop.hint_string.begins_with(prefix):
+                    if not item.has("node_arrays"):item.node_arrays={}
+                    item.node_arrays[prop.name]=prop.hint_string.trim_prefix(prefix)
+            # @export_tool_button is a presentation hint in the editor;
+            # templates preserve the untyped field and its initializer.
+            if prop.hint == PROPERTY_HINT_TOOL_BUTTON and not (prop.usage & PROPERTY_USAGE_STORAGE):
+                item.field_types[prop.name] = "Variant"
+            if prop.usage & PROPERTY_USAGE_STORAGE:
+                item.exports.append(prop.name)
+    for method in s.get_script_method_list():
+        item.methods.append(method.name)
+        if method.name in request.get("metadata_methods", []):
+            if not item.has("method_metadata"):item.method_metadata=[]
+            # Object defaults or containers can expose editor identities.
+            # Only scalar defaults have a lossless JSON representation.
+            for arg in method.default_args:
+                if typeof(arg) not in [TYPE_NIL,TYPE_BOOL,TYPE_INT,TYPE_FLOAT,TYPE_STRING,TYPE_STRING_NAME]:
+                    problem(path,"unsupported reflected default in "+str(method.name))
+            item.method_metadata.append(method)
+        if method.flags & METHOD_FLAG_STATIC:
+            if not item.has("statics"):item.statics=[]
+            item.statics.append(method.name)
+        if not method.default_args.is_empty():
+            if not item.has("optional"):item.optional={}
+            item.optional[method.name]=method.default_args.size()
+    if item.has("statics"):item.statics.sort()
+    for signal_data in s.get_script_signal_list():
+        item.signals.append(signal_data.name)
+        item.signal_arity[signal_data.name] = signal_data.args.size()
+
 func read_script(s, loc):
-    if not (s is GDScript) or not s.can_instantiate() or (s.is_tool() and not request.get("runtime_tools",false)) or s.resource_path.contains("::") or not s.resource_path.begins_with("res://"):
+    if not (s is GDScript) or not s.can_instantiate() or s.resource_path.contains("::") or not s.resource_path.begins_with("res://"):
         problem(loc,"embedded, tool or non-GDScript")
         return ""
     var path = s.resource_path
     if not scripts.has(path):
-        var item = {"base":s.get_instance_base_type(),"exports":[], "fields":[], "methods":[], "signals":[], "signal_arity":{}, "field_types":{}}
-        if not str(s.get_global_name()).is_empty():
-            item.global_name = str(s.get_global_name())
-        scripts[path]=item
-        resources[path]=s
-        if s.get_base_script()!=null:
-            item.parent=read_script(s.get_base_script(),path)
-        item.preloads = []
-        for c in s.get_script_constant_map().values():
-            if c is PackedScene or c is Texture2D or c is RectangleShape2D or c is SpriteFrames or (c is Resource and resource_codec(c)!=null):
-                var ref = value(c,path)
-                if ref != null and ref.has('path') and not item.preloads.has(ref.path):item.preloads.append(ref.path)
-        item.preloads.sort()
-        var reflected_fields = request.get("metadata_fields", [])
-        if reflected_fields is Dictionary:reflected_fields=reflected_fields.get(path,[])
-        for prop in s.get_script_property_list():
-            if prop.usage & PROPERTY_USAGE_SCRIPT_VARIABLE:
-                item.fields.append(prop.name)
-                if prop.name in reflected_fields:
-                    if not item.has("property_metadata"):item.property_metadata=[]
-                    item.property_metadata.append(prop)
-                item.field_types[prop.name] = str(prop.class_name) if prop.type==TYPE_OBJECT else type_string(prop.type)
-                # Exported Array[Node] uses TYPE_STRING metadata on the
-                # container and a node hint on its elements. Array[NodePath]
-                # and ordinary string arrays must remain values.
-                if prop.type == TYPE_ARRAY and prop.hint == PROPERTY_HINT_TYPE_STRING:
-                    var prefix = "%d/%d:" % [TYPE_OBJECT, PROPERTY_HINT_NODE_TYPE]
-                    if prop.hint_string.begins_with(prefix):
-                        if not item.has("node_arrays"):item.node_arrays={}
-                        item.node_arrays[prop.name]=prop.hint_string.trim_prefix(prefix)
-                # @export_tool_button is a presentation hint in the editor;
-                # templates preserve the untyped field and its initializer.
-                if prop.hint == PROPERTY_HINT_TOOL_BUTTON and not (prop.usage & PROPERTY_USAGE_STORAGE):
-                    item.field_types[prop.name] = type_string(TYPE_NIL)
-                if prop.usage & PROPERTY_USAGE_STORAGE:
-                    item.exports.append(prop.name)
-        for method in s.get_script_method_list():
-            item.methods.append(method.name)
-            if method.name in request.get("metadata_methods", []):
-                if not item.has("method_metadata"):item.method_metadata=[]
-                # Object defaults or containers can expose editor identities.
-                # Only scalar defaults have a lossless JSON representation.
-                for arg in method.default_args:
-                    if typeof(arg) not in [TYPE_NIL,TYPE_BOOL,TYPE_INT,TYPE_FLOAT,TYPE_STRING,TYPE_STRING_NAME]:
-                        problem(path,"unsupported reflected default in "+str(method.name))
-                item.method_metadata.append(method)
-            if method.flags & METHOD_FLAG_STATIC:
-                if not item.has("statics"):item.statics=[]
-                item.statics.append(method.name)
-            if not method.default_args.is_empty():
-                if not item.has("optional"):item.optional={}
-                item.optional[method.name]=method.default_args.size()
-        if item.has("statics"):item.statics.sort()
-        for signal_data in s.get_script_signal_list():
-            item.signals.append(signal_data.name)
-            item.signal_arity[signal_data.name] = signal_data.args.size()
+        _read_script_record(s, path, "", "")
     return path
 
 func read_scene(packed):

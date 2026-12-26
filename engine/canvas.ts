@@ -332,6 +332,16 @@ export abstract class CanvasItem extends DrawingBase {
   make_canvas_position_local(p:Vector2){
     return this.is_inside_tree()?transformPoint(inverse(this.screenMatrix()),p):p
   }
+  get_global_mouse_position():Vector2{
+    if(!this.is_inside_tree())return new Vector2()
+    const v=nodeViewport(this)
+    return v?transformPoint(inverse(this.canvasMatrix()),v.mousePosition):new Vector2()
+  }
+  get_local_mouse_position():Vector2{
+    if(!this.is_inside_tree())return new Vector2()
+    const v=nodeViewport(this)
+    return v?this.make_canvas_position_local(v.mousePosition):new Vector2()
+  }
   get_viewport_rect(){
     if(!this.is_inside_tree())return new Rect2()
     const v=nodeViewport(this)
@@ -340,7 +350,7 @@ export abstract class CanvasItem extends DrawingBase {
   }
   anchorRect():Rect2{return new Rect2()}
   clipSize():Vector2|null{return null}
-  drawCommands(_matrix:Affine,_commands:DrawCommand[]):void{}
+  drawCommands(_matrix:Affine,_commands:DrawCommand[],_time?:number):void{}
 }
 
 const zeroVec=new Vector2()

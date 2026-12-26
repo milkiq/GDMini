@@ -15,11 +15,11 @@ BUILTIN_FONT_SHA = '55809808749613ed9ef9ad4f61424a14d2aa265d74369ad43403b9761aa6
 MODES = {
     'Label': {'horizontal_alignment': (0, 1, 2), 'vertical_alignment': (0, 1, 2)},
     'Button': {'alignment': (0, 1, 2), 'action_mode': (0, 1)},
-    'RichTextLabel': {'autowrap_mode': (0, 1, 2, 3), 'horizontal_alignment': (0, 1, 2),
+    'RichTextLabel': {'autowrap_mode': (0, 1, 2, 3), 'horizontal_alignment': (0, 1, 2, 3),
                       'visible_characters_behavior': (0, 1),
                       'vertical_alignment': (0, 1, 2)},
     'TextureButton': {'stretch_mode': tuple(range(7)), 'action_mode': (0, 1)},
-    'TextureRect': {'expand_mode': (0, 1), 'stretch_mode': (0, 2, 3, 4, 5, 6)},
+    'TextureRect': {'expand_mode': (0, 1, 2), 'stretch_mode': (0, 2, 3, 4, 5, 6)},
     'HBoxContainer': {'alignment': (0, 1, 2)},
     'VBoxContainer': {'alignment': (0, 1, 2)},
 }
@@ -88,23 +88,33 @@ def _text_targets(events, scripts):
     return targets
 
 
-def _rich_segments(text, enabled, where):
+def _rich_segments(text, enabled, where, effect_names=()):
     if not enabled:
         return [text]
-    result, depth, start = [], 0, 0
+    result, start = [], 0
+    allowed_effects = set(effect_names)
     for tag in re.finditer(r'\[([^\[\]]+)\]', text):
         result.append(text[start:tag.start()])
         start = tag.end()
-        token = tag[1]
-        if re.fullmatch(r'color=#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?', token):
-            depth += 1
-        elif token == '/color' and depth:
-            depth -= 1
+        token = tag[1].strip()
+        if re.fullmatch(r'color=#?[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?', token):
+            pass
+        elif token == '/color':
+            pass
+        elif re.fullmatch(r'bgcolor=#?[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?', token):
+            pass
+        elif token == '/bgcolor':
+            pass
         elif token in ('lb', 'rb'):
             result.append('[' if token == 'lb' else ']')
+        elif token == 'wave' or token.startswith('wave ') or token == '/wave':
+            pass
+        elif token.startswith('/') and token[1:] in allowed_effects:
+            pass
+        elif token.split(' ', 1)[0] in allowed_effects:
+            pass
         else:
-            check(False, 'UI_BBCODE', where, token, 'supported markup: color=#RRGGBB[AA], lb, rb')
-    check(not depth, 'UI_BBCODE', where, 'unclosed color')
+            check(False, 'UI_BBCODE', where, token, 'supported markup: color, bgcolor, wave, custom_effects, lb, rb')
     result.append(text[start:])
     return result
 
@@ -119,7 +129,7 @@ def extras(project, cfg):
         check(False, 'UI_TEXT', 'project.godot/gdmini/ui_text', 'expected a res:// UTF-8 file, one string per line')
 
 
-def bake(project, jobs, files):
+def bake(project, jobs, files, allow_dynamic=False, force_dynamic=False):
     """The official editor sees only the selected fonts and a private job file."""
     images = set()
     with _source.temp_dir(prefix='ui-', project=project) as temp:
@@ -151,7 +161,23 @@ def bake(project, jobs, files):
         check((src / 'out.json').is_file(), 'FONT_BAKE', 'TextServer', 'missing output')
         fonts = read(src / 'out.json')
         check(len(fonts) == len(jobs), 'FONT_BAKE', 'TextServer', 'missing font')
-        for job, font in zip(jobs, fonts):
+        has_dynamic = False
+        for idx_job, (job, font) in enumerate(zip(jobs, fonts)):
+            if 'error' in font and allow_dynamic and 'path' not in job:
+                size = job['size']
+                fonts[idx_job] = {
+                    'dynamic': True,
+                    'size': size,
+                    'height': round(size * 1.4375),
+                    'ascent': round(size * 1.125),
+                    'outlineSize': job.get('outline', 0),
+                    'units': 1,
+                    'pages': [],
+                    'glyphs': {},
+                    'runs': {},
+                }
+                has_dynamic = True
+                continue
             check('error' not in font, 'FONT_GLYPH', job['where'], font.get('error', ''),
                   'provide a compatible local FontFile, or check the supported layout settings')
             for i, name in enumerate(font['pages']):
@@ -183,6 +209,12 @@ def bake(project, jobs, files):
                         font[group][glyph] = cells
             check(all('|' + text in font['runs'] for text in job['required']),
                   'FONT_BAKE', job['where'], 'incomplete shaped text')
+        if allow_dynamic and (has_dynamic or force_dynamic):
+            for job, font in zip(jobs, fonts):
+                if 'path' not in job:
+                    font['dynamic'] = True
+                    if job.get('outline', 0):
+                        font['outlineSize'] = job['outline']
         return {'fonts': fonts, 'images': sorted(images)}
 
 
@@ -296,7 +328,15 @@ def prepare(project, raw, reg, events=(), package_owners=None):
                     check(isinstance(text, str) and '\r' not in text and '\t' not in text
                           and (kind != 'Button' or '\n' not in text), 'UI_TEXT', where, 'invalid text layout')
                     if kind == 'RichTextLabel':
-                        segments = _rich_segments(text, props.get('bbcode_enabled', False), where)
+                        effect_names = []
+                        raw_effects = props.get('custom_effects')
+                        if isinstance(raw_effects, dict) and raw_effects.get('k') == 'Array':
+                            for item in raw_effects.get('v', ()):
+                                if isinstance(item, dict) and item.get('path') in raw.get('catalog', {}):
+                                    tag = raw['catalog'][item['path']].get('bbcode')
+                                    if tag:
+                                        effect_names.append(tag)
+                        segments = _rich_segments(text, props.get('bbcode_enabled', False), where, effect_names)
                         for part in segments:
                             dest['required'].update(part.split('\n'))
                     else:
@@ -341,7 +381,18 @@ def prepare(project, raw, reg, events=(), package_owners=None):
             job['optional'] = sorted(tokens.union(optional,job.pop('measure',())) - set(job['required']))
             check(sum(map(len, job['required'] + job['optional'])) <= 65536, 'FONT_TEXT', job['where'],
                   'too many startup text characters')
-        raw['ui'] = bake(project, list(jobs.values()), files)
+        strict_baked = bool(cfg.get('gdmini', {}).get('ui_text'))
+        has_dynamic_runtime = any(
+            isinstance(e.get('method'), dict) and (
+                e['method'].get('class') == 'FileAccess' or
+                e['method'].get('name') == 'add_theme_font_size_override'
+            )
+            for row in events for e in row['events']
+        )
+        raw['ui'] = bake(project, list(jobs.values()), files,
+                         allow_dynamic=not strict_baked, force_dynamic=has_dynamic_runtime)
+        if any(f.get('dynamic') for f in raw['ui']['fonts']):
+            reg.feature('tint', 'dynamic font')
         if constructors:raw['ui']['constructors']=constructors
     elif any(k == 'gdmini_ui' for s in raw['scenes'].values() for n in s['nodes'] for k, _ in n['props']):
         raw['ui'] = {'fonts': [], 'images': []}
@@ -359,7 +410,7 @@ def validate_node(node, raw):
         index = style.get('fontIndex', -1)
         check(0 <= index < len(raw['ui']['fonts']), 'UI_FONT', loc, 'missing font')
         for key in ('line_spacing', 'paragraph_spacing'):
-            check(style.get(key, 0) >= 0, 'UI_LAYOUT', loc, key)
+            check(isinstance(style.get(key, 0), int), 'UI_LAYOUT', loc, key)
     for key in ('texture', 'texture_normal', 'texture_pressed', 'texture_disabled', 'texture_hover', 'gdmini_panel_texture'):
         value = props.get(key)
         if value is not None:

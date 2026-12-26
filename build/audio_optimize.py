@@ -17,12 +17,16 @@ _LOCATION='packages.media.audio'
 
 
 def validate_audio_options(options):
-    check(isinstance(options,dict) and not set(options)-{'mp3_kbps','wav_rate'},
-          'AUDIO_OPTIMIZE_OPTIONS',_LOCATION,'expected mp3_kbps and/or wav_rate')
+    check(isinstance(options,dict) and not set(options)-{'mp3_kbps','wav_rate','wav_to_mp3_kbps'},
+          'AUDIO_OPTIMIZE_OPTIONS',_LOCATION,'expected mp3_kbps, wav_rate and/or wav_to_mp3_kbps')
     if 'mp3_kbps' in options:
         rate=options['mp3_kbps']
         check(type(rate) is int and rate in _BITRATES,'AUDIO_OPTIMIZE_OPTIONS',_LOCATION,
               'mp3_kbps','expected one of '+', '.join(map(str,_BITRATES)))
+    if 'wav_to_mp3_kbps' in options:
+        rate=options['wav_to_mp3_kbps']
+        check(type(rate) is int and rate in _BITRATES,'AUDIO_OPTIMIZE_OPTIONS',_LOCATION,
+              'wav_to_mp3_kbps','expected one of '+', '.join(map(str,_BITRATES)))
     if 'wav_rate' in options:
         rate=options['wav_rate']
         check(type(rate) is int and 8000<=rate<=48000,'AUDIO_OPTIMIZE_OPTIONS',_LOCATION,
@@ -109,6 +113,29 @@ def _timed_wav(data):
     return False
 
 
+def _wav_to_mp3(tool,key,content,specs,kbps,row):
+    if kbps is None:
+        return None,'disabled'
+    if len(content)<262144:
+        return None,'small_wav'
+    rate,channels=row['rate'],row['channels']
+    target_rate=rate if rate in (32000,44100,48000) else 44100
+    with source.temp_dir(prefix='wav2mp3-') as temp:
+        original=Path(temp)/'original.wav'
+        output=Path(temp)/'output.mp3'
+        original.write_bytes(content)
+        _run(tool,key,['-protocol_whitelist','file','-f','wav','-i',original,'-map','0:a:0',
+                       '-map_metadata','-1','-map_chapters','-1','-c:a','libmp3lame',
+                       '-ar',str(target_rate),'-ac',str(channels),'-b:a',str(kbps)+'k',
+                       '-write_xing','1','-bitexact','-f','mp3',output])
+        check(output.is_file(),'AUDIO_OPTIMIZE_CODEC',key,'ffmpeg produced no MP3')
+        data=output.read_bytes()
+        check(_shape(key,'.mp3',data)==(target_rate,channels),'AUDIO_OPTIMIZE_VERIFY',key,'transcoded MP3 format invalid')
+        delivered=_decoded_frames(tool,key,output,target_rate,channels)
+        row.update(mp3_kbps=kbps,output_rate=target_rate,output_frames=delivered,output_duration=delivered/target_rate)
+        return data,'wav_to_mp3'
+
+
 def _wav(tool,key,content,specs,hz,row):
     if hz is None:
         return None,'disabled'
@@ -180,19 +207,27 @@ def optimize_audio(ir,files,options):
                  before=len(content),after=len(content),saved=0,status='skipped',
                  rate=spec['rate'],channels=2 if spec['stereo'] else 1,
                  frames=spec['frames'],duration=spec['duration'])
+        out_ext=ext
         if any('delivery' in s for s in specs):
             data,reason=None,'already_optimized'
         elif kind=='AudioStreamMP3':
             data,reason=_mp3(tool,key,content,specs,options.get('mp3_kbps'),row)
         elif kind=='AudioStreamWAV':
-            data,reason=_wav(tool,key,content,specs,options.get('wav_rate'),row)
+            if options.get('wav_to_mp3_kbps') is not None:
+                data,reason=_wav_to_mp3(tool,key,content,specs,options.get('wav_to_mp3_kbps'),row)
+                if data is not None:
+                    out_ext='.mp3'
+            if (options.get('wav_to_mp3_kbps') is None or data is None) and options.get('wav_rate') is not None:
+                data,reason=_wav(tool,key,content,specs,options.get('wav_rate'),row)
+            elif options.get('wav_to_mp3_kbps') is None:
+                data,reason=None,'disabled'
         else:
             data,reason=None,'preserve_ogg'
         if data is not None and len(data)>=len(content):
             data,reason=None,'no_savings'
         row['reason']=reason
         if data is not None:
-            target='assets/'+sha(data)+ext
+            target='assets/'+sha(data)+out_ext
             check(target not in files or files[target]==data,'AUDIO_OPTIMIZE_DATA',target,'asset collision')
             row.update(output=target,after=len(data),status='optimized',saved=len(content)-len(data))
             pending[key]=(row,specs,data)

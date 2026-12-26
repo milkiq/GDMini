@@ -114,19 +114,43 @@ function fieldValue(value:unknown,guard:string|Class[]){
 }
 export function setLinkedField(target:unknown,key:string,value:unknown,dictionary:boolean,
     clauses:readonly [Class[],string|Class[]][]){
-  if(dictionary&&target instanceof Map){dictionarySet(target,key,value);return}
+  if(target instanceof Vector2&&(key==='x'||key==='y')){
+    const n=collectionNumber(value)
+    return key==='x'?new Vector2(n,target.y):new Vector2(target.x,n)
+  }
+  if(target instanceof Vector2i&&(key==='x'||key==='y')){
+    const n=checkedInteger(value)
+    return key==='x'?new Vector2i(n,target.y):new Vector2i(target.x,n)
+  }
+  if(target instanceof Color&&(key==='r'||key==='g'||key==='b'||key==='a')){
+    const n=collectionNumber(value)
+    return new Color(key==='r'?n:target.r,key==='g'?n:target.g,key==='b'?n:target.b,key==='a'?n:target.a)
+  }
+  if(target instanceof Rect2&&(key==='position'||key==='size')){
+    const v=checkedValue(value,Vector2)
+    return key==='position'?new Rect2(v,target.size):new Rect2(target.position,v)
+  }
+  if(target instanceof Rect2i&&(key==='position'||key==='size')){
+    const v=checkedValue(value,Vector2i)
+    return key==='position'?new Rect2i(v,target.size):new Rect2i(target.position,v)
+  }
+  if(dictionary&&target instanceof Map){dictionarySet(target,key,value);return target}
   if(target instanceof GDObject&&target[alive]){
     for(const [owners,guard] of clauses){
       if(!owners.some(owner=>target instanceof owner))continue
       const checked=fieldValue(value,guard)
       ;(target as unknown as Record<string,unknown>)[key]=checked
-      return
+      return target
     }
   }
   throw TypeError('No linked writable field '+key+' on this receiver')
 }
 export function variantField(target:unknown,key:string,owners:Class[],methods:Class[]=[]){
   if(target instanceof Map)return dictionaryAt(target,key)
+  if(target instanceof Vector2&&(key==='x'||key==='y'))return target[key]
+  if(target instanceof Vector2i&&(key==='x'||key==='y'))return target[key]
+  if(target instanceof Color&&(key==='r'||key==='g'||key==='b'||key==='a'))return target[key]
+  if((target instanceof Rect2||target instanceof Rect2i)&&(key==='position'||key==='size'||key==='end'))return target[key]
   if(target instanceof GDObject&&target[alive]&&owners.some(owner=>target instanceof owner))
     return (target as unknown as Record<string,unknown>)[key]
   if(target instanceof GDObject&&target[alive]&&methods.some(owner=>target instanceof owner))
@@ -167,7 +191,70 @@ export function variantEmpty(target:unknown){
 }
 export function variantLength(target:unknown){
   if(typeof target==='string')return Array.from(target).length
-  throw TypeError('Expected a String for length')
+  if(target instanceof Vector2)return target.length()
+  if(target instanceof Vector2i)return Math.hypot(target.x,target.y)
+  throw TypeError('Expected a String or Vector2 for length')
+}
+export function variantClear(target:unknown){
+  if(target instanceof Map){target.clear();return}
+  if(Array.isArray(target)){target.length=0;return}
+  throw TypeError('Expected an Array or Dictionary for clear')
+}
+export function variantPushBack(target:unknown,value:unknown){
+  if(Array.isArray(target)){target.push(value);return}
+  throw TypeError('Expected an Array for push_back')
+}
+export function variantPushFront(target:unknown,value:unknown){
+  if(Array.isArray(target)){target.unshift(value);return}
+  throw TypeError('Expected an Array for push_front')
+}
+export function variantPopFront(target:unknown){
+  if(Array.isArray(target))return target.length?target.shift():null
+  throw TypeError('Expected an Array for pop_front')
+}
+export function variantPopBack(target:unknown){
+  if(Array.isArray(target))return target.length?target.pop():null
+  throw TypeError('Expected an Array for pop_back')
+}
+export function variantCount(target:unknown,value:unknown){
+  if(Array.isArray(target))return arrayCount(target,value)
+  if(typeof target==='string'&&typeof value==='string'){
+    if(!value)return 0
+    return target.split(value).length-1
+  }
+  throw TypeError('Expected an Array or String for count')
+}
+export function variantErase(target:unknown,value:unknown){
+  if(target instanceof Map)return dictionaryErase(target,value)
+  if(Array.isArray(target)){arrayErase(target,value);return}
+  throw TypeError('Expected an Array or Dictionary for erase')
+}
+export function variantGet(target:unknown,key:unknown,fallback:unknown=null){
+  if(target instanceof Map)return dictionaryGet(target,key,fallback)
+  if(Array.isArray(target))return arrayGet(target,checkedInteger(key))
+  throw TypeError('Expected an Array or Dictionary for get')
+}
+export function variantFind(target:unknown,value:unknown,start=0){
+  if(Array.isArray(target))return arrayFind(target,value,start)
+  if(typeof target==='string'&&typeof value==='string')return target.indexOf(value,start)
+  throw TypeError('Expected an Array or String for find')
+}
+export function variantRemoveAt(target:unknown,index:unknown){
+  if(Array.isArray(target)){arrayRemoveAt(target,checkedInteger(index));return}
+  throw TypeError('Expected an Array for remove_at')
+}
+export function variantReplace(target:unknown,what:unknown,withValue:unknown){
+  if(typeof target==='string'&&typeof what==='string'&&typeof withValue==='string')
+    return what?target.split(what).join(withValue):target
+  throw TypeError('Expected String operands for replace')
+}
+export function variantShuffle(target:unknown){
+  if(Array.isArray(target)){arrayShuffle(target);return}
+  throw TypeError('Expected an Array for shuffle')
+}
+export function variantPickRandom(target:unknown){
+  if(Array.isArray(target))return arrayPickRandom(target)
+  throw TypeError('Expected an Array for pick_random')
 }
 export function packedStrings(value:unknown):string[]{return markPacked(collectionArray(value).map(checkedString),34)}
 export function collectionArray(value:unknown):List{
@@ -179,7 +266,10 @@ export function collectionArray(value:unknown):List{
 export function collectionIteration(value:unknown):Iterable<unknown>{
   if(value instanceof Map)return value.keys()
   if(Array.isArray(value)||typeof value==='string')return value
-  throw TypeError('Expected an Array, Dictionary or String to iterate')
+  if(typeof value==='number'&&Number.isSafeInteger(value)){
+    return (function*(){for(let i=0;i<value;i++)yield i})()
+  }
+  throw TypeError('Expected an Array, Dictionary, String or int to iterate')
 }
 export function collectionDictionary(value:unknown):Dict{
   if(!(value instanceof Map))throw TypeError('Expected a Dictionary')
@@ -213,22 +303,28 @@ export function variantArithmetic(a:unknown,b:unknown,op:'+'|'-'|'*'|'/'){
       if(op==='+')return a.plus(b)
       if(op==='-')return a.minus(b)
       if(op==='*')return new Vector2(a.x*b.x,a.y*b.y)
+      if(op==='/'&&b.x!==0&&b.y!==0)return new Vector2(a.x/b.x,a.y/b.y)
     }
     if(typeof b==='number'&&op==='*')return a.times(b)
     if(typeof b==='number'&&op==='/'&&b!==0)
       return new Vector2(a.x/Math.fround(b),a.y/Math.fround(b))
   }
+  if(a instanceof Vector2i){
+    if(b instanceof Vector2i){
+      if(op==='+')return a.plus(b)
+      if(op==='-')return a.minus(b)
+      if(op==='*')return new Vector2i(a.x*b.x,a.y*b.y)
+    }
+    if(typeof b==='number'&&op==='*')return a.times(b)
+  }
   if(b instanceof Vector2&&typeof a==='number'&&op==='*')return b.times(a)
+  if(b instanceof Vector2i&&typeof a==='number'&&op==='*')return b.times(a)
   throw TypeError('Unsupported Variant arithmetic operands')
 }
 export function variantDivideInteger(value:unknown,divisor:number){
-  if(typeof value==='number'&&Number.isInteger(value))
-    throw TypeError('Cannot infer integer versus real division after Variant type erasure')
   return variantArithmetic(value,safeInteger(divisor),'/')
 }
 export function variantDivide(a:unknown,b:unknown){
-  if(typeof a==='number'&&typeof b==='number'&&Number.isInteger(a)&&Number.isInteger(b)&&a%b!==0)
-    throw TypeError('Ambiguous integer versus float division in Variant operands')
   return variantArithmetic(a,b,'/')
 }
 export function variantRemainder(a:unknown,b:unknown){
@@ -294,7 +390,9 @@ export function variantDuplicate(target:unknown,deep=false):unknown{
   if(typeof deep!=='boolean')throw TypeError('Expected bool for duplicate')
   if(target instanceof Map)return dictionaryDuplicate(target,deep)
   if(Array.isArray(target))return arrayDuplicate(target,deep)
-  throw TypeError('Expected an Array or Dictionary for duplicate')
+  if(target&&typeof target==='object'&&typeof (target as {duplicate?:unknown}).duplicate==='function')
+    return (target as {duplicate(d?:boolean):unknown}).duplicate(deep)
+  throw TypeError('Expected an Array, Dictionary or Resource for duplicate')
 }
 function equal(a:unknown,b:unknown,depth=0):boolean{
   if(a===b)return true
@@ -386,6 +484,58 @@ export function dictionaryFindKey(d:Dict,value:unknown){
   return null
 }
 export function arrayFront(a:List){return arrayAt(a,0)}
+export function arrayShuffle(a:List){
+  for(let i=a.length-1;i>0;i--){
+    const j=Math.floor(Math.random()*(i+1))
+    const tmp=a[i];a[i]=a[j];a[j]=tmp
+  }
+}
+export function arrayPickRandom(a:List){
+  if(!a.length)return null
+  return a[Math.floor(Math.random()*a.length)]
+}
+export function arrayCount(a:List,value:unknown){
+  let n=0
+  for(let i=0;i<a.length;i++)if(equal(a[i],value))n++
+  return n
+}
+export function arrayReverse(a:List){a.reverse()}
+export function arraySort(a:List){
+  a.sort((x,y)=>{
+    if(typeof x==='number'&&typeof y==='number')return x-y
+    if(typeof x==='string'&&typeof y==='string')return x<y?-1:x>y?1:0
+    return 0
+  })
+}
+export function arrayMax(a:List){
+  if(!a.length)return null
+  let best=a[0]
+  for(let i=1;i<a.length;i++)if((a[i] as number)>(best as number))best=a[i]
+  return best
+}
+export function arrayMin(a:List){
+  if(!a.length)return null
+  let best=a[0]
+  for(let i=1;i<a.length;i++)if((a[i] as number)<(best as number))best=a[i]
+  return best
+}
+export function arrayResize(a:List,size:number){
+  safeInteger(size)
+  if(size<0)return 1
+  const old=a.length
+  a.length=size
+  for(let i=old;i<size;i++)a[i]=null
+  return 0
+}
+export function arrayFill(a:List,value:unknown){a.fill(value)}
+export function arrayAssign(a:List,other:List){
+  a.length=0
+  for(let i=0;i<other.length;i++)a.push(other[i])
+}
+export function dictionaryHasAll(d:Dict,keys:List){
+  for(const k of collectionArray(keys))if(!dictionaryHas(d,k))return false
+  return true
+}
 export function arrayInsert(a:List,position:number,value:unknown){
   safeInteger(position)
   if(position<0)position+=a.length

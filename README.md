@@ -39,7 +39,16 @@
 ```bash
 npm ci
 npm run test:all
-python -X utf8 build/package_plugin.py --version 1.0.0 --out .work/plugin-dist
+
+# 一键下载官方 Godot 4.8 + 生成 extension_api.json 并从源码构建自定义 Recorder（本地与 CI 统一入口）
+npm run setup:tools           # 等价于先跑 npm run setup:godot 再跑 npm run build:recorder
+# 若缺失 Python 依赖（scons / zstandard），可追加自动安装参数：
+python -X utf8 build/setup_tools.py recorder --install-deps
+
+# 打包 Godot 插件（轻量包 / 含 Recorder 一体包）并运行四端导出冒烟测试
+npm run build:plugin
+npm run build:plugin:full
+npm run test:smoke
 ```
 
 ## 目录结构

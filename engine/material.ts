@@ -53,4 +53,8 @@ export class CanvasItemMaterial extends Material {
   }
   get_blend_mode(){return this.blend_mode}
   set_blend_mode(mode:number){this.blend_mode=mode}
+  duplicate(_subresources=false):CanvasItemMaterial{
+    return new CanvasItemMaterial(this.#mode,'',this.#light,
+      this.particles_animation?[this.#columns,this.#rows,this.particles_anim_loop]:null)
+  }
 }

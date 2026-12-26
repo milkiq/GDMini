@@ -4,8 +4,12 @@ extends RefCounted
 # resource factories or place a source font in the runtime catalog.
 const SUPPORTED = {
     "Label": ["font", "font_size", "font_color", "line_spacing", "paragraph_spacing",
-        "font_outline_color", "outline_size"],
-    "RichTextLabel": ["normal_font", "normal_font_size", "default_color", "line_separation"],
+        "font_outline_color", "outline_size", "font_shadow_color",
+        "shadow_offset_x", "shadow_offset_y", "shadow_outline_size"],
+    "RichTextLabel": ["normal_font", "normal_font_size", "default_color", "line_separation",
+        "font_outline_color", "outline_size", "font_shadow_color",
+        "shadow_offset_x", "shadow_offset_y", "shadow_outline_size",
+        "text_highlight_h_padding", "text_highlight_v_padding"],
     "Button": ["font", "font_size", "font_color", "font_pressed_color", "font_disabled_color",
         "font_hover_color", "normal", "pressed", "disabled", "hover", "focus"],
     "Panel": ["panel"],
@@ -184,7 +188,7 @@ func property(reader,item,key,value,loc):
         reader.problem(loc+"."+key,"unsupported theme override")
         return true
     if kind == "RichTextLabel":
-        name = RICH_NAMES[name]
+        name = RICH_NAMES.get(name, name)
     if not item.has("ui"):
         item.ui = {}
     var field = loc+"."+key

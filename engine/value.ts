@@ -37,6 +37,7 @@ export function rectGrowIndividual(r:Rect2,left:number,top:number,right:number,b
   const start=new Vector2(left,top)
   return new Rect2(r.position.minus(start),r.size.plus(start.plus(new Vector2(right,bottom))))
 }
+export function rectGrow(r:Rect2,amount:number){return rectGrowIndividual(r,amount,amount,amount,amount)}
 export function rectCenter(r:Rect2){return r.position.plus(r.size.times(.5))}
 export function vectorAspect(v:Vector2|Vector2i){return f(f(v.x)/f(v.y))}
 
@@ -56,6 +57,10 @@ export function vectorRotated(v:Vector2,angle:number){
   return new Vector2(f(v.x*c)-f(v.y*s),f(v.x*s)+f(v.y*c))
 }
 export function vectorLerp(v:Vector2,b:Vector2,t:number){return v.plus(b.minus(v).times(t))}
+export function vectorMin(v:Vector2,b:Vector2){return new Vector2(Math.min(v.x,b.x),Math.min(v.y,b.y))}
+export function vectorMax(v:Vector2,b:Vector2){return new Vector2(Math.max(v.x,b.x),Math.max(v.y,b.y))}
+export function vectoriMin(v:Vector2i,b:Vector2i){return new Vector2i(Math.min(v.x,b.x),Math.min(v.y,b.y))}
+export function vectoriMax(v:Vector2i,b:Vector2i){return new Vector2i(Math.max(v.x,b.x),Math.max(v.y,b.y))}
 // Four-component data also occurs in 2D margins and camera limits.
 export class Vector3 {
   constructor(readonly x=0,readonly y=0,readonly z=0){

@@ -33,7 +33,22 @@ export class Engine{
   #singletons=new Map<string,GDObject>()
   #jitter:number
   #loop:unknown=null
+  #fps=60
+  #fpsAccum=0
+  #fpsFrames=0
   constructor(jitter=0.5,private readonly version?:readonly (readonly [string,string|number])[]){this.#jitter=jitter}
+  recordDelta(dt:number){
+    if(!(dt>0))return
+    this.#fpsAccum+=dt
+    this.#fpsFrames++
+    if(this.#fpsAccum>=0.25){
+      this.#fps=this.#fpsFrames/this.#fpsAccum
+      this.#fpsAccum=0;this.#fpsFrames=0
+    }else if(this.#fpsFrames===1&&this.#fps===60){
+      this.#fps=Math.min(1000,1/dt)
+    }
+  }
+  get_frames_per_second(){return this.#fps}
   attachMainLoop(loop:unknown){
     if(this.#loop!==null)throw Error('A game can own only one main loop')
     this.#loop=loop
@@ -97,8 +112,94 @@ export class ProjectSettings{
 }
 
 export const cos=Math.cos,sin=Math.sin,abs=Math.abs,absf=Math.abs,absi=Math.abs
+export const sqrt=Math.sqrt,asin=Math.asin,acos=Math.acos,atan=Math.atan,atan2=Math.atan2,exp=Math.exp,log=Math.log
 export const maxf=Math.max,maxi=Math.max,minf=Math.min,mini=Math.min
 export const max=Math.max,min=Math.min,pow=Math.pow
+export function fmod(x:number,y:number){return x%y}
+export function signf(x:number){return Math.sign(x)}
+export function signi(x:number){return Math.sign(safeInteger(x))||0}
+export function sign(x:unknown){
+  if(typeof x==='number')return Math.sign(x)||0
+  if(x instanceof Vector2)return new Vector2(Math.sign(x.x)||0,Math.sign(x.y)||0)
+  if(x instanceof Vector2i)return new Vector2i(Math.sign(x.x)||0,Math.sign(x.y)||0)
+  throw TypeError('Expected a number or Vector2 for sign')
+}
+export function floor(x:unknown){
+  if(typeof x==='number')return Math.floor(x)
+  if(x instanceof Vector2)return new Vector2(Math.floor(x.x),Math.floor(x.y))
+  throw TypeError('Expected a number or Vector2 for floor')
+}
+export function ceil(x:unknown){
+  if(typeof x==='number')return Math.ceil(x)
+  if(x instanceof Vector2)return new Vector2(Math.ceil(x.x),Math.ceil(x.y))
+  throw TypeError('Expected a number or Vector2 for ceil')
+}
+export function round(x:unknown){
+  const r=(n:number)=>n<0?-Math.round(-n):Math.round(n)
+  if(typeof x==='number')return r(x)
+  if(x instanceof Vector2)return new Vector2(r(x.x),r(x.y))
+  throw TypeError('Expected a number or Vector2 for round')
+}
+export function snapped(x:unknown,step:unknown){
+  const snap=(a:number,s:number)=>s!==0?Math.floor(a/s+0.5)*s:a
+  if(typeof x==='number'&&typeof step==='number')return snap(x,step)
+  if(x instanceof Vector2&&step instanceof Vector2)return new Vector2(snap(x.x,step.x),snap(x.y,step.y))
+  if(x instanceof Vector2i&&step instanceof Vector2i)return new Vector2i(snap(x.x,step.x),snap(x.y,step.y))
+  throw TypeError('Unsupported snapped operands')
+}
+export function deg_to_rad(deg:number){return deg*Math.PI/180}
+export function rad_to_deg(rad:number){return rad*180/Math.PI}
+export function is_equal_approx(a:number,b:number){
+  if(a===b)return true
+  const tol=Math.max(1e-5,1e-5*Math.abs(a))
+  return Math.abs(a-b)<tol
+}
+export function is_zero_approx(x:number){return Math.abs(x)<1e-5}
+export class OS {
+  readonly #features:Set<string>
+  constructor(features:readonly string[]=[]){this.#features=new Set(features)}
+  has_feature(tag:string){return this.#features.has(tag)}
+  get_name(){return this.#features.has('ios')?'iOS':this.#features.has('android')?'Android':this.#features.has('web')?'Web':'MiniGame'}
+}
+const _jsonParse=JSON.parse,_jsonStringify=JSON.stringify
+function toGodotJson(v:unknown):unknown{
+  if(v===null||typeof v!=='object')return v
+  if(Array.isArray(v))return v.map(toGodotJson)
+  const m=new Map<unknown,unknown>()
+  for(const [k,val] of Object.entries(v as Record<string,unknown>))m.set(k,toGodotJson(val))
+  return m
+}
+function fromGodotJson(v:unknown):unknown{
+  if(v===null||typeof v!=='object')return v
+  if(Array.isArray(v))return v.map(fromGodotJson)
+  if(v instanceof Map){
+    const obj:Record<string,unknown>={}
+    for(const [k,val] of v)obj[String(k)]=fromGodotJson(val)
+    return obj
+  }
+  return v
+}
+export class GDJSON {
+  static parse_string(text:string):unknown{
+    if(typeof text!=='string')return null
+    try{return toGodotJson(_jsonParse(text))}catch{return null}
+  }
+  static stringify(data:unknown,indent='',sort_keys=false,_full_precision=true):string{
+    const conv=(v:unknown):unknown=>{
+      if(v===null||typeof v!=='object')return v
+      if(Array.isArray(v))return v.map(conv)
+      if(v instanceof Map){
+        const keys=Array.from(v.keys()).map(String)
+        if(sort_keys)keys.sort()
+        const obj:Record<string,unknown>={}
+        for(const k of keys)obj[k]=conv(v.get(k))
+        return obj
+      }
+      return fromGodotJson(v)
+    }
+    return _jsonStringify(conv(data),null,indent||undefined)??''
+  }
+}
 export function floori(n:number){return safeInteger(Math.floor(n))}
 export function roundi(n:number){return safeInteger(n<0?-Math.round(-n):Math.round(n))||0}
 export function clampf(n:number,lo:number,hi:number){return n<lo?lo:n>hi?hi:n}
@@ -138,20 +239,50 @@ export function stringIsEmpty(value:string){return !value.length}
 export function stringReplace(value:string,what:string,withValue:string){
   return what?value.split(what).join(withValue):value
 }
+function formatToken(field:string,value:unknown):string{
+  if(field==='%s')return str(value)
+  if(field.endsWith('f')){
+    const n=typeof value==='number'?value:Number(value)
+    if(!Number.isFinite(n))throw TypeError('Expected a float format argument')
+    const m=/^\.(\d+)f$/.exec(field.slice(1))
+    const m2=/^%0?(\d*)\.?(\d*)f$/.exec(field)
+    const decimals=m?Number(m[1]):(m2&&m2[2]!==''?Number(m2[2]):6)
+    let out=n.toFixed(decimals)
+    if(m2&&m2[1]){const w=Number(m2[1]);const pad=field.startsWith('%0')?'0':' ';if(out.length<w)out=pad.repeat(w-out.length)+out}
+    return out
+  }
+  if(field.endsWith('d')||field.endsWith('i')){
+    const n=typeof value==='number'&&Number.isFinite(value)?Math.trunc(value):NaN
+    if(!Number.isSafeInteger(n))throw TypeError('Expected an integer format argument')
+    let out=String(n)
+    const m=/^%(0?)(\d+)[di]$/.exec(field)
+    if(m){const w=Number(m[2]),pad=m[1]||' ';if(out.length<w)out=pad.repeat(w-out.length)+out}
+    return out
+  }
+  return str(value)
+}
 export function formatText(format:string,value:string){
   if(typeof value!=='string')throw TypeError('Expected a String')
   return format.replace(/%%|%s/g,field=>field==='%%'?'%':value)
 }
+export function formatSingle(format:string,value:unknown){
+  if(Array.isArray(value))return formatValues(format,value)
+  let used=false
+  const result=format.replace(/%%|%[-+0 #]*\d*(?:\.\d+)?[sdif]/g,field=>{
+    if(field==='%%')return '%'
+    if(used)throw RangeError('Missing format argument')
+    used=true
+    return formatToken(field,value)
+  })
+  return result
+}
 export function formatValues(format:string,values:readonly unknown[]){
   if(!Array.isArray(values))throw TypeError('Expected format arguments')
   let index=0
-  const result=format.replace(/%%|%d|%s/g,field=>{
+  const result=format.replace(/%%|%[-+0 #]*\d*(?:\.\d+)?[sdif]/g,field=>{
     if(field==='%%')return '%'
     if(index===values.length)throw RangeError('Missing format argument')
-    const value=values[index++]
-    if(field==='%s')return str(value)
-    if(!Number.isSafeInteger(value))throw TypeError('Expected an integer format argument')
-    return String(value)
+    return formatToken(field,values[index++])
   })
   if(index!==values.length)throw RangeError('Unused format arguments')
   return result

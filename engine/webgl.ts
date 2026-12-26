@@ -46,15 +46,19 @@ export interface WebGL2Surface<Image> {
   useProgram(program:Handle|null):void
   getUniformLocation(program:Handle,name:string):Handle|null
   uniform2f(location:Handle,x:number,y:number):void
-  createVertexArray():Handle|null
-  bindVertexArray(vao:Handle|null):void
-  deleteVertexArray(vao:Handle):void
+  bindAttribLocation?(program:Handle,index:number,name:string):void
+  createVertexArray?():Handle|null
+  bindVertexArray?(vao:Handle|null):void
+  deleteVertexArray?(vao:Handle):void
+  getExtension?(name:string):unknown
+  texStorage2D?(target:number,levels:number,format:number,w:number,h:number):void
   createBuffer():Handle|null
   deleteBuffer(buffer:Handle):void
   bindBuffer(target:number,buffer:Handle|null):void
   bufferData(target:number,bytes:number,usage:number):void
   bufferSubData(target:number,offset:number,data:Float32Array):void
   enableVertexAttribArray(index:number):void
+  disableVertexAttribArray?(index:number):void
   vertexAttribPointer(index:number,size:number,type:number,normalized:boolean,stride:number,offset:number):void
   createTexture():Handle|null
   activeTexture(unit:number):void
@@ -107,6 +111,35 @@ void main(){
   result=vec4(min(s.rgb*tint.rgb,vec3(s.a)),s.a)*clamp(tint.a,0.,1.);
   ${typeof GDMINI_MASKS==='undefined'||GDMINI_MASKS?'if(maskOn)result=texelFetch(maskImage,ivec2(gl_FragCoord.xy),0)*result.a;':''}
 }`
+const vertex1=`attribute vec4 positionUV;
+attribute vec4 color;
+attribute vec4 clipUV;
+uniform vec2 scale;
+varying vec2 uv;
+varying vec4 tint;
+varying vec4 limits;
+void main(){
+  gl_Position=vec4(positionUV.xy*scale+vec2(-1.,1.),0.,1.);
+  uv=positionUV.zw;
+  tint=color;
+  limits=clipUV;
+}`
+const fragment1=`#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform sampler2D sprite;
+${typeof GDMINI_MASKS==='undefined'||GDMINI_MASKS?'uniform sampler2D maskImage; uniform bool maskOn; uniform vec2 maskInvSize;':''}
+varying vec2 uv;
+varying vec4 tint;
+varying vec4 limits;
+void main(){
+  vec4 s=texture2D(sprite,clamp(uv,limits.xy,limits.zw));
+  vec4 result=vec4(min(s.rgb*tint.rgb,vec3(s.a)),s.a)*clamp(tint.a,0.,1.);
+  ${typeof GDMINI_MASKS==='undefined'||GDMINI_MASKS?'if(maskOn)result=texture2D(maskImage,gl_FragCoord.xy*maskInvSize)*result.a;':''}
+  gl_FragColor=result;
+}`
 
 const stride=12, maxVertices=6*1024
 const whiteColor={r:1,g:1,b:1,a:1}
@@ -115,7 +148,8 @@ type Source={width:number;height:number}
 declare const GDMINI_GRADIENT_TEXTURE:boolean
 const liveImages=typeof GDMINI_GRADIENT_TEXTURE==='undefined'||GDMINI_GRADIENT_TEXTURE
 type Resident={id:Handle;w:number;h:number;filter:number;owner?:string;pixels?:RuntimePixels}
-type Gpu={program:Handle;scale:Handle;buffer:Handle;vao:Handle;white:Resident;maxSize:number;bytes:number;subpixel?:number}
+type VaoExt={createVertexArrayOES():Handle|null;bindVertexArrayOES(vao:Handle|null):void;deleteVertexArrayOES(vao:Handle):void}
+type Gpu={program:Handle;scale:Handle;buffer:Handle;vao?:Handle;vaoExt?:VaoExt;gl2:boolean;white:Resident;maxSize:number;bytes:number;subpixel?:number}
 export type WebGL2Stats=Readonly<{
   drawCalls:number;vertices:number;triangles:number;uploads:number
   textures:number;textureBytes:number;bufferBytes:number
@@ -141,7 +175,23 @@ function upload<Image>(g:WebGL2Surface<Image>,source?:Image & Source):Resident{
   }catch(error){g.deleteTexture(id);throw error}
 }
 
+function bindAttribs<Image>(g:WebGL2Surface<Image>,gpu:Gpu){
+  if(gpu.gl2){g.bindVertexArray!(gpu.vao!);return}
+  if(gpu.vaoExt&&gpu.vao){gpu.vaoExt.bindVertexArrayOES(gpu.vao);return}
+  g.bindBuffer(g.ARRAY_BUFFER,gpu.buffer)
+  for(let i=0;i<3;i++){
+    g.enableVertexAttribArray(i)
+    g.vertexAttribPointer(i,4,g.FLOAT,false,stride*4,i*16)
+  }
+}
+function unbindAttribs<Image>(g:WebGL2Surface<Image>,gpu:Gpu){
+  if(gpu.gl2)g.bindVertexArray!(null)
+  else if(gpu.vaoExt)gpu.vaoExt.bindVertexArrayOES(null)
+}
+
 function initialize<Image>(g:WebGL2Surface<Image>):Gpu{
+  const gl2=typeof g.createVertexArray==='function'&&typeof g.texStorage2D==='function'
+  const vaoExt=!gl2?(g.getExtension?.('OES_vertex_array_object') as VaoExt|null|undefined)??undefined:undefined
   const program=allocated(g.createProgram())
   let vao:Handle|undefined,buffer:Handle|undefined
   function attach(type:number,source:string){
@@ -154,28 +204,44 @@ function initialize<Image>(g:WebGL2Surface<Image>):Gpu{
     }finally{g.deleteShader(shader)}
   }
   try{
-    attach(g.VERTEX_SHADER,vertex)
-    attach(g.FRAGMENT_SHADER,fragment)
+    attach(g.VERTEX_SHADER,gl2?vertex:vertex1)
+    attach(g.FRAGMENT_SHADER,gl2?fragment:fragment1)
+    if(!gl2){
+      g.bindAttribLocation?.(program,0,'positionUV')
+      g.bindAttribLocation?.(program,1,'color')
+      g.bindAttribLocation?.(program,2,'clipUV')
+    }
     g.linkProgram(program)
     if(!g.getProgramParameter(program,g.LINK_STATUS))throw Error('WebGL2 link: '+g.getProgramInfoLog(program))
     const scale=allocated(g.getUniformLocation(program,'scale'))
-    vao=allocated(g.createVertexArray())
     buffer=allocated(g.createBuffer())
-    g.bindVertexArray(vao)
-    g.bindBuffer(g.ARRAY_BUFFER,buffer)
-    for(let i=0;i<3;i++){
-      g.enableVertexAttribArray(i)
-      g.vertexAttribPointer(i,4,g.FLOAT,false,stride*4,i*16)
+    if(gl2){
+      vao=allocated(g.createVertexArray!())
+      g.bindVertexArray!(vao)
+      g.bindBuffer(g.ARRAY_BUFFER,buffer)
+      for(let i=0;i<3;i++){
+        g.enableVertexAttribArray(i)
+        g.vertexAttribPointer(i,4,g.FLOAT,false,stride*4,i*16)
+      }
+      g.bindVertexArray!(null)
+    }else if(vaoExt){
+      vao=allocated(vaoExt.createVertexArrayOES())
+      vaoExt.bindVertexArrayOES(vao)
+      g.bindBuffer(g.ARRAY_BUFFER,buffer)
+      for(let i=0;i<3;i++){
+        g.enableVertexAttribArray(i)
+        g.vertexAttribPointer(i,4,g.FLOAT,false,stride*4,i*16)
+      }
+      vaoExt.bindVertexArrayOES(null)
     }
-    g.bindVertexArray(null)
     g.activeTexture(g.TEXTURE0)
     const maxSize=Number(g.getParameter(g.MAX_TEXTURE_SIZE))
-    const gpu:Gpu={program,scale,vao,buffer,maxSize,bytes:0,white:upload(g)}
+    const gpu:Gpu={program,scale,vao,vaoExt,gl2,buffer,maxSize,bytes:0,white:upload(g)}
     if(lineMeshes)gpu.subpixel=2**-Math.max(4,Math.min(16,Number(g.SUBPIXEL_BITS&&g.getParameter(g.SUBPIXEL_BITS))||8))
     return gpu
   }catch(error){
     if(buffer)g.deleteBuffer(buffer)
-    if(vao)g.deleteVertexArray(vao)
+    if(vao){if(gl2)g.deleteVertexArray!(vao);else vaoExt?.deleteVertexArrayOES(vao)}
     g.deleteProgram(program)
     throw error
   }
@@ -288,7 +354,7 @@ export class WebGL2Renderer<Image>{
       for(const t of this.images.values())g.deleteTexture(t.id)
       g.deleteTexture(resources.white.id)
       g.deleteBuffer(resources.buffer)
-      g.deleteVertexArray(resources.vao)
+      if(resources.vao){if(resources.gl2)g.deleteVertexArray!(resources.vao);else resources.vaoExt?.deleteVertexArrayOES(resources.vao)}
       g.useProgram(null)
       g.deleteProgram(resources.program)
     }
@@ -399,7 +465,7 @@ export class WebGL2Renderer<Image>{
     g.enable(g.BLEND);g.blendEquation(g.FUNC_ADD);g.blendFunc(g.ONE,g.ONE_MINUS_SRC_ALPHA)
     g.activeTexture(g.TEXTURE0)
     g.useProgram(gpu.program);g.uniform2f(gpu.scale,2/width,-2/height)
-    g.bindVertexArray(gpu.vao);g.bindBuffer(g.ARRAY_BUFFER,gpu.buffer)
+    bindAttribs(g,gpu);g.bindBuffer(g.ARRAY_BUFFER,gpu.buffer)
     let tex=gpu.white,filter=g.NEAREST,clipLeft=left,clipTop=top,clipBottom=bottom,clipRight=right
     let data=this.buffer,n=0
     let additive=false
@@ -424,7 +490,7 @@ export class WebGL2Renderer<Image>{
       g.bufferSubData(g.ARRAY_BUFFER,0,data.subarray(0,n*stride))
       // CanvasTextures can share an image while requiring different wrap.
       // Restore the resident texture before a sprite or a surface reuses it.
-      if(lineMeshes&&repeat){
+      if(lineMeshes&&repeat&&(gpu.gl2||((tex.w&(tex.w-1))===0&&(tex.h&(tex.h-1))===0))){
         wrap(g.REPEAT)
         try{g.drawArrays(g.TRIANGLES,0,n)}finally{wrap(g.CLAMP_TO_EDGE)}
       }else g.drawArrays(g.TRIANGLES,0,n)
@@ -563,18 +629,22 @@ export class WebGL2Renderer<Image>{
           }
           const effects=this.effects
           const flip=!!(subviews&&texture&&this.targets?.get(texture.asset))
+          if(!gpu.gl2)unbindAttribs(g,gpu)
           try{
             effects.draw(item.effect,width,height,[xx,xy,yx,yy,ox,oy],[x,y,dx,dy],[u,v,endU-u,endV-v],
               [color.r,color.g,color.b,color.a],tex,filter,snap,flip,k=>this.texture(k,gpu.maxSize),gpu.white,
               k=>!!(subviews&&this.targets?.get(k.asset)),[left,top,right-left,bottom-top])
             ++this.draws;this.vertices+=6
-          }finally{g.useProgram(gpu.program)}
+          }finally{
+            g.useProgram(gpu.program)
+            if(!gpu.gl2){bindAttribs(g,gpu);g.bindBuffer(g.ARRAY_BUFFER,gpu.buffer);tex.filter=0}
+          }
           continue
         }
         vertexAt(x,y,u,v);vertexAt(x+dx,y,endU,v);vertexAt(x+dx,y+dy,endU,endV)
         vertexAt(x,y,u,v);vertexAt(x+dx,y+dy,endU,endV);vertexAt(x,y+dy,u,endV)
       }
     }
-    try{paint(items);flush()}finally{g.bindVertexArray(null)}
+    try{paint(items);flush()}finally{unbindAttribs(g,gpu)}
   }
 }

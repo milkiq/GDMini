@@ -51,8 +51,11 @@ export class Window extends Viewport {
     const display=this[canvasViewport].display
     return display?new Vector2i(display.pixelWidth,display.pixelHeight):super.get_size()
   }
-  get position(){return new Vector2i()}
+  #pos=new Vector2i()
+  get position(){return this.#pos}
+  set position(v:Vector2i){this.#pos=v}
   get_position(){return this.position}
+  set_position(v:Vector2i){this.position=v}
   get size(){return this.get_size()}
 }
 

@@ -5,7 +5,7 @@
     "Node":{
       "virtuals":"_unhandled_input _get_configuration_warnings",
       "properties":"process_mode owner unique_name_in_owner physics_interpolation_mode",
-      "methods":"duplicate update_configuration_warnings set_process_unhandled_input is_processing_unhandled_input set_process_mode get_process_mode can_process set_owner get_owner set_unique_name_in_owner is_unique_name_in_owner add_to_group remove_from_group is_in_group get_groups has_node get_children get_index move_child is_ancestor_of find_child find_parent get_path get_path_to reparent get_physics_interpolation_mode set_physics_interpolation_mode is_physics_interpolated is_physics_interpolated_and_enabled reset_physics_interpolation get_viewport get_window"
+      "methods":"duplicate update_configuration_warnings set_process_unhandled_input is_processing_unhandled_input set_process_mode get_process_mode can_process set_owner get_owner set_unique_name_in_owner is_unique_name_in_owner add_to_group remove_from_group is_in_group get_groups has_node get_children get_index move_child is_ancestor_of find_child find_parent get_path get_path_to reparent get_physics_interpolation_mode set_physics_interpolation_mode is_physics_interpolated is_physics_interpolated_and_enabled reset_physics_interpolation get_viewport get_window get_process_delta_time get_physics_process_delta_time add_sibling"
     }
   }
 }

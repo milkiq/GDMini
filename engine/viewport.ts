@@ -13,6 +13,8 @@ function dimensions(...n:number[]){
 export class ViewportMapping {
   readonly matrix:Affine
   readonly #back:Affine
+  touchscreen?:boolean
+  platformFeatures?:readonly string[]
   constructor(readonly width:number,readonly height:number,
               readonly pixelWidth:number,readonly pixelHeight:number,readonly aspect:Aspect='keep',integer=false){
     dimensions(width,height,pixelWidth,pixelHeight)
@@ -144,4 +146,5 @@ export class DisplayServer {
     const point=vp.display?.toPixels(vp.mousePosition)??vp.mousePosition
     return new Vector2i(point.x,point.y)
   }
+  is_touchscreen_available(){return !!this.viewport.display?.touchscreen}
 }

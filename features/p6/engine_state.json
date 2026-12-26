@@ -2,6 +2,7 @@
   "id":"engine_state",
   "depends":["script_services"],
   "types":{
-    "Engine":{"abstract":true,"methods":"is_editor_hint get_main_loop get_version_info has_singleton get_singleton register_singleton unregister_singleton get_physics_jitter_fix set_physics_jitter_fix","properties":"physics_jitter_fix"}
+    "Engine":{"abstract":true,"methods":"is_editor_hint get_main_loop get_version_info get_frames_per_second has_singleton get_singleton register_singleton unregister_singleton get_physics_jitter_fix set_physics_jitter_fix","properties":"physics_jitter_fix"},
+    "OS":{"abstract":true,"methods":"has_feature get_name"}
   }
 }

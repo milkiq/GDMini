@@ -10,7 +10,7 @@ export interface MotionQuery2D {
 }
 export interface Services {
   jitter?:number;maxSteps?:number
-  timing?:{readonly physics_jitter_fix:number}
+  timing?:{readonly physics_jitter_fix:number;recordDelta?(delta:number):void}
   physicsInterpolation?:boolean
   emulateMouseFromTouch?:boolean
   emulateTouchFromMouse?:boolean
@@ -38,7 +38,8 @@ export type FrameCommands=DrawCommand[] & {passes?:readonly SurfacePass[]}
 export type TriangleMesh={indices:number[];uv?:Vector2[];colors?:Color[];texture?:Texture}
 export type UniformSpec={name:string;type:'bool'|'int'|'float'|'vec2'|'vec4'|'color'|'sampler2D'
   filter?:'nearest'|'linear'|'linear_mipmap'|'nearest_mipmap';repeat?:boolean;screen?:boolean}
-export type CanvasProgram={vertex:string;fragment:string;common:string;additive:boolean;uniforms:readonly UniformSpec[]}
+export type CanvasVarying={interp?:string;type:string;name:string}
+export type CanvasProgram={vertex:string;fragment:string;common:string;additive:boolean;uniforms:readonly UniformSpec[];varyings?:readonly CanvasVarying[]}
 export type UniformValue=number|boolean|Vector2|Color|{x:number;y:number;z:number;w:number}|Texture|null
 export type CanvasEffect={path:string;program:CanvasProgram;values:ReadonlyMap<string,UniformValue>;time:number}
 export type DrawCommand={transform:Affine;clip?:Bounds;snap?:boolean;z?:number;additive?:true;effect?:CanvasEffect;effectCanvas?:number;
@@ -50,6 +51,7 @@ export type DrawCommand={transform:Affine;clip?:Bounds;snap?:boolean;z?:number;a
 export type ScriptDiagnostic={code:'NULL_RECEIVER'|'NODE_NOT_FOUND'|'NODE_MOVE_CHILD';script:string;method:string;
   line:number;member:string;detail:string}
 export type DisplaySize={width:number;height:number;renderWidth?:number;renderHeight?:number;locale?:string;
+  touchscreen?:boolean;platformFeatures?:readonly string[];
   onScriptError?:(issue:ScriptDiagnostic)=>void}
 export interface PreviewHost {
   audio?: AudioBackend
@@ -92,7 +94,9 @@ abstract class ActionEvent extends BasicEvent {
   is_action_released(name:string,exact_match=false){return !this.is_pressed()&&this.is_action(name,exact_match)}
 }
 const EventBase=(typeof GDMINI_EVENT_ACTIONS==='undefined'||GDMINI_EVENT_ACTIONS?ActionEvent:BasicEvent) as typeof ActionEvent
-export abstract class InputEvent extends EventBase {}
+export abstract class InputEvent extends EventBase {
+  get device():number{return 0}
+}
 export class InputEventKey extends InputEvent {
   readonly canceled=false
   constructor(readonly physical_keycode:number,readonly keycode:number,readonly pressed:boolean,
@@ -122,6 +126,7 @@ export abstract class InputEventMouse extends InputEvent {
   readonly index=-1
   constructor(readonly position:Vector2,readonly button_mask:number,readonly emulated=false,
               readonly global_position=position){super()}
+  override get device():number{return this.emulated?-1:0}
   get_position(){return this.position}
   get_global_position(){return this.global_position}
   get_button_mask(){return this.button_mask}

@@ -114,7 +114,7 @@ export class Renderer2D {
   constructor(readonly viewport?:Viewport2D){}
   collect(root:Node|null,nested=false):FrameCommands{
     if(!root)return []
-    const time=shaders?this.time:0
+    const time=this.time
     const view=this.viewport??(root.is_inside_tree()?root.get_tree().viewport:undefined)
     const camera=view?view.drawTransform(view.canvasTransform):identity
     const base:State={matrix:identity,shown:true,z:0,filter:view?.sampling??'linear'}
@@ -130,7 +130,7 @@ export class Renderer2D {
             throw Error('Unsupported SubViewport update/clear policy')
           service.flushTransforms()
           const renderer=new Renderer2D(service)
-          if(shaders)renderer.time=time
+          renderer.time=time
           const sub=renderer.collect(n,true)
           passes??=[]
           if(sub.passes)passes.push(...sub.passes)
@@ -189,7 +189,7 @@ export class Renderer2D {
       const own=result.length
       if(shown){
         scratch.length=0
-        if(n.drawCommands!==CanvasItem.prototype.drawCommands)n.drawCommands(transform,scratch)
+        if(n.drawCommands!==CanvasItem.prototype.drawCommands)n.drawCommands(transform,scratch,time)
         if(typeof GDMINI_CUSTOM_DRAW==='undefined'||GDMINI_CUSTOM_DRAW)n[customCommands](transform,scratch)
         if(scratch.length){
           const color=tint(inherited,n.self_modulate)

@@ -1,0 +1,18 @@
+{
+  "id": "ui_extra",
+  "depends": ["control", "ui"],
+  "types": {
+    "NinePatchRect": {
+      "constructible": true,
+      "properties": "texture draw_center region_rect patch_margin_left patch_margin_top patch_margin_right patch_margin_bottom axis_stretch_horizontal axis_stretch_vertical"
+    },
+    "Range": {
+      "properties": "min_value max_value step value exp_edit rounded allow_greater allow_lesser",
+      "signals": "value_changed"
+    },
+    "TextureProgressBar": {
+      "constructible": true,
+      "properties": "fill_mode texture_under texture_over texture_progress tint_under tint_over tint_progress nine_patch_stretch"
+    }
+  }
+}

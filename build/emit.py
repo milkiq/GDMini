@@ -51,7 +51,10 @@ def compile_js(ir):
         if not isinstance(val,dict):return q(val)
         if val.get('k')=='Array':return '['+','.join(map(scene_val,val['v']))+']'
         if val.get('k')=='Dictionary':return imp('dictionary')+'('+','.join(scene_val(x) for entry in val['v'] for x in entry)+')'
-        if packaged and val.get('path') in ir.get('catalog',{}):return 'resources.load('+resource_path(val['path'])+')'
+        if packaged and val.get('path') in ir.get('catalog',{}):
+            spec=ir['catalog'][val['path']]
+            load_expr='resources.load('+resource_path(val['path'])+')'
+            return load_expr+'.duplicate()' if spec.get('local') else load_expr
         if val['k']=='Data':return 'packages.data('+q(val['asset'])+')' if 'asset' in val else q(val['v'])
         if val['k']=='PackageValue':
             return imp('decodePackageValue')+'(packages.data('+q(val['asset'])+'),'+q(val['index'])+')'
@@ -146,7 +149,7 @@ def compile_js(ir):
         if k=='singleton' and v['name']=='NavigationServer2D':return imp(v['name'])
         if k=='singleton':return {'Input':'input','InputMap':'inputMap','ResourceLoader':'resources',
                                   'Engine':'scriptEngine','Time':'scriptClock','ProjectSettings':'scriptSettings',
-                                  'DisplayServer':'scriptDisplay','TranslationServer':'scriptLocale'}[v['name']]
+                                  'DisplayServer':'scriptDisplay','TranslationServer':'scriptLocale','OS':'scriptOS'}[v['name']]
         if k=='autoload':return 'project.singleton('+q(v['name'])+')'
         if k=='super':return 'super'
         if k=='field':
@@ -253,6 +256,7 @@ def compile_js(ir):
             arguments=[expr(item) for item in v['args']]
             if v.get('integral'):arguments.append('true')
             if v.get('resource_scope'):arguments.append('resourceScope')
+            if v.get('data_files'):arguments.append('dataFiles')
             if 'node_issue' in v:
                 arguments.append('detail=>reportScriptError({...'+q(v['node_issue'])+',detail})')
             call=expr(v['base'])+'.'+v['name']+'('+', '.join(arguments)+')'
@@ -298,6 +302,7 @@ def compile_js(ir):
                 else:
                     lines.append(space+'for ('+dst+' of '+expr(src)+') {')
                     if item.get('convert'):lines.append(space+'  '+dst+' = '+imp(item['convert'])+'('+dst+');')
+                    if item.get('cast'):lines.append(space+'  '+dst+' = '+imp('checkedCast')+'('+dst+','+constructor(item['cast'])+');')
                 statements(item['body'],space+'  ')
                 lines.append(space+'}')
             elif kind=='while':
@@ -363,9 +368,12 @@ def compile_js(ir):
                       '  }'])
     if random:lines.append('  const random=new '+imp('RandomStream')+'(config.seed);')
     if 'script_time' in services_used:lines.append('  const scriptClock=new '+imp('Time')+'(display?.now?.bind(display));')
+    if ir.get('data_files'):lines.append('const dataFiles='+q(ir['data_files'])+';')
     if 'engine_state' in services_used:
         version=',config.engine_version' if 'engine_version' in cfg else ''
         lines.append('  const scriptEngine=new '+imp('Engine')+'(config.physics_interpolation?0:config.jitter'+version+');')
+        if any(k.startswith('OS.') for k in ir['bindings']):
+            lines.append('  const scriptOS=new '+imp('OS')+'(display?.platformFeatures);')
     if 'project_settings' in services_used:lines.append('  const scriptSettings=new '+imp('ProjectSettings')+'(config);')
     if 'translation' in services_used:lines.append('  const scriptLocale=new '+imp('TranslationServer')+'(display?.locale,config.locale_fallback);')
     if runner=='Game':
@@ -400,9 +408,10 @@ def compile_js(ir):
         script=ir['scripts'][path]
         base=classes[script['parent']] if 'parent' in script else constructor(script['base'])
         scripts.append(resource_key(path)+':'+cls)
-        if any(m['name']=='@static_initializer' for m in script['functions']):
+        if any(m['name']=='@static_initializer' for m in script['functions']) or script.get('static_vars'):
             lines.append('const '+cls+'Slots=[], '+cls+'Init=Symbol();')
-            static_initializers.append('  '+cls+'['+cls+'Init]();')
+            if any(m['name']=='@static_initializer' for m in script['functions']):
+                static_initializers.append('  '+cls+'['+cls+'Init]();')
         # Member addresses in a compiler trace bypass accessors, including
         # during initialization. External property access must use them.
         storage=backing[path]=dict(backing.get(script.get('parent'),{}))
@@ -442,7 +451,7 @@ def compile_js(ir):
                 label='static '+('['+cls+'Init]' if name=='@static_initializer' else name)
             if 'lambda' in m:label=('static ' if static else '')+'#lambda'+str(m['lambda']['id'])
             if 'accessor' in m:label=m['accessor']['mode']+' '+m['accessor']['name']
-            if name=='@implicit_new' and script['base']=='Resource':param='resourcePath=""'
+            if name=='@implicit_new' and script['base'] in ('Resource','RichTextEffect'):param='resourcePath=""'
             if name=='@implicit_new' and script.get('initializer_args'):param='...initArgs'
             lines.append('  '+label+'('+param+') {')
             if m.get('coroutine'):
@@ -453,7 +462,16 @@ def compile_js(ir):
                 lines.append('  }')
                 lines.append('  '+('static ' if static else '')+'*'+body+'('+param+') {')
             if name=='@implicit_new':
-                lines.append('    super(resourcePath);' if script['base']=='Resource' else '    super();')
+                lines.append('    super(resourcePath);' if script['base'] in ('Resource','RichTextEffect') else '    super();')
+                inherited=set()
+                anc=script.get('parent')
+                while anc:
+                    inherited.update(ir['scripts'][anc].get('fields',()))
+                    anc=ir['scripts'][anc].get('parent')
+                for field in script.get('fields',()):
+                    if field in inherited:continue
+                    slot='this['+storage[field]+']' if field in storage else 'this.'+field
+                    lines.append('    '+slot+' = null;')
                 for sig in sorted(script.get('signals',{})):
                     lines.append('    this.'+sig+' = new '+imp('Signal')+'(this);')
             if name=='@implicit_ready':lines.append('    super[beforeReady]();')
@@ -641,12 +659,17 @@ def compile_js(ir):
                 fields.append('create:()=>shape'+str(ir['rectangles'][path]['id']))
             elif info['kind']=='Texture2D':
                 image=ir['textures'][path]
-                fields.extend(k+':'+q(v) for k,v in sorted(image.items()) if k!='gradient')
+                fields.extend(k+':'+q(v) for k,v in sorted(image.items()) if k not in ('gradient','gradient1d'))
                 if 'gradient' in image:
                     ramp=image['gradient']
                     args=[q(path),q(image['asset']),q(image['width']),q(image['height']),
                           'resources.load('+resource_path(ramp['path'])+')',q(ramp['shape'])]
                     fields.append('create:()=>new '+imp('GradientTexture2D')+'('+','.join(args)+')')
+                elif 'gradient1d' in image:
+                    ramp=image['gradient1d']
+                    args=[q(path),q(image['asset']),q(image['width']),
+                          'resources.load('+resource_path(ramp['path'])+')']
+                    fields.append('create:()=>new '+imp('GradientTexture1D')+'('+','.join(args)+')')
             definitions.append(resource_key(path)+':{'+','.join(fields)+'}')
         lines.append('  const native={'+','.join(sorted(native))+'},scripts={'+','.join(scripts)+'};')
         if 'duplicate' in ir:

@@ -408,6 +408,23 @@ export class Node extends DuplicateBase {
     this[childOrderChanged]?.()
     if(s.tree)s.tree.attach(child)
   }
+  add_sibling(sibling:Node,force_readable_name=false){
+    const parent=this[state].parent
+    if(!parent)throw Error('Cannot add sibling to a node without a parent')
+    const idx=parent[state].children.indexOf(this)
+    parent.add_child(sibling,force_readable_name)
+    if(idx>=0&&idx+1<parent[state].children.length-1){
+      parent.move_child(sibling,idx+1)
+    }
+  }
+  get_process_delta_time():number{
+    const tree=this[state].tree??this[state].last
+    return tree?tree.processDelta||(1/60):(1/60)
+  }
+  get_physics_process_delta_time():number{
+    const tree=this[state].tree??this[state].last
+    return tree?tree.dt:(1/60)
+  }
   remove_child(child:Node){
     const s=this[state]
     if(s.blocked||child.get_parent()!==this)throw Error('Invalid removal')
@@ -828,7 +845,7 @@ export class SceneTree extends TreeBase {
   #step(physics:boolean,seconds:number,unscaled:number){
     if(this.#phase!=='idle')throw Error('Reentrant scene step')
     if(!Number.isFinite(seconds+unscaled)||seconds<0||unscaled<0)throw Error('Invalid delta')
-    if(!physics)this.#processDelta=seconds
+    if(!physics){this.#processDelta=seconds;this.services.timing?.recordDelta?.(seconds)}
     this.#phase=physics?'physics':'process'
     try {
       this.input.beginStep(physics)
@@ -908,8 +925,9 @@ export class SceneTree extends TreeBase {
           this.#dispatch(new InputEventMouseButton(p,1,event.pressed,event.canceled,true),viewport)
         }
         event=new InputEventScreenTouch(p,event.index,event.pressed,event.canceled,true)
-      }else if(s.emulateMouseFromTouch&&event instanceof InputEventScreenDrag&&event.index===this.#mouseTouch){
-        this.#dispatch(new InputEventMouseMotion(p,event.relative,1,true),viewport)
+      }else if(s.emulateMouseFromTouch&&event instanceof InputEventScreenDrag){
+        if(event.index===this.#mouseTouch)this.#dispatch(new InputEventMouseMotion(p,event.relative,1,true),viewport)
+        event=new InputEventScreenDrag(p,event.index,event.relative,true)
       }else if(s.emulateTouchFromMouse&&event instanceof InputEventMouseButton&&event.button_index===1){
         this.#dispatch(new InputEventScreenTouch(p,0,event.pressed,event.canceled,true),viewport)
       }else if(s.emulateTouchFromMouse&&event instanceof InputEventMouseMotion&&(event.button_mask&1)){

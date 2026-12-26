@@ -29,7 +29,23 @@ export class ResourceScope {
   }
 }
 export class FileAccess {
+  static readonly READ=1
+  #content:string
+  #closed=false
+  constructor(content=''){this.#content=content}
+  get_as_text(_skip_cr=false){return this.#closed?'':this.#content}
+  get_length(){return this.#closed?0:this.#content.length}
+  close(){this.#closed=true}
   static file_exists(path:string,scope:ResourceScope){return scope.exists(path)}
+  static open(path:string,flags:number,files?:Readonly<Record<string,string>>):FileAccess|null{
+    if(flags!==1)throw Error('Only FileAccess.READ is supported in exported builds')
+    if(typeof path!=='string'||!files||!Object.prototype.hasOwnProperty.call(files,path))return null
+    return new FileAccess(files[path])
+  }
+  static get_file_as_string(path:string,files?:Readonly<Record<string,string>>):string{
+    if(typeof path!=='string'||!files||!Object.prototype.hasOwnProperty.call(files,path))return ''
+    return files[path]
+  }
 }
 export class Translation extends Resource{
   readonly #messages:Map<string,string>
@@ -44,6 +60,8 @@ export class Translation extends Resource{
 }
 export class Texture2D extends Resource implements Texture {
   constructor(path='',readonly asset='',readonly width=0,readonly height=0,readonly repeat=0){super(path)}
+  get_width(){return this.width}
+  get_height(){return this.height}
 }
 export class PackedScene<T extends Node=Node> extends Resource {
   constructor(path='',private readonly factory?:()=>T){super(path)}

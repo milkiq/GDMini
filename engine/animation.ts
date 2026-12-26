@@ -30,7 +30,7 @@ export class Animation extends Resource {
          (t.kind==='bezier'&&t.handles?.length!==t.times.length)||
          (t.kind==='method'&&t.args?.length!==t.times.length)||
          (t.kind==='audio'&&t.offsets?.length!==t.times.length)||
-         !t.times.every((s,i)=>s>=0&&Number.isFinite(s)&&(t.kind==='bezier'||s<=length+1e-6)&&(!i||s>t.times[i-1])))
+         !t.times.every((s,i)=>Number.isFinite(s)&&(t.kind==='bezier'||s<=length+1e-6)&&(!i||s>t.times[i-1])))
         throw Error('Invalid animation keys '+t.path)
     }
   }

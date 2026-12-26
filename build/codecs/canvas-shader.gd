@@ -14,7 +14,7 @@ func param(reader,v,loc):
 func encode(reader,v,loc):
     var path = v.resource_path
     var kind = v.get_class()
-    if v.resource_local_to_scene or v.get_script() != null or not path.begins_with("res://"):
+    if v.get_script() != null or not path.begins_with("res://") or (v is Shader and v.resource_local_to_scene):
         reader.problem(loc,"expected a shared, unscripted project shader resource")
         return null
     var ref = {"k":kind,"path":path}
@@ -54,5 +54,8 @@ func encode(reader,v,loc):
                 overrides[key] = p
                 reader.referenced_paths(p,deps)
         deps.sort()
-        reader.catalog[path] = {"kind":kind,"shader":v.shader.resource_path,"parameters":overrides,"dependencies":deps}
+        var spec = {"kind":kind,"shader":v.shader.resource_path,"parameters":overrides,"dependencies":deps}
+        if v.resource_local_to_scene:
+            spec.local = true
+        reader.catalog[path] = spec
     return ref

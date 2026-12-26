@@ -65,7 +65,7 @@ function add(a:PropertyValue,b:PropertyValue):TweenValue{
   if(a instanceof Color&&b instanceof Color)return new Color(a.r+b.r,a.g+b.g,a.b+b.b,a.a+b.a)
   throw TypeError('Tween property mismatch')
 }
-abstract class Tweener extends GDObject {
+export abstract class Tweener extends GDObject {
   readonly finished=new Signal(this)
   protected delay=0
   #done=false

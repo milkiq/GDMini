@@ -8,6 +8,7 @@ type MaskGL=TargetsGL&{
   activeTexture(unit:number):void
   getUniformLocation(program:Handle,name:string):Handle|null
   uniform1i(location:Handle,value:number):void
+  uniform2f?(location:Handle,x:number,y:number):void
   clearColor(r:number,g:number,b:number,a:number):void
   clear(mask:number):void
 }
@@ -19,11 +20,13 @@ type MaskGL=TargetsGL&{
 export class MaskTarget {
   private readonly sampler:Handle
   private readonly enabled:Handle
+  private readonly invSize:Handle|null
   private surface?:{texture:Handle;frame:Handle;width:number;height:number}
   constructor(private readonly g:MaskGL,program:Handle){
     const sampler=g.getUniformLocation(program,'maskImage'),enabled=g.getUniformLocation(program,'maskOn')
     if(!sampler||!enabled)throw Error('Missing WebGL2 clip_children sampler')
     this.sampler=sampler;this.enabled=enabled
+    this.invSize=g.getUniformLocation(program,'maskInvSize')
   }
   get bytes(){return this.surface?4*this.surface.width*this.surface.height:0}
   dispose(){
@@ -48,7 +51,8 @@ export class MaskTarget {
       g.texParameteri(t,g.TEXTURE_MAG_FILTER,g.NEAREST)
       g.texParameteri(t,g.TEXTURE_WRAP_S,g.CLAMP_TO_EDGE)
       g.texParameteri(t,g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE)
-      g.texStorage2D(t,1,g.RGBA8,width,height)
+      if(typeof g.texStorage2D==='function'&&g.RGBA8)g.texStorage2D(t,1,g.RGBA8,width,height)
+      else g.texImage2D(t,0,g.RGBA,width,height,0,g.RGBA,g.UNSIGNED_BYTE,null)
       g.bindTexture(t,null)
       g.bindFramebuffer(g.FRAMEBUFFER,frame)
       g.framebufferTexture2D(g.FRAMEBUFFER,g.COLOR_ATTACHMENT0,t,texture,0)
@@ -78,6 +82,7 @@ export class MaskTarget {
       g.activeTexture(g.TEXTURE0)
       g.uniform1i(this.sampler,1)
       g.uniform1i(this.enabled,1)
+      if(this.invSize&&g.uniform2f)g.uniform2f(this.invSize,1/width,1/height)
       composite()
     }finally{
       g.uniform1i(this.enabled,0)

@@ -4,7 +4,7 @@
   "members":{"Control.mouse_entered":"mouse_input","Control.mouse_exited":"mouse_input","Input.is_mouse_button_pressed":"mouse_input",
              "Node._unhandled_input":"mouse_input","Node.set_process_unhandled_input":"mouse_input","Node.is_processing_unhandled_input":"mouse_input"},
   "types":{
-    "InputEvent":{"abstract":true,"methods":"is_pressed is_canceled is_echo is_action is_action_pressed is_action_released"},
+    "InputEvent":{"abstract":true,"readonly":"device","methods":"is_pressed is_canceled is_echo is_action is_action_pressed is_action_released"},
     "InputEventMouse":{"abstract":true,"readonly":"position global_position button_mask","methods":"get_position get_global_position get_button_mask"},
     "InputEventMouseButton":{"abstract":true,"readonly":"pressed canceled button_index","methods":"get_button_index"},
     "InputEventMouseMotion":{"abstract":true,"readonly":"relative","methods":"get_relative"},

@@ -56,6 +56,13 @@ def static_call(reg,event,args,where,path,name):
               'RESOURCE_SCOPE',where,key,'an explicit project data scope is required')
         reg.scoped_loads.add(where)
         result['resource_scope']=True
+    elif key in ('FileAccess.open','FileAccess.get_file_as_string'):
+        check(args[0]['type'] in ('String','StringName','Variant'),'STATIC_ARGUMENT',where,key)
+        if key=='FileAccess.open':
+            check(len(args)>=2 and (args[1]['type'] in ('int','Variant') or args[1]['type'].startswith('enum::')),'STATIC_ARGUMENT',where,key)
+        result['data_files']=True
+    elif key in ('JSON.parse_string','JSON.stringify'):
+        result['type']='Variant' if key=='JSON.parse_string' else 'String'
     elif key=='Tween.interpolate_value':
         a,b,t,duration,transition,ease=[arg['type'] for arg in args]
         # A JS Number cannot prove whether the caller supplied 2 or 2.0.

@@ -28,11 +28,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: npm ci
-      - run: npm run build
-      - run: node tests/boundaries.mjs
-      - run: node tests/unit.mjs
-      - run: node --test tests/p5_bench.test.cjs
-      - run: python -X utf8 tests/p5_manifest_guards.py
+      - run: npm run test:all
 
   release-win64:
     name: Build Godot Plugin & Publish Release (win64)
@@ -68,98 +64,37 @@ jobs:
         run: |
           npm ci
           npm run build
-          python -m pip install --upgrade pip scons zstandard==0.25.0 pillow
+          python -m pip install --upgrade pip pillow
 
-      - name: Download & verify pinned official Godot 4.8-stable (win64)
+      - name: Setup pinned official Godot 4.8-stable & extension_api.json
         shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path .local/godot-4.8 | Out-Null
-          $zip = ".local/Godot_v4.8-stable_win64.exe.zip"
-          Invoke-WebRequest -Uri "https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_win64.exe.zip" -OutFile $zip
-          $pin = Get-Content build/toolchain.json | ConvertFrom-Json
-          $actual = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-          if ($actual -ne $pin.releases.'Godot_v4.8-stable_win64.exe.zip'.sha256) {
-            throw "Godot 4.8 zip SHA256 mismatch: $actual"
-          }
-          Expand-Archive -Path $zip -DestinationPath .local/godot-4.8 -Force
-          $console = (Resolve-Path ".local/godot-4.8/Godot_v4.8-stable_win64_console.exe").Path
-          Push-Location .local/godot-4.8
-          & $console --headless --dump-extension-api
-          if ($LASTEXITCODE -ne 0) { throw "Godot --dump-extension-api failed with exit code $LASTEXITCODE" }
-          Pop-Location
-          Copy-Item .local/godot-4.8/extension_api.json .local/extension_api.json -Force
+        run: npm run setup:godot
 
       - name: Restore cached custom GDScript Recorder (4.8)
         id: recorder-cache
         uses: actions/cache@v4
         with:
-          path: .local/recorder-out
+          path: .local/recorders
           key: gdmini-recorder-win64-${{ hashFiles('build/toolchain.json', 'build/recorder/**') }}
 
-      - name: Build custom GDScript Recorder from Godot 4.8 source (on cache miss)
+      - name: Build custom GDScript Recorder (on cache miss)
         if: steps.recorder-cache.outputs.cache-hit != 'true'
         shell: pwsh
-        run: |
-          foreach ($dir in @("C:\msys64\mingw64\bin", "C:\ProgramData\mingw64\mingw64\bin", "C:\mingw64\bin")) {
-            if (Test-Path (Join-Path $dir "g++.exe")) {
-              $env:PATH = "$dir;$env:PATH"
-              break
-            }
-          }
-          if (-not (Get-Command g++ -ErrorAction SilentlyContinue)) {
-            throw "MinGW-w64 g++ not found on runner PATH"
-          }
-          g++ --version
-          scons --version
-          $tar = ".local/godot-4.8-stable.tar.xz"
-          Invoke-WebRequest -Uri "https://github.com/godotengine/godot/releases/download/4.8-stable/godot-4.8-stable.tar.xz" -OutFile $tar
-          $pin = Get-Content build/toolchain.json | ConvertFrom-Json
-          $actual = (Get-FileHash $tar -Algorithm SHA256).Hash.ToLower()
-          if ($actual -ne $pin.releases.'godot-4.8-stable.tar.xz'.sha256) {
-            throw "Godot 4.8 source SHA256 mismatch: $actual"
-          }
-          New-Item -ItemType Directory -Force -Path .local/src | Out-Null
-          tar -xf $tar -C .local/src
-          $srcRoot = (Get-ChildItem .local/src -Directory | Select-Object -First 1).FullName
-          if (-not (Test-Path (Join-Path $srcRoot ".git/HEAD"))) {
-            New-Item -ItemType Directory -Force -Path (Join-Path $srcRoot ".git") | Out-Null
-            Set-Content -Path (Join-Path $srcRoot ".git/HEAD") -Value $pin.commit -NoNewline -Encoding ascii
-          }
-          try {
-            python -X utf8 build/recorder/build_tool.py $srcRoot .local/recorder-out
-            if ($LASTEXITCODE -ne 0) { throw "build_tool.py exited with $LASTEXITCODE" }
-          } catch {
-            if (Test-Path ".local/recorder-out/build.log") {
-              Write-Host "=== Tail of recorder build.log ==="
-              Get-Content ".local/recorder-out/build.log" -Tail 120
-            }
-            throw
-          }
+        run: python -X utf8 build/setup_tools.py recorder --install-deps --accept-existing
 
       - name: Assemble Godot Plugin packages (slim, full & standalone recorder)
         shell: pwsh
         run: |
           python -X utf8 build/package_plugin.py `
             --version "${{ steps.meta.outputs.version }}" `
-            --api .local/extension_api.json `
-            --recorder-dir .local/recorder-out `
             --with-recorder `
             --out release-dist
 
-      - name: End-to-end smoke test unpacked full plugin on examples/route-lab
+      - name: End-to-end 4-platform smoke test on unpacked full plugin
         shell: pwsh
         run: |
-          Expand-Archive -Path "release-dist/gdmini-godot-plugin-${{ steps.meta.outputs.tag }}-full-win64.zip" -DestinationPath .work/smoke-plugin -Force
-          $cli = (Resolve-Path ".work/smoke-plugin/addons/gdmini/sdk/build/cli.py").Path
-          $godot = (Resolve-Path ".local/godot-4.8/Godot_v4.8-stable_win64_console.exe").Path
-          python -X utf8 $cli examples/route-lab --godot-exe $godot --target douyin --renderer webgl2 --physics planck --deploy-dir .work/smoke-douyin-planck
-          if ($LASTEXITCODE -ne 0) { throw "Douyin smoke failed" }
-          python -X utf8 $cli examples/route-lab --godot-exe $godot --target wechat --renderer webgl2 --physics rapier --deploy-dir .work/smoke-wechat-rapier
-          if ($LASTEXITCODE -ne 0) { throw "WeChat Rapier smoke failed" }
-          python -X utf8 $cli examples/route-lab --godot-exe $godot --target taptap --renderer webgl2 --physics planck --deploy-dir .work/smoke-taptap
-          if ($LASTEXITCODE -ne 0) { throw "TapTap smoke failed" }
-          python -X utf8 $cli examples/route-lab --godot-exe $godot --target browser --renderer webgl2 --physics planck --deploy-dir .work/smoke-browser
-          if ($LASTEXITCODE -ne 0) { throw "Browser smoke failed" }
+          python -X utf8 build/setup_tools.py smoke `
+            --plugin-zip "release-dist/gdmini-godot-plugin-${{ steps.meta.outputs.tag }}-full-win64.zip"
 
       - name: Publish GitHub Release
         if: github.event_name == 'push'

@@ -78,7 +78,7 @@ def verify_node_paths(scripts,scene,by_path,reg,errors,raw):
                     source=expr['args'][0]
                     key=None;default=None
                     if source.get('helper')=='checkedNodePath':
-                        if expr.get('validated_path') and source['args'][0].get('kind')=='arg':continue
+                        if source['args'][0].get('kind')!='field':continue
                         key=source['args'][0]['name']
                         # Preserve static scene validation for exported paths.
                         # The generated runtime also validates later changes.
@@ -91,8 +91,21 @@ def verify_node_paths(scripts,scene,by_path,reg,errors,raw):
                         if not isinstance(rel,str) or key is not None and (rel.startswith('/') or ':' in rel):
                             errors.append(Unsupported('DYNAMIC_PATH',loc,key or 'get_node','relative exported default required').issue)
                             continue
-                        if rel.startswith('/root/'):continue
+                        if rel=='/root' or rel.startswith('/root/'):continue
                         if not resolve_node(by_path,item,rel):
+                            depth=0 if item['path']=='.' else len(item['path'].split('/'))-1
+                            climbs=0
+                            above_root=False
+                            for seg in rel.split('/'):
+                                if seg=='..':
+                                    climbs+=1
+                                    if climbs>depth:
+                                        above_root=True
+                                        break
+                                elif seg and seg!='.':
+                                    climbs-=1
+                            if above_root and item['source'].split('#',1)[0]!=raw['project']['entry']:
+                                continue
                             if 'path_issue' in expr:
                                 raw.setdefault('warnings',[]).append(dict(code='PARTIAL_NODE_PATH',where=loc,
                                     feature=rel,detail='Absent in '+item['source']+'. The lookup reports NODE_NOT_FOUND and returns null.'))
@@ -429,6 +442,8 @@ def link(project,raw,events,disabled=(),layout=None,rules=None):
             check(numbers(shape,6) and shape[0] in (0,1,2,3) and shape[1] in (0,1,2),
                   'TEXTURE_GRADIENT',res,'expected LDR gradient coordinates')
             textures[res]['gradient']=meta['gradient']
+        if 'gradient1d' in meta:
+            textures[res]['gradient1d']=meta['gradient1d']
     config=display_profile(raw['project']) if 'canvas' in reg.needed else raw['project']
     if config.get('physics_interpolation'):
         reg.feature('physics_interpolation','project.godot/physics/common/physics_interpolation')
@@ -460,6 +475,23 @@ def link(project,raw,events,disabled=(),layout=None,rules=None):
         result['bases']={s['kind']:[t for t in reg.lineage(s['kind']) if t in reg.classes and t not in (s['kind'],'Resource','Object')]
                          for s in raw['catalog'].values()}
     if raw.get('ui'):result['ui']=raw['ui']
+    if any(k.startswith(('FileAccess.open@','FileAccess.get_file_as_string@')) for k in reg.uses):
+        data_files={}
+        proj_root=project.resolve()
+        for row in events:
+            if row.get('path') not in raw['scripts']:continue
+            for ev in row['events']:
+                if ev['op'] not in ('add_or_get_constant','add_local_constant'):continue
+                c=ev.get('constant',{})
+                if c.get('t') in ('String','StringName') and isinstance(c.get('v'),str):
+                    val=c['v']
+                    if val.startswith('res://') and '..' not in val.split('/') and '\\' not in val:
+                        ext=val.rsplit('.',1)[-1].lower() if '.' in val[6:] else ''
+                        if ext in ('json','txt','csv','cfg','ini','xml','dat','md','yaml','yml'):
+                            fp=(proj_root/val[6:]).resolve()
+                            if fp.is_relative_to(proj_root) and fp.is_file():
+                                data_files[val]=fp.read_text('utf-8-sig')
+        if data_files:result['data_files']=data_files
     if raw.get('warnings'):
         warnings={tuple(sorted(w.items())):w for w in raw['warnings']}
         result['warnings']=[warnings[k] for k in sorted(warnings)]

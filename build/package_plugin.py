@@ -122,7 +122,7 @@ def assemble_plugin(stage_addon: Path, version: str, api_path: Path | None,
     copy_dir(
         HOME / 'build',
         sdk / 'build',
-        skip_names=('__pycache__', 'recorder', 'package_plugin.py'),
+        skip_names=('__pycache__', 'recorder', 'package_plugin.py', 'setup_tools.py'),
         skip_suffixes=('.pyc', '.pyo', '.o'),
     )
 

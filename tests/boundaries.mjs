@@ -63,7 +63,7 @@ const allowed={
   shader:['resource','material','value','ports'],effects:['ports','raster'],
   noise:['resource','value'],
   colorstatic:['value'],
-  font:['value','ports'],label:['control','value','font','ports'],
+  font:['value','ports','affine'],label:['control','value','font','ports','affine','resource','object'],
   audio:['tree','canvas','object','resource','audioport'],
   pathfinding:['value','object'],
   particles:['canvas','object','tree','value','random','affine','ports'],

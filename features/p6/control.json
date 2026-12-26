@@ -1,7 +1,7 @@
 {
   "id":"control",
   "types":{"Control":{"signals":"mouse_entered mouse_exited focus_entered focus_exited",
-    "properties":"focus_mode focus_neighbor_left focus_neighbor_top focus_neighbor_right focus_neighbor_bottom focus_previous focus_next",
-    "methods":"reset_size add_theme_color_override has_theme_color_override remove_theme_color_override set_focus_mode get_focus_mode grab_focus release_focus has_focus"}},
+    "properties":"focus_mode focus_neighbor_left focus_neighbor_top focus_neighbor_right focus_neighbor_bottom focus_previous focus_next rotation_degrees",
+    "methods":"reset_size add_theme_color_override has_theme_color_override remove_theme_color_override add_theme_font_size_override add_theme_constant_override set_focus_mode get_focus_mode grab_focus release_focus has_focus"}},
   "limits":["P6 adds hover transitions, local pointer coordinates, indexed capture and STOP/PASS/IGNORE propagation per viewport. Runtime color overrides are scoped to supported text theme keys."]
 }

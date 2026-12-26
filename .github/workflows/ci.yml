@@ -31,19 +31,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build @gdmini/engine2d
-        run: npm run build
-
-      - name: Verify architecture & ES2020 module boundaries
-        run: node tests/boundaries.mjs
-
-      - name: Run engine unit tests (Planck.js & Rapier2D Wasm)
-        run: node tests/unit.mjs
-
-      - name: Run WebGL2 benchmark & manifest guard tests
-        run: |
-          node --test tests/p5_bench.test.cjs
-          python -X utf8 tests/p5_manifest_guards.py
+      - name: Run full build, boundary, unit & guard suites
+        run: npm run test:all
 
       - name: Smoke-test Godot plugin packaging
         run: python -X utf8 build/package_plugin.py --version 0.0.0-ci --allow-missing-api --out .work/ci-plugin

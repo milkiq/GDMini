@@ -5,7 +5,9 @@
   "members":{
     "Control.add_theme_color_override":"ui_colors",
     "Control.has_theme_color_override":"ui_colors",
-    "Control.remove_theme_color_override":"ui_colors"
+    "Control.remove_theme_color_override":"ui_colors",
+    "Control.add_theme_font_size_override":"ui_colors",
+    "Control.add_theme_constant_override":"ui_colors"
   },
   "limits":["Runtime color overrides apply only to the supported font and text theme slots."]
 }

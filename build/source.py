@@ -11,6 +11,11 @@ TRACE=RECORDER/'godot.windows.template_debug.x86_64.console.exe'
 API=HOME/'tools/extension_api.json' if (HOME/'tools/extension_api.json').is_file() else CACHE/'extension_api.json'
 _CUSTOM_STOCK=False
 _CUSTOM_RECORDER=False
+_TEMP_ROOT=None
+
+def set_temp_root(path):
+    global _TEMP_ROOT
+    _TEMP_ROOT=Path(path).resolve() if path else None
 
 def _resolve_godot(path_str):
     p=Path(path_str).resolve()
@@ -59,12 +64,22 @@ def configure_tools(godot_exe=None,recorder=None):
         TRACE=RECORDER/'godot.windows.template_debug.x86_64.console.exe'
         _CUSTOM_RECORDER=False
 
+def _pick_temp_parent(project=None):
+    proj_resolved=Path(project).resolve() if project is not None else None
+    candidates=[]
+    env_tmp=os.environ.get('GDMINI_TEMP','').strip()
+    if env_tmp:candidates.append(Path(env_tmp).resolve())
+    if _TEMP_ROOT is not None:candidates.append(_TEMP_ROOT)
+    if CACHE.is_dir():candidates.append(CACHE.resolve())
+    if proj_resolved is not None:candidates.append(proj_resolved.parent)
+    for cand in candidates:
+        if not cand.is_dir():continue
+        if proj_resolved is not None and cand.is_relative_to(proj_resolved):continue
+        return cand
+    return None
+
 def temp_dir(prefix='gdmini-',project=None):
-    parent=None
-    if CACHE.is_dir():
-        if project is None or not CACHE.resolve().is_relative_to(Path(project).resolve()):
-            parent=CACHE
-    return tempfile.TemporaryDirectory(prefix=prefix,dir=parent)
+    return tempfile.TemporaryDirectory(prefix=prefix,dir=_pick_temp_parent(project))
 
 def sha(data):return hashlib.sha256(data).hexdigest()
 def read(p):return json.loads(p.read_text('utf-8-sig'))
@@ -96,6 +111,13 @@ def toolcheck():
             check(k.is_file() and sha(k.read_bytes())==pin['editor'][k.name],'EDITOR_VERSION',k.name,pin['release'])
 SAMPLER_DIAGNOSTIC='ERROR: Condition "!actions.custom_samplers.has(function->arguments[j].tex_builtin)" is true. Continuing.'
 FOCUS_ACTIONS=frozenset(('ui_accept','ui_left','ui_right','ui_up','ui_down','ui_focus_prev','ui_focus_next'))
+IMPORT_PLUGIN_CALLBACKS=frozenset((
+    '_import','_import_file','_get_import_options','_get_option_visibility',
+    '_get_recognized_extensions','_get_save_extension','_get_resource_type',
+    '_get_preset_count','_get_preset_name',
+))
+_AT_FRAME=re.compile(r'^\s+at:\s+([^\n(]+?)\s+\((res://[^)\n]+):\d+\)\s*$')
+_BT_FRAME=re.compile(r'^\s+\[\d+\]\s+([^\n(]+?)\s+\((res://[^)\n]+):\d+\)\s*$')
 
 def uses_focus(scene,compiled):
     # GUI focus navigation consumes actions internally. Infer the dependency
@@ -111,7 +133,15 @@ def uses_focus(scene,compiled):
                 if isinstance(value,dict):value=value.get('name',value.get('v'))
                 if isinstance(value,str) and value in names:return True
     return False
-def frontend_errors(text,stock,plugin_shutdown=False):
+def _enabled_plugin_dirs(src):
+    raw=settings(src).get('editor_plugins',{}).get('enabled','')
+    dirs=[]
+    for p in re.findall(r'"(res://[^"]+)"',raw):
+        if p.startswith('res://addons/') and '/' in p[13:]:
+            dirs.append(p.rsplit('/',1)[0]+'/')
+    return tuple(dict.fromkeys(dirs))
+
+def frontend_errors(text,stock,plugin_shutdown=False,enabled_plugins=()):
     errors=[s.strip() for s in text.splitlines() if 'ERROR:' in s or 'Parse Error' in s or 'Failed to load' in s]
     # The headless dummy shader compiler in this exact pinned build has no
     # custom sampler mapping when forwarding TEXTURE to a helper. A real
@@ -123,7 +153,8 @@ def frontend_errors(text,stock,plugin_shutdown=False):
     if stock and plugin_shutdown and 'Unloading addon:' in text:
         # Resource leak reports from an editor plugin on shutdown are outside
         # the runtime. Require the teardown contexts and keep the original
-        # diagnostics visible. Never exempt script or missing-resource errors.
+        # diagnostics visible. Never exempt project scripts, Parse Errors,
+        # missing-resource errors, or EditorImportPlugin callbacks.
         dummy=re.compile(r"ERROR: \d+ RID allocations of type 'PN13RendererDummy14TextureStorage12DummyTextureE' were leaked at exit\.")
         if 'Leaked instance:' in text:
             errors=[s for s in errors if not dummy.fullmatch(s)]
@@ -135,9 +166,44 @@ def frontend_errors(text,stock,plugin_shutdown=False):
                 errors.remove(path)
             for match in re.finditer(r'(ERROR: \d+ resources still in use at exit\.)\s+at: clear \(core/io/resource.cpp:\d+\)',tail):
                 if match[1] in errors:errors.remove(match[1])
+        if enabled_plugins:
+            # Runtime SCRIPT ERRORs thrown solely inside an enabled editor
+            # plugin's non-importer UI/updater hooks (e.g. GitHub release checks
+            # or dock styling) during headless `--editor --import` do not affect
+            # exported runtime code, which is verified separately without
+            # `--editor`. The original lines remain visible in importNotes.
+            lines=text.splitlines()
+            def _addon_non_importer(fn,path):
+                name=fn.strip().rsplit('.',1)[-1]
+                if name in IMPORT_PLUGIN_CALLBACKS or '..' in path.split('/'):return False
+                return any(path.startswith(prefix) for prefix in enabled_plugins)
+            i=0
+            while i<len(lines):
+                stripped=lines[i].strip()
+                if stripped.startswith('SCRIPT ERROR:') and i+1<len(lines):
+                    m=_AT_FRAME.match(lines[i+1])
+                    if m and _addon_non_importer(m[1],m[2]):
+                        ok=True
+                        j=i+2
+                        if j<len(lines) and lines[j].strip().startswith('GDScript backtrace'):
+                            j+=1
+                            saw_frame=False
+                            while j<len(lines) and lines[j][:1] in (' ','\t') and lines[j].strip().startswith('['):
+                                bm=_BT_FRAME.match(lines[j])
+                                if not bm or not _addon_non_importer(bm[1],bm[2]):
+                                    ok=False
+                                    break
+                                saw_frame=True
+                                j+=1
+                            if not saw_frame:ok=False
+                        if ok and stripped in errors:
+                            errors.remove(stripped)
+                        i=j
+                        continue
+                i+=1
     return errors
 
-def invoke(exe,project,user,args,env=None,*,plugin_shutdown=False):
+def invoke(exe,project,user,args,env=None,*,plugin_shutdown=False,enabled_plugins=()):
     user.mkdir(exist_ok=True,parents=True)
     custom=dict(os.environ,APPDATA=str(user),LOCALAPPDATA=str(user),GDMINI_TRACE_FILE='')
     custom.update(env or {})
@@ -145,7 +211,8 @@ def invoke(exe,project,user,args,env=None,*,plugin_shutdown=False):
     result=subprocess.run([exe,'--headless','--path',project,'--log-file',user/'run.log',*args],env=custom,
                           cwd=project,capture_output=True,timeout=110,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
     text=(result.stdout+result.stderr).decode('utf8','replace')
-    errors=frontend_errors(text,exe==STOCK,plugin_shutdown and '--import' in args)
+    errors=frontend_errors(text,exe==STOCK,plugin_shutdown and '--import' in args,
+                           enabled_plugins if '--import' in args else ())
     # In a restricted Windows profile Godot can only read its bundled roots.
     # Do not relax TLS policy. No network operations are used in this importer.
     ca="ERROR: Failed to read the root certificate store."
@@ -235,7 +302,8 @@ def import_assets(src,profile,import_settings=None):
     if import_settings is not None:
         from import_settings import prepare
         overrides=prepare(src,original,import_settings)
-    plugins=bool(settings(src).get('editor_plugins',{}).get('enabled'))
+    enabled_plugins=_enabled_plugin_dirs(src)
+    plugins=bool(enabled_plugins)
     if plugins:
         # Initialize EditorSettings before activating plugins. On a completely
         # clean editor profile settings such as code font size can be nil until
@@ -262,11 +330,38 @@ def import_assets(src,profile,import_settings=None):
         staged=staged[:at]+b'\n'+overrides+staged[at:]
     try:
         if staged!=original:config.write_bytes(staged)
-        return invoke(STOCK,src,profile,['--editor','--import','--verbose'],plugin_shutdown=plugins)
+        return invoke(STOCK,src,profile,['--editor','--import','--verbose'],
+                      plugin_shutdown=plugins,enabled_plugins=enabled_plugins)
     finally:
         if staged!=original:
             config.write_bytes(original)
 
+
+def _first_diff(a,b,path='$'):
+    if type(a) is not type(b):
+        return f'{path}: type {type(a).__name__} vs {type(b).__name__}'
+    if isinstance(a,dict):
+        ka,kb=set(a),set(b)
+        if ka!=kb:
+            only_a=sorted(ka-kb)[:3];only_b=sorted(kb-ka)[:3]
+            return f'{path}: keys official_only={only_a} recorder_only={only_b}'
+        for k in sorted(a):
+            d=_first_diff(a[k],b[k],f'{path}.{k}')
+            if d:return d
+        return None
+    if isinstance(a,list):
+        if len(a)!=len(b):
+            return f'{path}: len {len(a)} vs {len(b)}'
+        for i,(x,y) in enumerate(zip(a,b)):
+            d=_first_diff(x,y,f'{path}[{i}]')
+            if d:return d
+        return None
+    if a!=b:
+        sa=repr(a);sb=repr(b)
+        if len(sa)>120:sa=sa[:117]+'...'
+        if len(sb)>120:sb=sb[:117]+'...'
+        return f'{path}: official={sa} vs recorder={sb}'
+    return None
 
 def extract(project, trusted_plugins=False, script_roots=(), resource_scope=None, import_settings=None):
     if import_settings is not None:
@@ -277,9 +372,7 @@ def extract(project, trusted_plugins=False, script_roots=(), resource_scope=None
     issues=upfront(project,trusted_plugins)
     if issues:return None,[],issues
     toolcheck()
-    proj_resolved=Path(project).resolve()
-    scan_parent=CACHE if (CACHE.is_dir() and not CACHE.resolve().is_relative_to(proj_resolved)) else None
-    with tempfile.TemporaryDirectory(prefix='gdmini-scan-',dir=scan_parent) as d:
+    with temp_dir(prefix='gdmini-scan-',project=project) as d:
         wd=Path(d);src=wd/'project';user=wd/'user'
         stage(project,src,trusted_plugins)
         importlog=import_assets(src,wd/'import-profile',import_settings)
@@ -301,6 +394,10 @@ def extract(project, trusted_plugins=False, script_roots=(), resource_scope=None
         ui_defaults=set()
         requested_resources=set()
         requested_properties=set()
+        explicit_scope=resource_scope is not None
+        auto_res=set()
+        _assets_exts={'tscn','scn','tres','res','png','webp','jpg','jpeg','svg','wav','ogg','mp3','po'}
+        proj_files_rel=['res://'+f.relative_to(project).as_posix() for f in files(project)]
         # Each iteration adds a previously unseen key from a static compiler
         # operand. The number of possible rounds is bounded by actual files.
         while True:
@@ -322,7 +419,12 @@ def extract(project, trusted_plugins=False, script_roots=(), resource_scope=None
             events=wd/'trace.ndjson'
             events.write_bytes(b'')
             trace_log=invoke(TRACE,src,user,args,{'GDMINI_TRACE_FILE':str(events)})
-            check(out.is_file() and read(out)==scene,'SCENE_MISMATCH','project.godot','official vs recorder')
+            if not out.is_file():
+                check(False,'SCENE_MISMATCH','project.godot','official vs recorder','recorder produced no state file')
+            rec_scene=read(out)
+            if rec_scene!=scene:
+                diff=_first_diff(scene,rec_scene) or 'content differs'
+                check(False,'SCENE_MISMATCH','project.godot','official vs recorder',diff[:950])
             if SAMPLER_DIAGNOSTIC in stock_log+trace_log:
                 check(stock_log.count(SAMPLER_DIAGNOSTIC)==trace_log.count(SAMPLER_DIAGNOSTIC) and
                       any(s['kind']=='Shader' and re.search(r'\w+\s*\(\s*TEXTURE\s*,',s['code'])
@@ -331,8 +433,33 @@ def extract(project, trusted_plugins=False, script_roots=(), resource_scope=None
                 if SAMPLER_DIAGNOSTIC not in importlog:importlog+='\n'+SAMPLER_DIAGNOSTIC
             out.unlink()
             compiled=[json.loads(x) for x in events.read_text('utf8').splitlines() if x.strip()]
+            inner_by_owner={(s['outer'],s['global_name']):k for k,s in scene['scripts'].items() if 'outer' in s}
+            for r in compiled:
+                mapped=inner_by_owner.get((r['path'],r.get('owner')))
+                if mapped:
+                    r['path']=mapped
+                    if r.get('events'):r['events'][0]['script']=mapped
             compiled=[r for r in compiled if r['path'] in scene['scripts']]
             check(all(r['format']==PIN['protocol'] for r in compiled),'PROTOCOL','scripts','protocol '+str(PIN['protocol']))
+            # Auto-discover project data resources referenced by formatted res://%s / res://%d templates
+            if not explicit_scope:
+                before_auto=len(auto_res)
+                for r in compiled:
+                    for ev in r['events']:
+                        if ev['op'] not in ('add_or_get_constant','add_local_constant'):continue
+                        c=ev.get('constant',{})
+                        v=c.get('v')
+                        if c.get('t') in ('String','StringName') and isinstance(v,str) and v.startswith('res://') and '%' in v:
+                            # Convert printf-style template into a strict regex matching project files
+                            parts=re.split(r'%[0-9.]*[sdif]',v)
+                            if len(parts)>=2 and '.' in parts[-1]:
+                                ext=parts[-1].rsplit('.',1)[-1].lower()
+                                if ext in _assets_exts:
+                                    pat=re.compile('^'+'.+'.join(re.escape(p) for p in parts)+'$')
+                                    for pf in proj_files_rel:
+                                        if pat.match(pf):auto_res.add(pf)
+                if auto_res:
+                    resource_scope=dict(version=1,resources=sorted(auto_res),includeLinked=False)
             if resource_scope:
                 scene['resourceScope']=resource_scope
             if trusted_plugins or resource_scope and 'dynamicMethods' in resource_scope:

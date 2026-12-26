@@ -39,10 +39,10 @@ export class PropertyChannel {
     const names=path.split(':')
     if(!target[alive]||!names.every(name=>name.split('/').every(valid)))
       throw Error('Invalid animation property '+path)
-    this.#parameter=names.length===1&&path.startsWith('parameters/')
+    const lastSeg=names[names.length-1]
+    this.#parameter=(names.length===1&&path.startsWith('parameters/'))||lastSeg.startsWith('shader_parameter/')
     if(!this.#parameter&&path.includes('/'))throw Error('Invalid animation property '+path)
-    const last=names[names.length-1]
-    if(names.length>1&&last.length===1&&'xyrgba'.includes(last)){
+    if(!this.#parameter&&names.length>1&&lastSeg.length===1&&'xyrgba'.includes(lastSeg)){
       const v=this.#traverse(names.slice(0,-2))
       const value=Reflect.get(v,names[names.length-2])
       if(value instanceof Vector2||value instanceof Color)this.#part=names.pop()

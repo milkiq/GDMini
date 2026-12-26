@@ -2,8 +2,8 @@
 from collections import Counter
 from source import check
 
-CALLABLE_FACTS=('callable_name','callable_params','callable_result','callable_suspends')
-FACTS=('type','signal_arity','signal_owner','signal_name','nullable','callable_copy',*CALLABLE_FACTS)
+CALLABLE_FACTS=('callable_name','callable_params','callable_min_params','callable_result','callable_suspends')
+FACTS=('type','signal_arity','signal_owner','signal_name','nullable','callable_copy','script_path',*CALLABLE_FACTS)
 
 def awaitable_locals(events):
     """Only propagate a unique, definitely assigned local callable or signal.
@@ -133,18 +133,22 @@ def native_call(reg,base,method,where):
     return None
 
 def metadata(base,reg,path):
-    if 'callable_params' in base:return {k:base[k] for k in CALLABLE_FACTS}
+    if 'callable_params' in base:return {k:base[k] for k in CALLABLE_FACTS if k in base}
     if 'callable_name' in base:return signature(reg,path,base['callable_name'])
     return None
 
-def check_arguments(reg,args,params,where,name):
-    check(len(args)==len(params),'CALLABLE_ARITY',where,name)
-    for arg,formal in zip(args,params):
+def check_arguments(reg,args,params,where,name,min_params=None):
+    lo=len(params) if min_params is None else min_params
+    check(lo<=len(args)<=len(params),'CALLABLE_ARITY',where,name)
+    for arg,formal in zip(args,params[:len(args)]):
         actual=arg['type']
         check(formal in ('Variant',actual) or formal in reg.lineage(actual) or
               (formal=='Array' and actual.startswith('Array[')) or
+              (formal.startswith('Array[') and actual in ('Array','Variant')) or
               (formal=='Dictionary' and actual.startswith('Dictionary[')) or
+              (formal.startswith('Dictionary[') and actual in ('Dictionary','Variant')) or
               (actual=='Nil' and 'Object' in reg.lineage(formal)) or
+              (actual=='Variant' and ('Object' in reg.lineage(formal) or reg.script(formal))) or
               {actual,formal}=={'String','StringName'} or (actual=='int' and formal=='float'),
               'CALLABLE_ARGUMENT',where,name,actual+' -> '+formal)
 
@@ -168,7 +172,7 @@ def callable_op(reg,path,base,method,args,where,awaited,used):
         call['callable_params']=params
     if method in ('call','callv','call_deferred'):
         if meta:
-            if method!='callv':check_arguments(reg,args,meta['callable_params'],where,meta['callable_name'])
+            if method!='callv':check_arguments(reg,args,meta['callable_params'],where,meta['callable_name'],meta.get('callable_min_params'))
             if method in ('call','callv'):
                 check(not (used and meta['callable_suspends'] and not awaited),
                       'MISSING_AWAIT',where,meta['callable_name'])

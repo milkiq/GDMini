@@ -2,6 +2,7 @@
   "id":"resources",
   "types":{
     "ResourceLoader":{"methods":"load_threaded_request load_threaded_get_status load_threaded_get"},
-    "Resource":{"methods":"duplicate"}
+    "Resource":{"methods":"duplicate"},
+    "Texture2D":{"methods":"get_width get_height"}
   }
 }

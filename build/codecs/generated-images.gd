@@ -3,7 +3,7 @@ extends RefCounted
 # Rasterize through the imported Godot texture. Preserve each resource's own
 # identity even when its pixels are shared by another texture or package.
 func accepts(v):
-    return v is NoiseTexture2D or v is GradientTexture2D or v is CanvasTexture or (v is CompressedTexture2D and v.resource_path.get_extension().to_lower() in ["svg","webp"])
+    return v is NoiseTexture2D or v is GradientTexture2D or v is GradientTexture1D or v is CanvasTexture or (v is CompressedTexture2D and v.resource_path.get_extension().to_lower() in ["svg","webp"])
 
 func encode(reader,v,loc):
     var path = v.resource_path
@@ -57,11 +57,25 @@ func encode(reader,v,loc):
                 return null
             meta.gradient = {"path":ramp.path,"shape":[surface.fill,surface.repeat,
                 surface.fill_from.x,surface.fill_from.y,surface.fill_to.x,surface.fill_to.y]}
+    elif surface is GradientTexture1D:
+        if surface.gradient == null or surface.use_hdr or surface.gradient.get_script() != null or surface.gradient.resource_local_to_scene:
+            reader.problem(loc,"GradientTexture1D requires a shared LDR gradient")
+            return null
+        if surface is GradientTexture1D and v is GradientTexture1D:
+            var ramp = reader.value(surface.gradient,loc+".gradient")
+            if ramp == null:
+                return null
+            meta.gradient1d = {"path":ramp.path,"width":meta.width}
     elif not (surface is CompressedTexture2D and surface.resource_path.get_extension().to_lower() in ["svg","webp"]):
         reader.problem(loc,"expected a rasterizable texture")
         return null
     if not (surface is NoiseTexture2D):
         image = surface.get_image()
+    if surface is GradientTexture1D and (image == null or image.is_empty()):
+        image = Image.create(meta.width, 1, false, Image.FORMAT_RGBA8)
+        for x in range(meta.width):
+            var t = 0.0 if meta.width <= 1 else float(x) / float(meta.width - 1)
+            image.set_pixel(x, 0, surface.gradient.sample(t))
     if image == null or image.is_empty() or image.get_width() != meta.width or image.get_height() != meta.height:
         reader.problem(loc,"missing or inconsistent raster result")
         return null
@@ -76,7 +90,7 @@ func encode(reader,v,loc):
         return null
     # Stock and recorder must produce the same bytes. This intermediate field is
     # consumed by image_files.texture and never enters a JS descriptor.
-    var origin = "noise" if surface is NoiseTexture2D else ("gradient" if surface is GradientTexture2D else surface.resource_path.get_extension().to_lower())
+    var origin = "noise" if surface is NoiseTexture2D else ("gradient" if (surface is GradientTexture2D or surface is GradientTexture1D) else surface.resource_path.get_extension().to_lower())
     meta.generated = {"kind":origin,"png":Marshalls.raw_to_base64(encoded)}
     reader.assets[path] = meta
     return ref

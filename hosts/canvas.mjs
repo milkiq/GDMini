@@ -1,6 +1,6 @@
 import {tintCache,filterCache} from './tint.mjs'
 import {createWebGL} from './webgl.mjs'
-import {Canvas2DRenderer,ViewportMapping} from '@gdmini/engine2d'
+import {Canvas2DRenderer,ViewportMapping,setTextMeasurer} from '@gdmini/engine2d'
 
 // A host owns its surface, image I/O and presentation clock. Geometry is
 // derived from the actual backing store, including fractional DPR rounding.
@@ -76,9 +76,62 @@ function createCanvas2D(canvas,lookup,clear,createSurface){
   }
   return renderer
 }
-export function canvasTarget(canvas,createImage,config,createSurface,images,locale){
+export function canvasTarget(canvas,createImage,config,createSurface,images,locale,platform){
   const cache=new Map()
+  const hasFonts=typeof GDMINI_FONTS==='undefined'||GDMINI_FONTS
+  const glyphCache=hasFonts?new Map():null
+  const fontFamily='600 {size}px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif'
+  if(hasFonts&&createSurface){
+    const widths=new Map()
+    let mctx
+    setTextMeasurer((ch,size)=>{
+      const k=size+':'+ch
+      const hit=widths.get(k)
+      if(hit!==undefined)return hit
+      if(!mctx){
+        const s=createSurface()
+        s.width=4;s.height=4
+        mctx=s.getContext('2d')
+      }
+      if(!mctx)return 0
+      mctx.font=fontFamily.replace('{size}',String(size))
+      const w=mctx.measureText(ch).width
+      widths.set(k,w)
+      return w
+    })
+  }
+  function glyphImage(key){
+    const hit=glyphCache.get(key)
+    if(hit)return hit
+    if(!createSurface)throw Error('Dynamic font requires an offscreen canvas')
+    const p1=key.indexOf(':',3),p2=key.indexOf(':',p1+1),p3=key.indexOf(':',p2+1),
+      p4=key.indexOf(':',p3+1),p5=key.indexOf(':',p4+1),p6=key.indexOf(':',p5+1)
+    const size=Number(key.slice(3,p1)),stroke=Number(key.slice(p1+1,p2)),
+      w=Number(key.slice(p2+1,p3)),h=Number(key.slice(p3+1,p4)),
+      pad=Number(key.slice(p4+1,p5)),baseline=Number(key.slice(p5+1,p6)),
+      ch=key.slice(p6+1)
+    const surface=createSurface()
+    surface.width=w;surface.height=h
+    const ctx=surface.getContext('2d')
+    if(!ctx)throw Error('Dynamic font requires Canvas2D context')
+    ctx.font=fontFamily.replace('{size}',String(size))
+    ctx.textBaseline='alphabetic'
+    ctx.textAlign='left'
+    if(stroke>0){
+      ctx.strokeStyle='#ffffff'
+      ctx.lineWidth=stroke
+      ctx.lineJoin='round'
+      ctx.miterLimit=2
+      ctx.strokeText(ch,pad,pad+baseline)
+    }else{
+      ctx.fillStyle='#ffffff'
+      ctx.fillText(ch,pad,pad+baseline)
+    }
+    glyphCache.set(key,surface)
+    return surface
+  }
   function lookup(key){
+    if(hasFonts&&key.startsWith('\0g:'))return glyphImage(key)
     const entry=cache.get(key)
     if(!entry)throw Error('Texture not loaded: '+key)
     return entry.image
@@ -91,6 +144,10 @@ export function canvasTarget(canvas,createImage,config,createSurface,images,loca
     if(!current||current.pixelWidth!==canvas.width||current.pixelHeight!==canvas.height){
       current=new ViewportMapping(config.width,config.height,canvas.width,canvas.height,config.aspect,config.stretch_rounding==='integer')
       if(typeof GDMINI_TRANSLATION!=='undefined'&&GDMINI_TRANSLATION)current.locale=locale
+      if(platform){
+        current.touchscreen=!!platform.touchscreen
+        current.platformFeatures=platform.features
+      }
     }
     return current
   }
@@ -113,7 +170,7 @@ export function canvasTarget(canvas,createImage,config,createSurface,images,loca
   return {point,mapping,loadImage,present:items=>renderer.present(mapping(),items),
     releaseImage:typeof GDMINI_PACKAGES==='undefined'||GDMINI_PACKAGES?
       key=>{cache.delete(key);renderer.releaseTexture?.(key)}:undefined,
-    dispose:()=>{renderer.dispose?.();cache.clear()}}
+    dispose:()=>{renderer.dispose?.();cache.clear();glyphCache?.clear()}}
 }
 // Recover an exact integral refresh rate only when timestamp subtraction is
 // indistinguishable from it at the precision of the *original* milliseconds.

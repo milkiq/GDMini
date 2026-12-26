@@ -14,10 +14,15 @@
   "scripts": {
     "postinstall": "node scripts/prepare-rapier.mjs",
     "build": "node node_modules/typescript/lib/tsc.js -p tsconfig.json",
+    "setup:godot": "python -X utf8 build/setup_tools.py godot",
+    "build:recorder": "python -X utf8 build/setup_tools.py recorder",
+    "setup:tools": "python -X utf8 build/setup_tools.py all",
     "build:plugin": "npm run build && python -X utf8 build/package_plugin.py --out .work/plugin-dist",
+    "build:plugin:full": "npm run build && python -X utf8 build/package_plugin.py --with-recorder --out .work/plugin-dist",
     "test:boundaries": "node tests/boundaries.mjs",
     "test:unit": "npm run build && node tests/unit.mjs",
     "test:all": "npm run build && node tests/boundaries.mjs && node tests/unit.mjs && node --test tests/p5_bench.test.cjs && python -X utf8 tests/p5_manifest_guards.py",
+    "test:smoke": "python -X utf8 build/setup_tools.py smoke",
     "inspect": "python -X utf8 build/cli.py --help"
   },
   "dependencies": {

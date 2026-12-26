@@ -7,6 +7,10 @@
   "builtins": {
     "String.substr": 787537301,
     "String.find": 1760645412,
+    "String.count": 2343087891,
+    "String.contains": 2566493496,
+    "String.trim_prefix": 3134094431,
+    "String.trim_suffix": 3134094431,
     "String.format": 3212199029,
     "String.insert": 248737229,
     "String.split": 1252735785,
@@ -23,6 +27,10 @@
   "helpers": {
     "String.substr": "stringSubstr",
     "String.find": "stringFind",
+    "String.count": "stringCount",
+    "String.contains": "stringContains",
+    "String.trim_prefix": "stringTrimPrefix",
+    "String.trim_suffix": "stringTrimSuffix",
     "String.format": "stringFormat",
     "String.insert": "stringInsert",
     "String.split": "stringSplit",

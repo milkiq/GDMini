@@ -1,7 +1,8 @@
 import {Color, Vector2} from './value.js'
+import {compose} from './affine.js'
 import type {Affine, DrawCommand} from './ports.js'
 
-type Glyph = readonly [id:number, x:number, y:number, clusterEnd?:number]
+export type Glyph = readonly [id:number, x:number, y:number, clusterEnd?:number, advance?:number]
 type Cell = readonly [page:number, u:number, v:number, width:number, height:number, offsetX:number, offsetY:number]
 export type FontRun = readonly [width:number, advance:number, glyphs:readonly Glyph[]]
 export type FontData = {
@@ -9,13 +10,55 @@ export type FontData = {
   readonly size:number
   readonly height:number
   readonly ascent:number
+  readonly dynamic?:boolean
+  readonly outlineSize?:number
   readonly pages:readonly string[]
   readonly glyphs:Readonly<Record<number,readonly (Cell|readonly [])[]>>
   readonly outline?:Readonly<Record<number,readonly (Cell|readonly [])[]>>
   readonly runs:Readonly<Record<string, FontRun>>
 }
 export type RGBA = readonly [number,number,number,number]
-export type TextStyle = {font?:FontData; font_color?:RGBA}
+export type TextStyle = {
+  font?:FontData
+  font_size?:number
+  font_color?:RGBA
+  font_outline_color?:RGBA
+  outline_size?:number
+  font_shadow_color?:RGBA
+  shadow_offset_x?:number
+  shadow_offset_y?:number
+  shadow_outline_size?:number
+  text_highlight_h_padding?:number
+  text_highlight_v_padding?:number
+}
+export type TextMeasurer = (ch:string, size:number) => number
+let measurer:TextMeasurer|undefined
+export function setTextMeasurer(fn:TextMeasurer|undefined){measurer=fn}
+
+function estimateAdvance(ch:string,size:number){
+  const cp=ch.codePointAt(0)??32
+  if(cp===32||cp===160)return size*0.32
+  if(cp<0x80){
+    if('iIl1.,;:\'|!'.includes(ch))return size*0.32
+    if('WM@#%'.includes(ch))return size*0.78
+    return size*0.56
+  }
+  if(cp>=0x1100&&((cp>=0x2e80&&cp<=0xa4cf)||(cp>=0xac00&&cp<=0xd7a3)||(cp>=0xf900&&cp<=0xfaff)||(cp>=0xfe10&&cp<=0xfe6f)||(cp>=0xff00&&cp<=0xff60)||(cp>=0x20000&&cp<=0x3fffd)))
+    return size
+  return size*0.65
+}
+function measureChar(ch:string,size:number){
+  if(measurer){
+    const w=measurer(ch,size)
+    if(Number.isFinite(w)&&w>0)return w
+  }
+  return estimateAdvance(ch,size)
+}
+export function fontLineHeight(font:FontData|undefined,sizeOverride?:number){
+  if(sizeOverride&&font&&sizeOverride!==font.size)return Math.max(1,Math.round(font.height*sizeOverride/font.size))
+  if(font)return font.height
+  return Math.round((sizeOverride??16)*1.4375)
+}
 
 const choices=/* @__PURE__ */new WeakMap<FontData,Map<string,string[]>>()
 function index(font:FontData){
@@ -33,15 +76,29 @@ function index(font:FontData){
   return map
 }
 
+function shapeDynamic(text:string,size:number):FontRun{
+  const glyphs:Glyph[]=[]
+  let cursor=0,idx=0
+  for(const ch of text){
+    const adv=measureChar(ch,size)
+    const cp=ch.codePointAt(0)??32
+    glyphs.push([-(cp+1),cursor,0,idx+1,adv])
+    cursor+=adv
+    idx++
+  }
+  return [Math.ceil(cursor),cursor,glyphs]
+}
+
 // TextServer already shaped each complete input string. Numbers and HUD text
-// can also be assembled from whole baked tokens. Never fall back to host fonts.
-export function shape(font:FontData|undefined, text:string):FontRun {
+// can also be assembled from whole baked tokens. Dynamic fallback only activates
+// for fonts explicitly marked dynamic by the exporter.
+export function shape(font:FontData|undefined, text:string, sizeOverride?:number):FontRun {
   if(!text)return [0,0,[]]
   if(!font)throw Error('Text requires a baked project font')
+  const effSize=sizeOverride??font.size
+  if(font.dynamic&&effSize!==font.size)return shapeDynamic(text,effSize)
   const hit=font.runs['|'+text]
   if(hit)return hit
-  // A locally longest match may leave a suffix with no baked run. Choose
-  // the longest run that also permits the remaining characters to render.
   const tokens=index(font),parts=new Array<string>(text.length)
   for(let i=text.length-1;i>=0;i--){
     for(const word of tokens.get(text[i])??[]){
@@ -51,7 +108,10 @@ export function shape(font:FontData|undefined, text:string):FontRun {
       }
     }
   }
-  if(!parts[0])throw RangeError('Unbaked UI text '+text.slice(0,24)+' (declare gdmini/ui_text)')
+  if(!parts[0]){
+    if(font.dynamic)return shapeDynamic(text,effSize)
+    throw RangeError('Unbaked UI text '+text.slice(0,24)+' (declare gdmini/ui_text)')
+  }
   const glyphs:Glyph[]=[]
   let cursor=0,characters=0
   for(let i=0;i<text.length;i+=parts[i].length){
@@ -64,23 +124,66 @@ export function shape(font:FontData|undefined, text:string):FontRun {
   return [Math.ceil(cursor),cursor,glyphs]
 }
 
+export type CharFxResult={visible:boolean;color:RGBA;offsetX:number;offsetY:number;matrix?:Affine}
+export type CharFxCallback=(index:number,cx:number,cy:number,color:RGBA)=>CharFxResult
+
 export function paintRun(commands:DrawCommand[], transform:Affine, font:FontData|undefined, run:FontRun,
-                         left:number, top:number, color:RGBA, outline=false,characters=Infinity) {
+                         left:number, top:number, color:RGBA, outline=false, characters=Infinity,
+                         sizeOverride?:number, outlineSize?:number, charFx?:CharFxCallback) {
   if(!run[2].length)return
   if(!font)throw Error('Missing font')
-  const tint=new Color(...color)
-  for(const [id,x,y,end] of run[2]){
+  const effSize=sizeOverride??font.size
+  const baseTint=new Color(...color)
+  let glyphIndex=0
+  for(const [id,x,y,end,adv] of run[2]){
+    const idx=glyphIndex++
     if(end!==undefined&&end>characters)continue
-    // These are real rasterizations of each horizontal subpixel variant.
-    const phases=font.units
-    const actual=left+x+(phases>1?0.5/phases:0)
-    const origin=Math.floor(actual)
-    const cell=(outline?font.outline!:font.glyphs)[id][Math.floor(actual*phases)-phases*origin]
-    if(!cell.length)continue // whitespace
-    const [page,u,v,width,height,dx,dy]=cell
-    const texture={asset:font.pages[page],width,height,source:[u,v,width,height] as const}
-    const offset=new Vector2(origin+dx,Math.floor(top+font.ascent+y)+dy)
-    commands.push({kind:'image',texture,transform,offset,tint})
+    let texture:{asset:string;width:number;height:number;source?:readonly [number,number,number,number]}
+    let ox:number,oy:number,gw:number,gh:number
+    if(id<0){
+      const cp=-id-1
+      const ch=String.fromCodePoint(cp)
+      if(ch===' '||ch==='\u00a0'||ch==='\t')continue
+      const stroke=outline?Math.max(1,outlineSize??font.outlineSize??0):0
+      const width=adv??measureChar(ch,effSize)
+      const pad=Math.ceil(stroke+2)
+      gw=Math.max(1,Math.ceil(width)+pad*2)
+      gh=Math.max(1,Math.ceil(effSize*1.4)+pad*2)
+      const baseline=Math.round(effSize*1.05)
+      const asset='\0g:'+effSize+':'+stroke+':'+gw+':'+gh+':'+pad+':'+baseline+':'+ch
+      texture={asset,width:gw,height:gh}
+      ox=Math.floor(left+x)-pad
+      oy=Math.floor(top+y)-pad
+    }else{
+      const phases=font.units
+      const actual=left+x+(phases>1?0.5/phases:0)
+      const origin=Math.floor(actual)
+      const table=outline?font.outline:font.glyphs
+      if(!table)continue
+      const cell=table[id][Math.floor(actual*phases)-phases*origin]
+      if(!cell.length)continue // whitespace
+      const [page,u,v,width,height,dx,dy]=cell
+      gw=width;gh=height
+      texture={asset:font.pages[page],width,height,source:[u,v,width,height] as const}
+      ox=origin+dx
+      oy=Math.floor(top+font.ascent+y)+dy
+    }
+    if(charFx){
+      const cx=ox+gw*0.5,cy=oy+gh*0.5
+      const fx=charFx(idx,cx,cy,color)
+      if(!fx.visible)continue
+      const tint=new Color(...fx.color)
+      let cmdTransform=transform
+      let offset=new Vector2(ox+fx.offsetX,oy+fx.offsetY)
+      if(fx.matrix){
+        const localM=compose([1,0,0,1,cx+fx.offsetX,cy+fx.offsetY],compose(fx.matrix,[1,0,0,1,-cx,-cy]))
+        cmdTransform=compose(transform,localM)
+        offset=new Vector2(ox,oy)
+      }
+      commands.push({kind:'image',texture,transform:cmdTransform,offset,tint})
+    }else{
+      commands.push({kind:'image',texture,transform,offset:new Vector2(ox,oy),tint:baseTint})
+    }
   }
 }
 

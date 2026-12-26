@@ -69,3 +69,34 @@ export class GradientTexture2D extends Texture2D {
     return this.#image={id:'@gradient/'+this.resource_path,width,height,data}
   }
 }
+
+export class GradientTexture1D extends Texture2D {
+  #ramp:Gradient
+  #version=0
+  #image?:RuntimePixels
+  constructor(path='',asset='',width=256,gradient=new Gradient()){
+    super(path,asset,width,1)
+    this.#ramp=gradient
+  }
+  get gradient(){return this.#ramp}
+  set gradient(value:Gradient){
+    if(!(value instanceof Gradient))throw TypeError('GradientTexture1D needs a Gradient')
+    if(value!==this.#ramp){this.#ramp=value;this.#version=-1}
+  }
+  get_gradient(){return this.gradient}
+  set_gradient(v:Gradient){this.gradient=v}
+  runtimePixels():RuntimePixels|undefined{
+    const ramp=this.#ramp
+    if(ramp.colorRevision===this.#version)return this.#image
+    const w=this.width,data=new Uint8Array(w*4)
+    const single=ramp.get_point_count()<=1?ramp.sample(0):undefined
+    let i=0
+    for(let x=0;x<w;x++){
+      const t=w<=1?0:f(x/(w-1))
+      const c=single??ramp.sample(t)
+      data[i++]=byte(c.r);data[i++]=byte(c.g);data[i++]=byte(c.b);data[i++]=byte(c.a)
+    }
+    this.#version=ramp.colorRevision
+    return this.#image={id:'@gradient1d/'+this.resource_path,width:w,height:1,data}
+  }
+}
