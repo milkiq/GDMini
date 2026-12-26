@@ -20,8 +20,12 @@ def main():
     target.mkdir(parents=True,exist_ok=True)
     if any(target.iterdir()):parser.error('output directory must be empty')
     env=dict(os.environ)
+    # Godot puts two hashes in editor cache filenames. Each case uses a private
+    # TemporaryDirectory, so keep it and the scanner out of the nested report path.
+    scratch=Path(env.get('GDMINI_TEMP') or HOME/'.work').resolve()
+    env['GDMINI_TEMP']=str(scratch)
     for key in ('AUDIO','IMAGES','MOTION','UI'):
-        env['GDMINI_'+key+'_WORK']=str(target/'work')
+        env['GDMINI_'+key+'_WORK']=str(scratch)
     python=[sys.executable,'-B','-X','utf8']
     cases=[
         ('package-layout',[*python,'tests/p6_packages.py']),

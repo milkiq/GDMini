@@ -31,6 +31,17 @@ python -B -X utf8 compat/p6_ci.py --live --samples 5 --out .work/release
 
 每次采集选择新目录。`test:release` 运行失败用例和 `python -B -X utf8 compat/p6_ci.py` 的全部默认分组，包括官方无头 Godot、浏览器、编辑器、脚本、媒体和空间对照。可用 `CHROME` 和 `PW_CORE` 指定 Chrome 可执行文件和 playwright-core 包。必需项缺失会产生非零退出码，查看 `prerequisites.log`、`summary.json` 和 `junit.xml`。未启动的分组列在 `not_run`。SDK、脚本和空间分组成功时会在 `jobs.<分组>.not_run` 中列出未验证的可选项，控制台和 JUnit 也会输出 `SKIP`。
 
+### Windows 长路径
+
+Godot 的导入缓存文件名可能带有两段哈希。深层检出或报告目录可能让完整路径超过 259 个字符，清理 `.godot/editor` 时会出现 `WinError 145`。媒体测试将临时工程和扫描缓存放在 `GDMINI_TEMP` 下，默认使用 SDK 的 `.work`。每项测试有独立临时目录，报告和日志仍写到 `--out`。
+
+长路径环境下，选择两个全新、可写的短路径。下面的 PowerShell 示例使用 D 盘，请按本机情况替换。
+
+```powershell
+$env:GDMINI_TEMP = (New-Item -ItemType Directory -Path D:\p6-01\tmp).FullName
+npm run test:release -- --out D:\p6-01\run
+```
+
 ### Recorder 和 CI 制品
 
 - 在 [工具链锁](../build/toolchain.json) 的 `recorder_dir` 下准备 `binaries` 中的两份 Windows 文件。默认工具根为 `.local`，也可设置 `GDMINI_TOOLS`。独立 ZIP 的文件放在 `gdmini-recorder-4.8/`。相同版本的源码在不同环境编译可能产生不同哈希，v1.0.0 发布的 ZIP 也与当前锁不同。缓存中的损坏或不匹配文件会阻断检查。请改用全新的工具目录并重新运行 `npm run setup:godot` 与上述安装命令。
