@@ -2,6 +2,7 @@
 from source import (read,save,HERE,HOME,CACHE,Path,extract,sha,check,Unsupported,
                     configure_tools,set_temp_root,temp_dir,tempfile,subprocess,shutil,json,os)
 from link import link
+from publish import destinations,publish
 from emit import compile_js
 from distribution import arrange,measure,enforce
 import argparse,re,zipfile,sys
@@ -239,27 +240,6 @@ def _resolve_opt_path(project,raw):
     p=Path(s)
     return p if p.is_absolute() else (project/p).resolve()
 
-def _sync_payload(src_payload,dest_dir):
-    dest_dir.mkdir(parents=True,exist_ok=True)
-    # Remove stale files not in the new payload, keeping target folder usable by DevTools
-    keep=set()
-    for p in src_payload.rglob('*'):
-        rel=p.relative_to(src_payload)
-        keep.add(rel)
-        target=dest_dir/rel
-        if p.is_dir():
-            target.mkdir(parents=True,exist_ok=True)
-        else:
-            target.parent.mkdir(parents=True,exist_ok=True)
-            shutil.copy2(p,target)
-    for existing in sorted(dest_dir.rglob('*'),reverse=True):
-        rel=existing.relative_to(dest_dir)
-        if rel in keep:continue
-        if existing.is_file() or existing.is_symlink():existing.unlink()
-        elif existing.is_dir():
-            try:existing.rmdir()
-            except OSError:pass
-
 def main():
     p=argparse.ArgumentParser(description='Trusted projects only. Godot imports and compilation may execute project code.')
     p.add_argument('project',type=Path)
@@ -283,7 +263,7 @@ def main():
     p.add_argument('--zip-out',type=Path,help='optional .zip archive emitted alongside --deploy-dir')
     dest=p.add_mutually_exclusive_group(required=False)
     dest.add_argument('--out',type=Path,help='new external build directory (contains payload/, report/, export.zip)')
-    dest.add_argument('--deploy-dir',type=Path,help='deploy payload directly into this directory (overwrites cleanly for DevTools hot reload)')
+    dest.add_argument('--deploy-dir',type=Path,help='deploy into a new, empty or previously managed GDMini directory')
     dest.add_argument('--zip',type=Path,help='editor export, replace selected archive only after success')
     dest.add_argument('--review',action='store_true',help='preflight an editor build and return the complete layout as JSON, no output files')
     a=p.parse_args()
@@ -312,17 +292,19 @@ def main():
     default_pkg=proj/'gdmini.packages.json'
     if packages is None and rules_override is None and not single_package and default_pkg.is_file():packages=default_pkg
     deploy_dir=a.deploy_dir
-    zip_out=a.zip_out
+    zip_out=a.zip or a.zip_out
+    default_zip=False
     if not a.out and not a.zip and not a.review and not deploy_dir:
         out_cfg=ucfg.get('output',{}) if isinstance(ucfg,dict) else {}
         if isinstance(out_cfg,dict) and str(out_cfg.get('dir') or '').strip():
-            deploy_dir=_resolve_opt_path(proj,out_cfg['dir'])
-            if out_cfg.get('zip') and zip_out is None and deploy_dir is not None:
-                zip_out=deploy_dir.with_suffix('.zip')
+            # Keep links visible until the publication path checks run.
+            deploy_dir=proj/str(out_cfg['dir']).strip().removeprefix('res://')
+            default_zip=out_cfg.get('zip') and zip_out is None
         else:
             p.error('one of --out, --deploy-dir, --zip, --review (or output.dir in --config) is required')
     if a.review:a.check=True
     if a.zip and a.check:p.error('use --out or --review for checks')
+    if a.zip_out and not deploy_dir and not a.review:p.error('--zip-out requires a deployment directory')
     def run(work):
         info=project_build(proj,work,target,a.without,a.check,a.seed,touch_layout,renderer,packages,
                            trusted_plugins,resources,import_settings,physics,platform_cfg,rules_override)
@@ -333,54 +315,26 @@ def main():
             if layout.exists():info['layout']=read(layout)
         return info
     if a.out:
-        out_dir=a.out.resolve()
-        if not out_dir.parent.is_relative_to(proj):
-            out_dir.parent.mkdir(parents=True,exist_ok=True)
-            set_temp_root(out_dir.parent)
+        out_dir,_=destinations(proj,a.out,None)
+        check(not out_dir.exists() or not any(out_dir.iterdir()),'DESTINATION',str(out_dir),'choose a new output directory')
+        out_dir.parent.mkdir(parents=True,exist_ok=True)
+        set_temp_root(out_dir.parent)
         info=run(out_dir)
         print(json.dumps(info,ensure_ascii=True))
         return 0 if info['status']!='blocked' else 2
-    if a.review:
-        out_cfg=ucfg.get('output',{}) if isinstance(ucfg,dict) else {}
-        if isinstance(out_cfg,dict) and str(out_cfg.get('dir') or '').strip():
-            cand=_resolve_opt_path(proj,out_cfg['dir']).parent
-            if not cand.is_relative_to(proj):
-                cand.mkdir(parents=True,exist_ok=True)
-                set_temp_root(cand)
-        with temp_dir(prefix='gdmini-review-',project=proj) as work:
-            info=run(Path(work))
-            print(json.dumps(info,ensure_ascii=True))
-            return 0 if info['status']!='blocked' else 2
-    if deploy_dir:
-        dest_dir=deploy_dir.resolve()
-        check(not dest_dir.is_relative_to(proj),'DESTINATION',str(dest_dir),'输出目录必须位于 Godot 工程目录之外')
-        dest_dir.parent.mkdir(parents=True,exist_ok=True)
-        set_temp_root(dest_dir.parent)
-        with temp_dir(prefix='gdmini-deploy-',project=proj) as d:
-            work=Path(d)
-            info=run(work)
-            if info['status']!='blocked':
-                _sync_payload(work/'payload',dest_dir)
-                info['deploy_dir']=str(dest_dir)
-                if zip_out:
-                    zpath=zip_out.resolve()
-                    check(not zpath.is_relative_to(proj),'DESTINATION',str(zpath),'ZIP 输出路径必须位于工程目录之外')
-                    zpath.parent.mkdir(parents=True,exist_ok=True)
-                    shutil.copy2(work/'export.zip',zpath)
-                    info['zip_out']=str(zpath)
-            print(json.dumps(info,ensure_ascii=True))
-            return 0 if info['status']!='blocked' else 2
-    path=a.zip.resolve()
-    check(not path.is_relative_to(proj) and path.suffix.lower()=='.zip','DESTINATION',str(path),'external .zip required')
-    path.parent.mkdir(parents=True,exist_ok=True)
-    set_temp_root(path.parent)
-    with tempfile.TemporaryDirectory(dir=path.parent,prefix='gdmini-') as d:
+    if not a.check:
+        deploy_dir,zip_out=destinations(proj,deploy_dir,zip_out,default_zip)
+        set_temp_root((deploy_dir or zip_out).parent)
+    with temp_dir(prefix='gdmini-review-' if a.check else 'gdmini-deploy-',project=proj) as d:
         work=Path(d)
         info=run(work)
+        if not a.check and info['status']=='built':
+            publish(proj,work,info,deploy_dir,zip_out,default_zip)
+            if deploy_dir:
+                info['deploy_dir']=str(deploy_dir)
+                if zip_out:info['zip_out']=str(zip_out)
         print(json.dumps(info,ensure_ascii=True))
-        if info['status']=='blocked':return 2
-        (work/'export.zip').replace(path)
-    return 0
+        return 0 if info['status']!='blocked' else 2
 if __name__=='__main__':
     try:sys.exit(main())
     except Unsupported as e:
