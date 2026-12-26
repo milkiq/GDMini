@@ -28,23 +28,46 @@ export class ResourceScope {
     return value
   }
 }
+type DataFile=Readonly<{text:string,bytes:number,declared?:boolean}>
+type DataFiles=Readonly<Record<string,DataFile|string>>
 export class FileAccess {
   static readonly READ=1
-  #content:string
+  readonly #content:string
+  readonly #length:number
   #closed=false
-  constructor(content=''){this.#content=content}
-  get_as_text(_skip_cr=false){return this.#closed?'':this.#content}
-  get_length(){return this.#closed?0:this.#content.length}
-  close(){this.#closed=true}
-  static file_exists(path:string,scope:ResourceScope){return scope.exists(path)}
-  static open(path:string,flags:number,files?:Readonly<Record<string,string>>):FileAccess|null{
-    if(flags!==1)throw Error('Only FileAccess.READ is supported in exported builds')
-    if(typeof path!=='string'||!files||!Object.prototype.hasOwnProperty.call(files,path))return null
-    return new FileAccess(files[path])
+  constructor(content:DataFile|string=''){
+    if(typeof content==='string'){
+      // Existing JS callers can supply raw strings. Exported files carry their original byte count.
+      let bytes=0
+      for(const ch of content){
+        const cp=ch.codePointAt(0)!
+        bytes+=cp<0x80?1:cp<0x800?2:cp<0x10000?3:4
+      }
+      this.#length=bytes
+      this.#content=content.replace(/^\uFEFF/,'')
+    }else{
+      this.#length=content.bytes
+      this.#content=content.text
+    }
   }
-  static get_file_as_string(path:string,files?:Readonly<Record<string,string>>):string{
-    if(typeof path!=='string'||!files||!Object.prototype.hasOwnProperty.call(files,path))return ''
-    return files[path]
+  get_as_text(skip_cr=false){return this.#closed?'':skip_cr?this.#content.replace(/\r/g,''):this.#content}
+  get_length(){return this.#closed?0:this.#length}
+  close(){this.#closed=true}
+  static file_exists(path:string,scope:ResourceScope,files?:DataFiles){
+    const file=FileAccess.#lookup(path,files)
+    return (typeof file==='object'&&file.declared===true)||scope.exists(path)
+  }
+  static #lookup(path:string,files?:DataFiles){
+    if(typeof path==='string'&&files&&Object.prototype.hasOwnProperty.call(files,path))return files[path]
+  }
+  static open(path:string,flags:number,files?:DataFiles,dynamic=false):FileAccess|null{
+    if(flags!==FileAccess.READ)throw Error('Only FileAccess.READ is supported in exported builds')
+    const file=FileAccess.#lookup(path,files)
+    if(dynamic&&(typeof file!=='object'||file.declared!==true))throw TypeError('FileAccess path outside declared dataFiles')
+    return file===undefined?null:new FileAccess(file)
+  }
+  static get_file_as_string(path:string,files?:DataFiles,dynamic=false):string{
+    return FileAccess.open(path,FileAccess.READ,files,dynamic)?.get_as_text()??''
   }
 }
 export class Translation extends Resource{

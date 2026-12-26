@@ -5,5 +5,8 @@
     "FileAccess":{"abstract":true,"statics":"file_exists open get_file_as_string","methods":"get_as_text close get_length"},
     "JSON":{"abstract":true,"statics":"parse_string stringify"}
   },
-  "limits":["Only existence queries within the exported data scope, without host filesystem access."]
+  "limits":[
+    "FileAccess reads UTF-8 project text only. open requires a provable FileAccess.READ mode.",
+    "Declare dynamic res:// text paths in gdmini.resources.json dataFiles. No globs, ignored files or host filesystem access."
+  ]
 }

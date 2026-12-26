@@ -34,6 +34,18 @@
 2. 在编辑器打开 **项目 → 项目设置 → 插件（Plugins）** 启用 **GDMini**。
 3. 点击顶部工具栏 **GDMini**（或 **项目 → 工具 → GDMini · 小游戏构建台**），填写输出路径与目标平台配置后即可一键预检与构建。
 
+### 3. 用 FileAccess 读取文本
+
+导出器会打包 `FileAccess.get_file_as_string()` 和 `FileAccess.open(..., FileAccess.READ)` 直接读取的 `res://` 文本。路径来自参数或运行时计算时，在工程根目录的 `gdmini.resources.json` 中列出所有可能读取的文件。已有的 `resources` 列表仍供 `ResourceLoader` 使用。
+
+```json
+{"version": 1, "dataFiles": ["res://data/zh.txt", "res://data/en.txt"]}
+```
+
+- 支持 UTF-8 文本（可含 BOM），扩展名限 `txt/json/csv/cfg/ini/xml/dat/md/yaml/yml`。保留原始换行和字节长度。导出时排除隐藏文件、含 `.gdignore` 的目录及其他工程忽略项。
+- 静态路径缺失会发出警告，`open` 返回 `null`，`get_file_as_string` 返回空串。清单文件缺失、读取被排除的文件、动态读取没有清单或无法确认只读模式时，构建会报错。
+- 动态读取只接受 `dataFiles` 中的精确路径。可先用 `FileAccess.file_exists(path)` 判断，直接读取未声明路径会抛出 `TypeError`。可在 `report/linked.json` 的 `data_files` 中核对入包路径、正文和字节数。
+
 ## 从源码构建与测试
 
 ```bash

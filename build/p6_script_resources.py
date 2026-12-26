@@ -14,17 +14,28 @@ _SETTING=re.compile(r'[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)+\Z')
 _BIND=('write_call_method_bind','write_call_method_bind_validated')
 _FIELDS=('target','variable','dst','address')
 _ASSETS={'tscn','scn','tres','res','png','webp','jpg','jpeg','svg','wav','ogg','mp3','po'}
+_TEXT={'json','txt','csv','cfg','ini','xml','dat','md','yaml','yml'}
+
+def text_path(key):
+    return isinstance(key,str) and key.startswith('res://') and key.rpartition('.')[2].lower() in _TEXT
+
+def data_path(key,where):
+    valid_path(key,where)
+    check(text_path(key) and not any(c in key[6:] for c in ':*?<>|"') and not any(ord(c)<32 for c in key),
+          'FILE_PATH',where,key,'expected a canonical res:// text file path')
+    return key
 
 def resource_scope(spec):
-    """An explicit, nonempty set of data resources, never code or a glob."""
+    """Separate ResourceLoader assets from FileAccess text, never code or a glob."""
     where='gdmini.resources.json'
-    check(isinstance(spec,dict) and set(spec)<={'version','resources','includeLinked','dynamicMethods',
+    check(isinstance(spec,dict) and set(spec)<={'version','resources','dataFiles','includeLinked','dynamicMethods',
                                               'dynamicProperties','scriptMetadata','dynamicClasses'}
           and type(spec.get('version')) is int and spec['version']==1
-          and type(spec.get('includeLinked',False)) is bool and type(spec.get('resources')) is list
-          and spec['resources'],'RESOURCE_SCOPE',where,'expected version 1 and a nonempty resources array')
+          and type(spec.get('includeLinked',False)) is bool and type(spec.get('resources',[])) is list
+          and type(spec.get('dataFiles',[])) is list and (spec.get('resources') or spec.get('dataFiles')),
+          'RESOURCE_SCOPE',where,'expected version 1 and a nonempty resources or dataFiles array')
     keys=set()
-    for key in spec['resources']:
+    for key in spec.get('resources',[]):
         valid_path(key,where)
         check(key not in keys,'RESOURCE_SCOPE',where,key,'duplicate path')
         if key.startswith('uid://'):
@@ -36,6 +47,10 @@ def resource_scope(spec):
                   'RESOURCE_SCOPE',where,key,'only project data resources are allowed')
         keys.add(key)
     result=dict(version=1,resources=sorted(keys),includeLinked=spec.get('includeLinked',False))
+    if 'dataFiles' in spec:
+        paths=[data_path(key,where) for key in spec['dataFiles']]
+        check(len(paths)==len(set(paths)),'RESOURCE_SCOPE',where,'duplicate dataFiles path')
+        result['dataFiles']=sorted(paths)
     if 'dynamicMethods' in spec:
         from registry import symbol
         names=spec['dynamicMethods']
@@ -75,7 +90,7 @@ def resource_scope(spec):
     return result
 
 def scoped_operand(reg,source,where):
-    check(reg.resource_scope and source['type'] in ('String','StringName','Variant'),
+    check(reg.resource_scope and reg.resource_scope['resources'] and source['type'] in ('String','StringName','Variant'),
           'RESOURCE_LITERAL',where,'load','expected a declared resource scope')
     reg.scoped_loads.add(where)
     return dict(kind='scoped_path',source=source,type='String')
