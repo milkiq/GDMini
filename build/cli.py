@@ -4,9 +4,8 @@ from source import (read,save,HERE,HOME,CACHE,Path,extract,sha,check,Unsupported
 from link import link
 from emit import compile_js
 from distribution import arrange,measure,enforce
+from project_config import TARGETS,SETTINGS,browser_color,read_config,renderer_for
 import argparse,re,zipfile,sys
-
-TARGETS=('browser','douyin','wechat','taptap','module')
 
 def _clean_timeout(raw):
     if not isinstance(raw,dict):return None
@@ -21,13 +20,13 @@ def host_config(target,output,ir,packages,platform_cfg=None):
     pcfg=platform_cfg if isinstance(platform_cfg,dict) else {}
     if target=='browser':
         html=(HOME/'hosts/index.html').read_text('utf8')
+        bg=browser_color(pcfg.get('backgroundColor',''))
+        if bg:
+            html=html.replace('body{background:#101820}',f'body{{background:{bg}}}',1)
         title=str(pcfg.get('title') or '').strip()
         if title:
             safe_title=title.replace('&','&amp;').replace('<','&lt;').replace('>','&gt;')
-            html=re.sub(r'<title>.*?</title>',f'<title>{safe_title}</title>',html,count=1)
-        bg=str(pcfg.get('backgroundColor') or '').strip()
-        if re.fullmatch(r'#[0-9a-fA-F]{3,8}',bg):
-            html=html.replace('body{background:#101820}',f'body{{background:{bg}}}',1)
+            html=re.sub(r'<title>.*?</title>',lambda _:f'<title>{safe_title}</title>',html,count=1)
         (output/'index.html').write_text(html,'utf8',newline='\n')
     if target in ('browser','module'):return
     cfg=ir['project']
@@ -53,7 +52,7 @@ def host_config(target,output,ir,packages,platform_cfg=None):
     settings={'es6':True} if target=='taptap' else {'urlCheck':True}
     if isinstance(pcfg.get('setting'),dict):
         for k,v in pcfg['setting'].items():
-            if k in ('urlCheck','es6','enhance','postcss','minified','bigPackageSizeSupport','newFeature','autoAudits') and isinstance(v,bool):
+            if k in SETTINGS and isinstance(v,bool):
                 settings[k]=v
     proj=dict(compileType='game',setting=settings)
     appid=str(pcfg.get('appid') or '').strip()
@@ -147,8 +146,10 @@ def project_build(src,work,target,disabled=(),only_check=False,seed=None,touch_l
     info={'target':target,'status':'blocked','toolchain':tree_hash()[0],'disabled':list(disabled),'issues':[]}
     try:
         check(target in TARGETS,'TARGET',str(target),'unknown host')
-        check(renderer in ('canvas2d','webgl2') and (target!='module' or renderer=='canvas2d'),
-              'RENDERER','--renderer',str(renderer),'module exports are renderer independent')
+        renderer=renderer_for(target,renderer)
+        check(renderer in ('canvas2d','webgl2'),'RENDERER','--renderer',str(renderer),'choose canvas2d or webgl2')
+        if target=='browser' and isinstance(platform_cfg,dict):
+            browser_color(platform_cfg.get('backgroundColor',''))
         check(physics in ('planck','rapier'),'PHYSICS','--physics',str(physics),'choose planck or rapier')
         info['renderer']='none' if target=='module' else renderer
         info['physics']=physics
@@ -287,26 +288,23 @@ def main():
     dest.add_argument('--zip',type=Path,help='editor export, replace selected archive only after success')
     dest.add_argument('--review',action='store_true',help='preflight an editor build and return the complete layout as JSON, no output files')
     a=p.parse_args()
+    ucfg=read_config(a.config) if a.config is not None else {}
     configure_tools(str(a.godot_exe) if a.godot_exe else None,str(a.recorder) if a.recorder else None)
     proj=a.project.resolve()
-    ucfg=None
-    if a.config is not None:
-        ucfg=read(a.config)
-        check(isinstance(ucfg,dict),'CONFIG','--config','JSON object required')
-    target=a.target or (ucfg.get('target') if ucfg else None) or 'browser'
-    renderer=a.renderer or (ucfg.get('renderer') if ucfg else None) or 'canvas2d'
-    physics=a.physics or (ucfg.get('physics') if ucfg else None) or 'planck'
-    opts=ucfg.get('options',{}) if isinstance(ucfg,dict) else {}
-    trusted_plugins=a.trusted_plugins or bool(opts.get('trusted_plugins',False))
-    single_package=a.single_package or bool(opts.get('single_package',False))
+    target=a.target or ucfg.get('target') or 'browser'
+    renderer=renderer_for(target,a.renderer or ucfg.get('renderer') or 'canvas2d')
+    physics=a.physics or ucfg.get('physics') or 'planck'
+    opts=ucfg.get('options',{})
+    trusted_plugins=a.trusted_plugins or opts.get('trusted_plugins',False)
+    single_package=a.single_package or opts.get('single_package',False)
     touch_layout=a.touch_layout or _resolve_opt_path(proj,opts.get('touch_layout'))
     resources=a.resources or _resolve_opt_path(proj,opts.get('resources'))
     import_settings=a.import_settings or _resolve_opt_path(proj,opts.get('import_settings'))
-    platform_cfg=(ucfg.get('platforms',{}) or {}).get(target) if isinstance(ucfg,dict) else None
+    platform_cfg=ucfg.get('platforms',{}).get(target)
     rules_override=None
     packages=a.packages
-    if not single_package and packages is None and isinstance(ucfg,dict) and isinstance(ucfg.get('packages'),dict):
-        rules_override=ucfg['packages']
+    if not single_package and packages is None:
+        rules_override=ucfg.get('packages')
     declared=proj/'gdmini.resources.json'
     if resources is None and declared.is_file():resources=declared
     default_pkg=proj/'gdmini.packages.json'

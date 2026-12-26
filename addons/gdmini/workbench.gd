@@ -2,8 +2,8 @@
 extends Window
 
 const Locator = preload("res://addons/gdmini/sdk_locator.gd")
+const Platform = preload("res://addons/gdmini/platform.gd")
 const CONFIG_PATH := "res://gdmini.json"
-const LEGACY_PACKAGES := "res://gdmini.packages.json"
 
 const TARGETS := [
     {"id": "douyin", "label": "抖音小游戏 (Douyin)"},
@@ -62,6 +62,7 @@ var report_tree := Tree.new()
 
 # Bottom bar
 var save_btn := Button.new()
+var reload_btn := Button.new()
 var review_btn := Button.new()
 var build_btn := Button.new()
 var open_out_btn := Button.new()
@@ -72,6 +73,8 @@ var worker_mode := ""
 var last_deploy_dir := ""
 var last_errors: PackedStringArray = PackedStringArray()
 var _ui_built := false
+var _config_revision := ""
+var _initial_form := {}
 
 func _ready():
     if _ui_built:
@@ -152,7 +155,11 @@ func _build_ui():
     footer.add_theme_constant_override("separation", 8)
     save_btn.text = "保存配置"
     save_btn.pressed.connect(func(): _save_config())
+    reload_btn.text = "重新加载"
+    reload_btn.tooltip_text = "从磁盘重新加载配置，放弃未保存的修改。"
+    reload_btn.pressed.connect(_request_reload)
     review_btn.text = "预检体积与兼容性"
+    review_btn.tooltip_text = "预检当前表单，不写入工程配置。"
     review_btn.pressed.connect(_run_review)
     build_btn.text = "一键构建小游戏"
     build_btn.pressed.connect(_run_build)
@@ -162,7 +169,7 @@ func _build_ui():
     spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     close_btn.text = "关闭"
     close_btn.pressed.connect(hide)
-    for c in [save_btn, review_btn, build_btn, open_out_btn, spacer, close_btn]:
+    for c in [save_btn, reload_btn, review_btn, build_btn, open_out_btn, spacer, close_btn]:
         footer.add_child(c)
     vbox.add_child(footer)
 
@@ -664,6 +671,7 @@ func _sync_platform_visibility():
     for k in platform_sections:
         platform_sections[k].visible = (k == cur)
     renderer_opt.disabled = (cur == "module")
+    renderer_opt.get_parent().visible = not renderer_opt.disabled
 
 func _refresh_toolchain_status():
     var root := Locator.resolve_sdk_root()
@@ -717,9 +725,56 @@ func _pick_res(target_edit: LineEdit, directory: bool):
     add_child(dlg)
     dlg.popup_centered_ratio(0.75)
 
+func _config_error(message: String):
+    _set_banner("error", message, true)
+    log_box.text = message
+
+func _request_reload():
+    if _config_revision.is_empty() or _collect_config() == _initial_form:
+        _load_config()
+        return
+    var dialog := ConfirmationDialog.new()
+    dialog.title = "重新加载配置"
+    dialog.dialog_text = "重新加载会丢弃表单中尚未保存的修改。"
+    dialog.ok_button_text = "放弃修改并加载"
+    dialog.confirmed.connect(_load_config)
+    dialog.visibility_changed.connect(func(): if not dialog.visible: dialog.queue_free())
+    add_child(dialog)
+    dialog.popup_centered()
+
+func _config_request(mode: String, draft := "") -> Dictionary:
+    var sdk := Locator.resolve_sdk_root()
+    var helper := sdk.path_join("build/workbench_config.py")
+    if sdk.is_empty() or not FileAccess.file_exists(helper):
+        _config_error("未找到配置工具。请确认 GDMini SDK 路径后重新加载。")
+        return {}
+    var args := PackedStringArray(["-X", "utf8", helper, ProjectSettings.globalize_path(CONFIG_PATH), mode])
+    if not draft.is_empty():
+        args.append(draft)
+    var output: Array = []
+    var rc := OS.execute("python", args, output, true)
+    var text := "\n".join(output).strip_edges()
+    var json := JSON.new()
+    if json.parse(text) == OK and json.data is Dictionary:
+        if rc == 0 and json.data.has("revision"):
+            return json.data
+        text = str(json.data.get("error", text))
+    _config_error("配置操作失败，请检查后重新加载。\n" + (text if not text.is_empty() else "请确认 Python 已安装并可执行。"))
+    return {}
+
 func _load_config():
+    if worker != null:
+        return
+    _config_revision = ""
+    _set_busy(false)
+    var response := _config_request("load")
+    if response.is_empty():
+        return
+    var data: Dictionary = response.config
     for r in pkg_rows.duplicate():
         _remove_pkg_row(r.panel)
+    for edit in media_edits.values():
+        edit.clear()
     var default_name := str(ProjectSettings.get_setting("application/config/name", "mygame")).strip_edges()
     if default_name.is_empty():
         default_name = "mygame"
@@ -728,20 +783,6 @@ func _load_config():
     target_opt.select(0)
     renderer_opt.select(0)
     physics_opt.select(0)
-
-    var data := {}
-    if FileAccess.file_exists(CONFIG_PATH):
-        var parsed = JSON.parse_string(FileAccess.get_file_as_string(CONFIG_PATH))
-        if parsed is Dictionary:
-            data = parsed
-        else:
-            _set_banner("error", "无法解析现有 " + CONFIG_PATH + "（JSON 语法错误），请修复后重试。", true)
-            log_box.text = "配置文件 JSON 解析失败：" + CONFIG_PATH
-            return
-    elif FileAccess.file_exists(LEGACY_PACKAGES):
-        var legacy = JSON.parse_string(FileAccess.get_file_as_string(LEGACY_PACKAGES))
-        if legacy is Dictionary:
-            data["packages"] = legacy
 
     var t_id := str(data.get("target", "douyin"))
     for i in range(TARGETS.size()):
@@ -759,12 +800,12 @@ func _load_config():
     if out_cfg is Dictionary:
         if not str(out_cfg.get("dir", "")).is_empty():
             output_dir_edit.text = str(out_cfg.dir)
-        output_zip_chk.button_pressed = bool(out_cfg.get("zip", true))
+        output_zip_chk.button_pressed = out_cfg.get("zip", true)
 
     var opts = data.get("options", {})
     if opts is Dictionary:
-        single_pkg_chk.button_pressed = bool(opts.get("single_package", false))
-        trusted_chk.button_pressed = bool(opts.get("trusted_plugins", false))
+        single_pkg_chk.button_pressed = opts.get("single_package", false)
+        trusted_chk.button_pressed = opts.get("trusted_plugins", false)
         touch_edit.text = str(opts.get("touch_layout", ""))
         resources_edit.text = str(opts.get("resources", ""))
         import_edit.text = str(opts.get("import_settings", ""))
@@ -782,9 +823,9 @@ func _load_config():
 
     var pkg = data.get("packages", {})
     if pkg is Dictionary:
-        strict_chk.button_pressed = bool(pkg.get("strict", true))
+        strict_chk.button_pressed = pkg.get("strict", true)
         for pair_item in [["main_budget", main_budget_edit], ["total_budget", total_budget_edit], ["startup_pack_bytes", startup_budget_edit]]:
-            pair_item[1].text = str(int(pkg[pair_item[0]])) if pkg.has(pair_item[0]) and int(pkg[pair_item[0]]) > 0 else ""
+            pair_item[1].text = str(int(pkg[pair_item[0]])) if pkg.has(pair_item[0]) else ""
         var media = pkg.get("media", {})
         if media is Dictionary:
             for grp_name in ["images", "audio"]:
@@ -799,6 +840,14 @@ func _load_config():
                     _add_pkg_row(group, str(root_path))
 
     _sync_platform_visibility()
+    _initial_form = _collect_config()
+    if _initial_form.is_empty():
+        _config_error("配置校验未通过，请修复后重新加载。\n" + "\n".join(last_errors))
+        return
+    _config_revision = response.revision
+    _set_busy(false)
+    _set_banner("info", "配置已就绪。预检不会保存，构建前将保存到 " + CONFIG_PATH + "。")
+    log_box.clear()
 
 func _apply_mini_fields(f: Dictionary, kind: String, pc: Dictionary):
     f.appid.text = str(pc.get("appid", ""))
@@ -809,27 +858,26 @@ func _apply_mini_fields(f: Dictionary, kind: String, pc: Dictionary):
         f.libVersion.text = str(pc.get("libVersion", "latest"))
     var orient := str(pc.get("deviceOrientation", "auto"))
     var opt: OptionButton = f.deviceOrientation
+    opt.select(0)
     for i in range(opt.item_count):
         var txt := "auto" if i == 0 else opt.get_item_text(i)
         if txt == orient:
             opt.select(i)
-    f.showStatusBar.button_pressed = bool(pc.get("showStatusBar", false))
+    f.showStatusBar.button_pressed = pc.get("showStatusBar", false)
     if kind == "taptap" and f.has("iOSHighPerformance"):
-        f.iOSHighPerformance.button_pressed = bool(pc.get("iOSHighPerformance", true))
+        f.iOSHighPerformance.button_pressed = pc.get("iOSHighPerformance", true)
     if kind == "wechat" and f.has("openDataContext"):
         f.openDataContext.text = str(pc.get("openDataContext", ""))
     var nt = pc.get("networkTimeout", {})
     if nt is Dictionary:
         for k in f.networkTimeout:
-            if nt.has(k):
-                f.networkTimeout[k].text = str(int(nt[k]))
+            f.networkTimeout[k].text = str(int(nt.get(k, 10000)))
     var st = pc.get("setting", {})
     if st is Dictionary:
         for k in f.setting:
-            if st.has(k):
-                f.setting[k].button_pressed = bool(st[k])
-    if f.has("navigateToMiniGameAppIdList") and pc.get("navigateToMiniGameAppIdList") is Array:
-        f.navigateToMiniGameAppIdList.text = ", ".join(pc.navigateToMiniGameAppIdList)
+            f.setting[k].button_pressed = st.get(k, k != "bigPackageSizeSupport")
+    if f.has("navigateToMiniGameAppIdList"):
+        f.navigateToMiniGameAppIdList.text = ", ".join(pc.get("navigateToMiniGameAppIdList", []))
 
 func _collect_mini_fields(f: Dictionary, kind: String, errs: PackedStringArray) -> Dictionary:
     var out := {}
@@ -909,7 +957,7 @@ func _collect_config() -> Dictionary:
     for pk in ["douyin", "wechat", "taptap"]:
         plats[pk] = _collect_mini_fields(plat_fields[pk], pk, errs)
     var bg := str(plat_fields["browser"].backgroundColor.text).strip_edges()
-    if not bg.is_empty() and not RegEx.create_from_string("^#[0-9a-fA-F]{3,8}$").search(bg):
+    if not bg.is_empty() and (bg.length() - 1 not in [3, 4, 6, 8] or not RegEx.create_from_string("^#[0-9a-fA-F]+$").search(bg)):
         errs.append("浏览器页面背景色格式无效（应如 #101820，当前值：%s）。" % bg)
     plats["browser"] = {
         "title": str(plat_fields["browser"].title.text).strip_edges(),
@@ -917,9 +965,9 @@ func _collect_config() -> Dictionary:
     }
 
     var pkg_data := {"version": 1, "strict": strict_chk.button_pressed, "packages": []}
-    var mb = _parse_optional_int(main_budget_edit, "主包预算", 1, 9007199254740991, errs)
+    var mb = _parse_optional_int(main_budget_edit, "主包预算", 0, 9007199254740991, errs)
     if mb != null: pkg_data["main_budget"] = mb
-    var tb = _parse_optional_int(total_budget_edit, "总预算", 1, 9007199254740991, errs)
+    var tb = _parse_optional_int(total_budget_edit, "总预算", 0, 9007199254740991, errs)
     if tb != null: pkg_data["total_budget"] = tb
     var sb = _parse_optional_int(startup_budget_edit, "启动分包上限", 9, 9007199254740991, errs)
     if sb != null: pkg_data["startup_pack_bytes"] = sb
@@ -964,7 +1012,7 @@ func _collect_config() -> Dictionary:
             errs.append("第 %d 行分包「%s」包含了项目主场景 %s：主场景启动期必须留在主包 main，请改包名为 main 或删除该行。" % [idx + 1, k, main_scene])
             row_bad = true
         var item := {"name": k, "roots": [path]}
-        var b = _parse_optional_int(row.budget, "第 %d 行分包预算" % (idx + 1), 1, 9007199254740991, errs)
+        var b = _parse_optional_int(row.budget, "第 %d 行分包预算" % (idx + 1), 0, 9007199254740991, errs)
         if b != null: item["budget"] = b
         if row.policy.selected == 1:
             if k == "main":
@@ -992,7 +1040,7 @@ func _collect_config() -> Dictionary:
     return {
         "version": 1,
         "target": _current_target(),
-        "renderer": RENDERERS[renderer_opt.selected],
+        "renderer": Platform.renderer_for(_current_target(), RENDERERS[renderer_opt.selected]),
         "physics": PHYSICS[physics_opt.selected].id,
         "output": {
             "dir": out_dir,
@@ -1010,21 +1058,39 @@ func _collect_config() -> Dictionary:
     }
 
 func _save_config() -> bool:
+    if _prepare_config("save").is_empty():
+        return false
+    _set_banner("ok", "已保存配置到 " + CONFIG_PATH + "（编辑器构建与 CI 将共用此文件）。")
+    return true
+
+func _prepare_config(mode: String) -> String:
+    if worker != null or _config_revision.is_empty():
+        return ""
     var data := _collect_config()
     if data.is_empty():
         _set_banner("error", "配置校验未通过（共 %d 处问题）：%s" % [last_errors.size(), last_errors[0]], true)
         log_box.text = "=== 配置校验失败 ===\n" + "\n".join(last_errors)
-        return false
-    var file := FileAccess.open(CONFIG_PATH, FileAccess.WRITE)
+        return ""
+    var file := FileAccess.create_temp(FileAccess.WRITE, "gdmini-", "json", true)
     if file == null:
-        var msg := "无法写入配置文件 %s（错误码：%d），请检查工程目录权限。" % [CONFIG_PATH, FileAccess.get_open_error()]
-        _set_banner("error", msg, true)
-        log_box.text = msg
-        return false
-    file.store_string(JSON.stringify(data, "  ", false) + "\n")
+        _config_error("无法创建临时配置文件（错误码：%d）。" % FileAccess.get_open_error())
+        return ""
+    var draft := file.get_path_absolute()
+    var written := file.store_string(JSON.stringify({"revision": _config_revision, "before": _initial_form, "form": data}))
     file.close()
-    _set_banner("ok", "已保存配置到 " + CONFIG_PATH + "（编辑器构建与 CI 将共用此文件）。")
-    return true
+    if not written:
+        DirAccess.remove_absolute(draft)
+        _config_error("无法写入临时配置文件。")
+        return ""
+    var response := _config_request(mode, draft)
+    if response.is_empty() or mode == "save":
+        DirAccess.remove_absolute(draft)
+    if response.is_empty():
+        return ""
+    if mode != "review":
+        _config_revision = response.revision
+        _initial_form = data
+    return CONFIG_PATH if mode == "save" else draft
 
 func _prepare_cli_args(mode: String) -> PackedStringArray:
     var cli := Locator.cli_path()
@@ -1045,7 +1111,6 @@ func _prepare_cli_args(mode: String) -> PackedStringArray:
         return PackedStringArray()
     var args := PackedStringArray([
         "-X", "utf8", cli, ProjectSettings.globalize_path("res://"),
-        "--config", ProjectSettings.globalize_path(CONFIG_PATH),
         "--godot-exe", Locator.godot_exe(),
         "--recorder", str(rec.path),
     ])
@@ -1060,13 +1125,15 @@ func _run_build():
     _start_job("build")
 
 func _start_job(mode: String):
-    if worker != null:
-        return
-    if not _save_config():
+    if worker != null or _config_revision.is_empty():
         return
     var args := _prepare_cli_args(mode)
     if args.is_empty():
         return
+    var draft := _prepare_config(mode)
+    if draft.is_empty():
+        return
+    args.append_array(PackedStringArray(["--config", draft]))
     worker_mode = mode
     report_tree.clear()
     log_box.text = "执行命令：python " + " ".join(args) + "\n正在导入场景、编译 GDScript 并计算分包体积，请稍候..."
@@ -1074,7 +1141,8 @@ func _start_job(mode: String):
     tabs.current_tab = 3
     _set_busy(true)
     worker = Thread.new()
-    if worker.start(_exec_cli.bind(args)) != OK:
+    if worker.start(_exec_cli.bind(args, draft)) != OK:
+        DirAccess.remove_absolute(draft)
         worker = null
         _set_busy(false)
         _set_banner("error", "无法启动后台构建线程。", true)
@@ -1082,13 +1150,15 @@ func _start_job(mode: String):
     set_process(true)
 
 func _set_busy(busy: bool):
-    save_btn.disabled = busy
-    review_btn.disabled = busy
-    build_btn.disabled = busy
+    reload_btn.disabled = busy
+    save_btn.disabled = busy or _config_revision.is_empty()
+    review_btn.disabled = save_btn.disabled
+    build_btn.disabled = save_btn.disabled
 
-static func _exec_cli(args: PackedStringArray) -> Dictionary:
+static func _exec_cli(args: PackedStringArray, draft: String) -> Dictionary:
     var output: Array = []
     var rc := OS.execute("python", args, output, true)
+    DirAccess.remove_absolute(draft)
     var text := "\n".join(output)
     var lines := text.split("\n")
     for i in range(lines.size() - 1, -1, -1):
