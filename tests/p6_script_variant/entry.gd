@@ -39,6 +39,90 @@ func conversions(raw,source,kind:int):
 func arithmetic(left,right):
     return [left/right,left%right]
 
+func integer_cases():
+    return [arithmetic(10,2),arithmetic(-18,3),arithmetic(3,2),arithmetic(-3,2)]
+
+func half(v: Variant):
+    return v / 2
+
+func divide_by(a: Variant, b: Variant):
+    return a / b
+
+func divide_into(v: Variant = 2):
+    return 5 / v
+
+func forwarded(v: Variant):
+    var local = v + 2
+    return half(local)
+
+func branch_kind(use_float: bool):
+    var v: Variant = 5
+    if use_float:
+        v = 5.0
+    return [half(-v),typeof(v),typeof(half(v)),v / 2.0]
+
+func as_real(v: int) -> float:
+    return v
+
+func untyped_input(items: Array, divide: bool):
+    if divide:
+        return items[0] / 2
+    return items[0] % 2
+
+func number_cases():
+    return [[half(5),half(-5),half(5.0)],
+        divide_by(5,2),divide_by(5,2.0),divide_by(5.0,2),forwarded(5),forwarded(5.0),
+        half(half(11)),half(half(10.0)),divide_into(),divide_into(2.0),
+        branch_kind(false),branch_kind(true),half(as_real(5))]
+
+func json_cases():
+    var data: Dictionary = {2:[true,false,null],7:{"kind":"v",3:"three"}}
+    var text = JSON.stringify(data)
+    var parsed = JSON.parse_string(text)
+    var order = {"z":1,"a":2}
+    return [[parsed.has("2"),parsed.has("7")],text,JSON.stringify({true:"T",false:"F"}),
+        JSON.stringify(order),JSON.stringify(order,"",false),JSON.stringify(data,"  "),
+        JSON.stringify({2:"int","2":"str","10":1,10:"ten",false:"b"})]
+
+func grow_alias(a: Variant):
+    a.resize(5)
+    a.assign(a)
+    return a
+
+func resize_cases():
+    var ints: Array[int] = [2,3]
+    ints.resize(4)
+    var flags: Array[bool] = []
+    flags.resize(2)
+    var names: Array[String] = []
+    names.resize(2)
+    var dicts: Array[Dictionary] = []
+    dicts.resize(2)
+    dicts[0]["a"] = 3
+    var arrays: Array[Array] = []
+    arrays.resize(2)
+    arrays[0].append(9)
+    var b: Array = [5,7]
+    b.assign(b)
+    var alias: Array = b
+    b.assign(alias)
+    return [ints,flags,names,JSON.stringify(dicts),b,alias,arrays,grow_alias(ints.duplicate())]
+
+func random_cases():
+    var a = [1,2,3,4,5,6,7,8,9]
+    seed(123)
+    a.shuffle()
+    return [a,a.pick_random(),randf()]
+
+func random_variant(a: Variant):
+    a.shuffle()
+    return [a,a.pick_random(),randf()]
+
+func text_cases(body: Variant, value: int):
+    return [body.find("b"),body.find("b",2),body.find("🐦b",-1),body[1],
+        "%04d" % value,"%+d" % value,"%8s" % str(value),"%8s" % body,
+        "%-5d / %+08.2f %%" % [value,value + 0.5]]
+
 func iteration(data):
     var keys: Array = []
     for key in data:

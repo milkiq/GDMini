@@ -169,35 +169,59 @@ function toGodotJson(v:unknown):unknown{
   for(const [k,val] of Object.entries(v as Record<string,unknown>))m.set(k,toGodotJson(val))
   return m
 }
-function fromGodotJson(v:unknown):unknown{
-  if(v===null||typeof v!=='object')return v
-  if(Array.isArray(v))return v.map(fromGodotJson)
-  if(v instanceof Map){
-    const obj:Record<string,unknown>={}
-    for(const [k,val] of v)obj[String(k)]=fromGodotJson(val)
-    return obj
+// The supported Dictionary key families in Variant::Type order.
+function jsonKeyKind(v:unknown){
+  return v==null?0:typeof v==='boolean'?1:typeof v==='number'?2:typeof v==='string'?4:v instanceof Map?27:28
+}
+function jsonKeyOrder(a:unknown,b:unknown,depth=0):number{
+  if(a===b)return 0
+  if(depth>100)throw RangeError('Recursive JSON key')
+  // Dictionary keys are sorted as Variants, before conversion to strings.
+  const order=jsonKeyKind(a)-jsonKeyKind(b)
+  if(order)return order
+  if(typeof a==='number'&&typeof b==='number')return a-b
+  if(typeof a==='boolean')return a?1:-1
+  if(typeof a==='string'&&typeof b==='string'){
+    for(let i=0;i<Math.min(a.length,b.length);){
+      const x=a.codePointAt(i)!,y=b.codePointAt(i)!
+      if(x!==y)return x-y
+      i+=x>0xffff?2:1
+    }
+    return a.length-b.length
   }
-  return v
+  if(Array.isArray(a)&&Array.isArray(b)){
+    for(let i=0;i<Math.min(a.length,b.length);i++){
+      const diff=jsonKeyOrder(a[i],b[i],depth+1)
+      if(diff)return diff
+    }
+    return a.length-b.length
+  }
+  return 0
 }
 export class GDJSON {
   static parse_string(text:string):unknown{
     if(typeof text!=='string')return null
     try{return toGodotJson(_jsonParse(text))}catch{return null}
   }
-  static stringify(data:unknown,indent='',sort_keys=false,_full_precision=true):string{
-    const conv=(v:unknown):unknown=>{
-      if(v===null||typeof v!=='object')return v
-      if(Array.isArray(v))return v.map(conv)
+  static stringify(data:unknown,indent='',sort_keys=true,_full_precision=false):string{
+    if(typeof indent!=='string'||typeof sort_keys!=='boolean'||typeof _full_precision!=='boolean')
+      throw TypeError('Invalid JSON.stringify options')
+    const encode=(v:unknown,depth:number):string=>{
+      if(depth>100)throw RangeError('Recursive or deeply nested JSON')
+      if(!Array.isArray(v)&&!(v instanceof Map))return _jsonStringify(v)??'null'
+      const before=indent?'\n'+indent.repeat(depth):'',next=before+indent
+      const join=(parts:string[])=>parts.length?next+parts.join(','+next)+before:''
       if(v instanceof Map){
-        const keys=Array.from(v.keys()).map(String)
-        if(sort_keys)keys.sort()
-        const obj:Record<string,unknown>={}
-        for(const k of keys)obj[k]=conv(v.get(k))
-        return obj
+        // An intermediate JS object would reorder integer-looking strings
+        // and drop distinct Variant keys with identical textual forms.
+        const entries=Array.from(v.entries())
+        if(sort_keys)entries.sort(([a],[b])=>jsonKeyOrder(a,b))
+        const parts=entries.map(([k,val])=>_jsonStringify(typeof k==='string'?k:str(k))+(indent?': ':':')+encode(val,depth+1))
+        return '{'+join(parts)+'}'
       }
-      return fromGodotJson(v)
+      return '['+join(Array.from(v,item=>encode(item,depth+1)))+']'
     }
-    return _jsonStringify(conv(data),null,indent||undefined)??''
+    return encode(data,0)
   }
 }
 export function floori(n:number){return safeInteger(Math.floor(n))}
@@ -239,50 +263,43 @@ export function stringIsEmpty(value:string){return !value.length}
 export function stringReplace(value:string,what:string,withValue:string){
   return what?value.split(what).join(withValue):value
 }
-function formatToken(field:string,value:unknown):string{
-  if(field==='%s')return str(value)
-  if(field.endsWith('f')){
-    const n=typeof value==='number'?value:Number(value)
-    if(!Number.isFinite(n))throw TypeError('Expected a float format argument')
-    const m=/^\.(\d+)f$/.exec(field.slice(1))
-    const m2=/^%0?(\d*)\.?(\d*)f$/.exec(field)
-    const decimals=m?Number(m[1]):(m2&&m2[2]!==''?Number(m2[2]):6)
-    let out=n.toFixed(decimals)
-    if(m2&&m2[1]){const w=Number(m2[1]);const pad=field.startsWith('%0')?'0':' ';if(out.length<w)out=pad.repeat(w-out.length)+out}
-    return out
+function formatToken(kind:string,flags:string,width:number,precision:number,value:unknown):string{
+  let body:string,sign=''
+  if(kind==='s')body=str(value)
+  else{
+    if(typeof value!=='number'||!Number.isFinite(value))throw TypeError('Expected a numeric format argument')
+    if(kind==='f'){
+      body=Math.abs(value).toFixed(precision)
+      if(value<0||Object.is(value,-0))sign='-'
+    }else{
+      const n=Math.trunc(value)
+      if(!Number.isSafeInteger(n))throw TypeError('Expected an integer format argument')
+      body=Math.abs(n).toString(kind==='d'?10:kind==='o'?8:16)
+      if(kind==='X')body=body.toUpperCase()
+      if(n<0)sign='-'
+    }
+    if(!sign&&flags.includes('+'))sign='+'
   }
-  if(field.endsWith('d')||field.endsWith('i')){
-    const n=typeof value==='number'&&Number.isFinite(value)?Math.trunc(value):NaN
-    if(!Number.isSafeInteger(n))throw TypeError('Expected an integer format argument')
-    let out=String(n)
-    const m=/^%(0?)(\d+)[di]$/.exec(field)
-    if(m){const w=Number(m[2]),pad=m[1]||' ';if(out.length<w)out=pad.repeat(w-out.length)+out}
-    return out
-  }
-  return str(value)
+  const count=Math.max(0,width-sign.length-stringLength(body))
+  if(flags.includes('-'))return sign+body+' '.repeat(count)
+  if(kind!=='s'&&flags.includes('0'))return sign+'0'.repeat(count)+body
+  return ' '.repeat(count)+sign+body
 }
 export function formatText(format:string,value:string){
   if(typeof value!=='string')throw TypeError('Expected a String')
-  return format.replace(/%%|%s/g,field=>field==='%%'?'%':value)
+  return formatValues(format,[value])
 }
 export function formatSingle(format:string,value:unknown){
-  if(Array.isArray(value))return formatValues(format,value)
-  let used=false
-  const result=format.replace(/%%|%[-+0 #]*\d*(?:\.\d+)?[sdif]/g,field=>{
-    if(field==='%%')return '%'
-    if(used)throw RangeError('Missing format argument')
-    used=true
-    return formatToken(field,value)
-  })
-  return result
+  return formatValues(format,Array.isArray(value)?value:[value])
 }
 export function formatValues(format:string,values:readonly unknown[]){
-  if(!Array.isArray(values))throw TypeError('Expected format arguments')
+  if(typeof format!=='string'||!Array.isArray(values))throw TypeError('Expected a format String and arguments')
   let index=0
-  const result=format.replace(/%%|%[-+0 #]*\d*(?:\.\d+)?[sdif]/g,field=>{
+  const result=format.replace(/%%|%([-+0]*)([1-9]\d*)?(?:\.(\d*))?([sdfoxX])|%/g,(field,flags,width,precision,kind,at)=>{
     if(field==='%%')return '%'
+    if(!kind)throw TypeError('Unsupported or incomplete format specifier: '+format.slice(at,at+16))
     if(index===values.length)throw RangeError('Missing format argument')
-    return formatToken(field,values[index++])
+    return formatToken(kind,flags,Number(width??0),Number(precision??6),values[index++])
   })
   if(index!==values.length)throw RangeError('Unused format arguments')
   return result

@@ -1,5 +1,5 @@
 import {gdCall,immediateCallResult} from './async.js'
-import {collectionArray,variantTruth} from './collections.js'
+import {collectionArray,copyArrayType,variantTruth} from './collections.js'
 
 type Fn=(...args:any[])=>unknown
 type List=unknown[]
@@ -15,8 +15,7 @@ export function arrayAny(items:List,fn:Fn){
   return false
 }
 export function arrayFilter(items:List,fn:Fn){
-  const next:List=[]
-  collectionArray(items)
+  const next=copyArrayType(collectionArray(items),[])
   for(let i=0;i<items.length;i++)if(variantTruth(invoke(items,fn,items[i])))next.push(items[i])
   return next
 }

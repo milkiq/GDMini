@@ -55,6 +55,7 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
     check(static==(name=='@static_initializer' or name in info.get('statics',()) or (bool(private) and static)),
           'STATIC_METHOD',loc,name,'ClassDB metadata and compiler flags disagree')
     result={'name':name,'line':line,'params':[],'body':[]}
+    if start.get('return_type') in NUMBERS:result['number_result']=start['return_type']
     if static:
         check((not private or not private['use_self']) and name not in ('name','length','caller','arguments') and
               (name=='@static_initializer' or bool(private) or not name.startswith('@')),'STATIC_METHOD',loc,name)
@@ -884,12 +885,10 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                 if operator in ('<','<=','>','>=') and all(v['type'] in (*NUMBERS,'Variant') for v in (a,b)):
                     a,b=[dict(kind='collection',helper='collectionNumber',type='float',args=[v])
                          if v['type']=='Variant' else v for v in (a,b)]
-                if operator in ('/','%') and a['type']==b['type']=='Variant':
-                    store(e['target'],dict(kind='collection',helper='variantDivide' if operator=='/' else 'variantRemainder',
-                        type='Variant',args=[a,b]))
-                    continue
-                if operator=='/' and a['type']=='Variant' and b['type']=='int':
-                    store(e['target'],dict(kind='collection',helper='variantDivideInteger',type='Variant',args=[a,b]))
+                if operator in ('/','%') and {a['type'],b['type']}<={'Variant','int'}:
+                    helper='variantDivideInteger' if b['type']=='int' else 'variantDivide'
+                    if operator=='%':helper='variantRemainder'
+                    store(e['target'],dict(kind='collection',helper=helper,type='Variant',args=[a,b]))
                     continue
                 if operator in ('+','-','*') or operator=='/' and 'float' in (a['type'],b['type']):
                     types={a['type'],b['type']}
@@ -1433,10 +1432,11 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                         store(e['target'],operation)
                         continue
                 if not any(method in s['methods'] for s in reg.scripts.values()):
-                    if method in ('map','reduce','any','filter','insert','sort_custom'):
+                    if method in ('map','reduce','any','filter','insert','sort_custom','resize','assign'):
                         reg.feature('collections',loc)
-                        base=dict(kind='collection',type='Array',helper='collectionArray',args=[base])
-                    if method in ('substr','begins_with','ends_with','split','strip_edges','replace','find','to_float','to_int','to_lower','to_upper'):
+                        helper='scriptArray' if method in ('resize','assign') else 'collectionArray'
+                        base=dict(kind='collection',type='Array',helper=helper,args=[base])
+                    if method in ('substr','begins_with','ends_with','split','strip_edges','replace','to_float','to_int','to_lower','to_upper'):
                         reg.feature('collections',loc)
                         base=dict(kind='collection',type='String',helper='checkedString',args=[base])
                     if (method in ('keys','values') or a and (method=='get' and (len(a)==2 or a[0]['type']=='int') or

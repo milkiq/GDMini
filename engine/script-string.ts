@@ -8,15 +8,7 @@ export function stringSubstr(s:string,start:number,count=-1){
   if(start<0||count< -1)return ''
   return Array.from(s).slice(start,count===-1?undefined:start+count).join('')
 }
-export function stringFind(s:string,needle:string,start=0){
-  const letters=Array.from(s)
-  safeInteger(start)
-  if(!needle.length)return -1
-  if(start<0)start+=letters.length-Array.from(needle).length+1
-  if(start<0||start>=letters.length)return -1
-  const at=s.indexOf(needle,letters.slice(0,start).join('').length)
-  return at<0?-1:Array.from(s.slice(0,at)).length
-}
+export {stringFind} from './value.js'
 export function stringCount(s:string,what:string,from=0,to=0){
   if(!what.length)return 0
   safeInteger(from);safeInteger(to)

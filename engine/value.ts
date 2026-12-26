@@ -147,6 +147,17 @@ export function safeInteger(x:number){
   if(!Number.isSafeInteger(x))throw RangeError('Integer outside exact JS number range')
   return x
 }
+// Both typed and Variant String.find use code point indices, including
+// negative offsets relative to the last possible match.
+export function stringFind(s:string,needle:string,start=0){
+  const letters=Array.from(s)
+  safeInteger(start)
+  if(!needle.length)return -1
+  if(start<0)start+=letters.length-Array.from(needle).length+1
+  if(start<0||start>=letters.length)return -1
+  const at=s.indexOf(needle,letters.slice(0,start).join('').length)
+  return at<0?-1:Array.from(s.slice(0,at)).length
+}
 export function checkedCast<T>(value:unknown,ctor:new()=>T):T|null{
   if(value==null)return null
   if(!(value instanceof ctor))throw TypeError('Incompatible script reference')

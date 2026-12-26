@@ -82,6 +82,7 @@ def method_call(reg,base,method,args,loc):
             inner=key if method=='keys' else element
             if inner!='Variant':result='Array['+inner+']'
     else:
+        if method in ('shuffle','pick_random'):reg.feature('random',loc)
         if method in ('append','push_back','push_front','erase','has','find'):
             lookup=method in ('erase','has','find')
             if not lookup and args[0]['type']=='Variant' and (reg.script(element) or
@@ -126,4 +127,5 @@ def variant_call(reg,base,method,args,where):
     check(lo<=len(args)<=hi and (method!='duplicate' or len(args)==0 or args[0]['type'] in ('bool','Variant')),
           'BUILTIN_ARGS',where,'Variant.'+method)
     reg.feature('collections',where)
+    if method in ('shuffle','pick_random'):reg.feature('random',where)
     return dict(kind='collection',helper=helper,type=ty,args=[base,*args])

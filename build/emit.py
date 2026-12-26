@@ -21,6 +21,7 @@ def compile_js(ir):
             for _,v in n['props']:
                 if isinstance(v,dict) and v.get('k')=='RectangleShape2D':shapes[v['id']]=v
     random=any(f['id']=='random' for f in ir['features'])
+    resize_arrays=any(key.startswith('Array.resize@') for key in ir['bindings'])
     # Use the linker's finite resource graph. Do not scan strings in emitted
     # JS or treat user text as paths. Computed keys refer only to local constants.
     source_paths={}
@@ -92,7 +93,27 @@ def compile_js(ir):
         # specializations. Name it once, independent of the scene count.
         refs=[classes[p] for p in scripts]
         return '['+','.join(refs+[constructor(t) for t in native])+']'
-    def expr(v):
+    def number_slot(v):
+        if v['kind'] not in ('arg','register'):return None
+        index=v['id']+(len(m['params']) if v['kind']=='register' else 0)
+        if index in slots:return 'kinds['+str(index)+']'
+    def arithmetic_kind(v):
+        a,b=v['args'][:2]
+        if 'float' in (a['type'],b['type']):return q('float')
+        if a['type']=='int':return number_kind(b)
+        if b['type']=='int':return number_kind(a)
+        return imp('arithmeticKind')+'('+number_kind(a)+', '+number_kind(b)+')'
+    def number_kind(v):
+        ty=v.get('type')
+        if ty in ('int','float'):return q(ty)
+        if ty=='Variant' and v['kind'] in ('arg','register'):
+            return number_slot(v) or 'undefined'
+        helper=v.get('helper')
+        if helper=='variantNegate':return number_kind(v['args'][0])
+        if helper=='variantRemainder':return q('int')
+        if helper in ('variantArithmetic','variantDivide','variantDivideInteger'):return arithmetic_kind(v)
+        return 'undefined'
+    def expr(v,kind_dst=None):
         k=v['kind'];ty=v.get('type')
         if k=='receiver':
             receivers=linked_classes(v.get('targets',()),v.get('native',()))
@@ -135,14 +156,29 @@ def compile_js(ir):
             return imp('defaultPropertyList' if k=='fresh_properties' else 'freePristine')+'('+','.join(values)+')'
         if k=='native_as':return imp('nativeAs')+'('+expr(v['source'])+', '+constructor(ty)+')'
         if k=='index':return imp('arrayAt')+'('+expr(v['base'])+','+expr(v['index'])+')'
-        if k=='array':return '['+', '.join(map(expr,v['args']))+']'
+        if k=='array':
+            items='['+', '.join(map(expr,v['args']))+']'
+            if resize_arrays and ty.startswith('Array['):return imp('typedArray')+'('+items+', '+q(ty[6:-1])+')'
+            return items
         if k=='constant_array':return 'Object.freeze('+q(v['items'])+')'
         if k=='object_array':return imp('checkedObjects')+'('+expr(v['source'])+','+constructor(v['element'])+')'
         if k=='value_cast':return imp('checkedValue')+'('+expr(v['source'])+','+constructor(ty)+')'
         if k=='dictionary':return imp('dictionary')+'('+', '.join(map(expr,v['args']))+')'
-        if k in ('collection','static_builtin'):return imp(v['helper'])+'('+', '.join(map(expr,v['args']))+')'
-        if k=='call' and 'helper' in v:
-            return imp(v['helper'])+'('+', '.join(map(expr,[v['base'],*v['args']]))+')'
+        if k in ('collection','static_builtin') or k=='call' and 'helper' in v:
+            helper=v['helper']
+            args=[expr(v['base'])] if k=='call' else []
+            args.extend(map(expr,v['args']))
+            if helper in ('variantDivide','variantDivideInteger','variantRemainder') or (
+                    helper=='variantArithmetic' and v['args'][2]['value']=='/'):
+                args.append(arithmetic_kind(v))
+            if helper in ('arrayShuffle','arrayPickRandom','variantShuffle','variantPickRandom'):
+                args.append('random')
+            if helper=='arrayResize' and v['base']['type'].startswith('Array['):
+                args.append(q(v['base']['type'][6:-1]))
+            call=imp(helper)+'('+', '.join(args)+')'
+            if resize_arrays and helper in ('dictionaryKeys','dictionaryValues') and ty.startswith('Array['):
+                return imp('typedArray')+'('+call+', '+q(ty[6:-1])+')'
+            return call
         if k=='resource':return 'resources.load('+resource_path(v['path'])+')'
         if k=='script_ref':return 'scriptRefs['+resource_path(v['path'])+']'
         if k=='project_class':return 'resolveClass('+expr(v['source'])+')'
@@ -184,7 +220,10 @@ def compile_js(ir):
         if k=='utility':
             name=v['name']
             args=list(map(expr,v['args']))
-            if name=='typeof':return imp('gdType')+'('+args[0]+','+q(v['args'][0]['type'])+')'
+            if name=='typeof':
+                item=v['args'][0]
+                tag=number_kind(item) if item['type']=='Variant' else q(item['type'])
+                return imp('gdType')+'('+args[0]+','+tag+')'
             if name in ('print','printerr','push_warning','push_error','prints','print_rich'):
                 level={'print':'log','prints':'log','print_rich':'log','push_warning':'warn'}.get(name,'error')
                 if name in ('push_warning','push_error'):
@@ -254,6 +293,12 @@ def compile_js(ir):
             return imp(fn)+'('+expr(v['base'])+')'
         if k=='call':
             arguments=[expr(item) for item in v['args']]
+            if 'number_arity' in v:
+                # Pad omitted optionals. The extra argument never changes the
+                # method's declared arity or the values seen by game code.
+                arguments.extend(['undefined']*(v['number_arity']-len(arguments)))
+                kinds='['+', '.join(map(number_kind,v['args']))+']'
+                arguments.append(kind_dst+' = '+kinds if kind_dst else kinds)
             if v.get('integral'):arguments.append('true')
             if v.get('resource_scope'):arguments.append('resourceScope')
             if v.get('data_files'):arguments.append('dataFiles')
@@ -304,6 +349,11 @@ def compile_js(ir):
                     lines.append(space+'for ('+dst+' of '+expr(src)+') {')
                     if item.get('convert'):lines.append(space+'  '+dst+' = '+imp(item['convert'])+'('+dst+');')
                     if item.get('cast'):lines.append(space+'  '+dst+' = '+imp('checkedCast')+'('+dst+','+constructor(item['cast'])+');')
+                slot=number_slot(item['variable'])
+                if slot:
+                    ty='int' if item['source_type']=='int' else item['iterator']
+                    tag=q(ty) if ty in ('int','float') else 'undefined'
+                    lines.append(space+'  '+slot+' = '+tag+';')
                 statements(item['body'],space+'  ')
                 lines.append(space+'}')
             elif kind=='while':
@@ -313,10 +363,20 @@ def compile_js(ir):
                 statements(item['body'],space+'  ')
                 lines.append(space+'}')
             elif kind in ('break','continue'):lines.append(space+kind+';')
-            elif kind=='return':lines.append(space+'return '+expr(item['value'])+';')
+            elif kind=='return':
+                if m.get('tag_return'):
+                    tag=q(m['number_result']) if 'number_result' in m else number_kind(item['value'])
+                    lines.append(space+'kinds.result = '+tag+';')
+                lines.append(space+'return '+expr(item['value'])+';')
             elif kind=='guard_receiver':
                 lines.append(space+'if ('+expr(item['receiver'])+'===null) { reportScriptError('+q(item['issue'])+'); return null; }')
-            elif kind=='store':lines.append(space+expr(item['dst'])+' = '+expr(item['expr'])+';')
+            elif kind=='store':
+                value=item['expr']
+                slot=number_slot(item['dst'])
+                lines.append(space+expr(item['dst'])+' = '+expr(value,slot)+';')
+                if slot:
+                    tag=slot+'.result' if 'number_arity' in value else number_kind(value)
+                    lines.append(space+slot+' = '+tag+';')
             elif kind=='do':lines.append(space+expr(item['expr'])+';')
             elif kind=='set':lines.append(space+expr(item['base'])+'.'+item['name']+' = '+expr(item['value'])+';')
             else:raise ValueError('Unknown statement '+kind)
@@ -445,6 +505,11 @@ def compile_js(ir):
                 lines.append('  '+mode+' '+key+'('+args+') { '+body+' }')
         for index,m in enumerate(script['functions']):
             name=m['name'];param=', '.join('arg'+str(k) for k in range(len(m['params'])))
+            slots=m.get('number_slots',())
+            arguments=param
+            if m.get('number_context'):
+                arguments+=(', ' if param else '')+'kinds'
+                param=arguments+'=[]'
             label='constructor' if name=='@implicit_new' else '['+imp('beforeReady')+']' if name=='@implicit_ready' else name
             # Private methods isolate same-name lambdas across inherited scripts.
             # A no-self closure must remain valid after the declaring node dies.
@@ -460,7 +525,7 @@ def compile_js(ir):
                 body='#resume'+str(index)
                 owner='null' if static else 'this'
                 receiver=cls if static else 'this'
-                lines.append('    return '+imp('gdStart')+'('+owner+', '+receiver+'.'+body+'('+param+'));')
+                lines.append('    return '+imp('gdStart')+'('+owner+', '+receiver+'.'+body+'('+arguments+'));')
                 lines.append('  }')
                 lines.append('  '+('static ' if static else '')+'*'+body+'('+param+') {')
             if name=='@implicit_new':
@@ -477,6 +542,7 @@ def compile_js(ir):
                 for sig in sorted(script.get('signals',{})):
                     lines.append('    this.'+sig+' = new '+imp('Signal')+'(this);')
             if name=='@implicit_ready':lines.append('    super[beforeReady]();')
+            if (slots or m.get('tag_return')) and not m.get('number_context'):lines.append('    const kinds = [];')
             if m['registers']:lines.append('    let '+', '.join('r'+str(k) for k in range(m['registers']))+';')
             statements(m['body'])
             if name=='@implicit_new' and script['constructor']:
