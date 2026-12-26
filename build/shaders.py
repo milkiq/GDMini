@@ -225,6 +225,39 @@ def validate(path,spec,raw,reg):
         check(valid,'SHADER_PARAMETER',path,key,str(kind))
 
 
+def material_keys(nodes,local_paths):
+    """Resolve aliases before emitting any use, including earlier siblings.
+
+    Godot reuses an existing local material for the first local override of
+    its slot. Other references to that material see the override too. A
+    later use of the same override takes the already remapped copy.
+    """
+    scopes={}
+    aliases={}
+    seen=set()
+    for node in nodes:
+        # A nested PackedScene starts a local scope even though its root is
+        # owned by the parent. Ordinary owners inherit their scene's scope.
+        path=node['path']
+        scope=path if 'file' in node else scopes.get(node.get('owner'),'.')
+        scopes[path]=scope
+        previous={}
+        for prop,value in node['props']:
+            prior=previous.pop(prop,None)
+            if not isinstance(value,dict) or value.get('path') not in local_paths:continue
+            origin=value.get('override_scene')
+            key=(scope,origin,value['path'])
+            previous[prop]=key
+            if origin and key not in seen:
+                seen.add(key)
+                if prior and prior!=key:aliases.setdefault(prior,key)
+    def resolve(node_path,ref):
+        key=(scopes[node_path],*ref)
+        while key in aliases:key=aliases[key]
+        return key
+    return resolve
+
+
 def factory(path,spec,imp,q):
     def variant(v):
         if not isinstance(v,dict):return q(v)

@@ -149,35 +149,31 @@ void gmFragment(){
 const isPot=(w:number,h:number)=>w>0&&h>0&&(w&(w-1))===0&&(h&(h-1))===0
 const quadCorners=new Float32Array([0,0,1,0,1,1,0,0,1,1,0,1])
 
-// Lower WebGL2-style GLSL constructs (float suffixes, dynamic int for-loop
-// bounds) so Godot canvas shaders compile cleanly on WebGL 1.0 / GLSL ES 1.00.
-function lowerGLSL1(src:string):string{
-  let out=src.replace(/(\b\d+\.\d*|\.\d+|\b\d+[eE][+-]?\d+)[fF]\b/g,'$1')
-  let lid=0
-  const intLit=/^[+-]?\d+$/
-  out=out.replace(
-    /\bfor\s*\(\s*int\s+([A-Za-z_]\w*)\s*=\s*([^;]+);\s*([A-Za-z_]\w*)\s*(<=?|>=?)\s*([^;]+);\s*([^)]+)\)\s*\{/g,
-    (all,v:string,startRaw:string,cv:string,op:string,endRaw:string,stepRaw:string)=>{
-      if(v!==cv)return all
-      const s=startRaw.trim(),e=endRaw.trim(),step=stepRaw.trim()
-      if(intLit.test(s)&&intLit.test(e))return all
-      const inc=step===v+'++'||step==='++'+v||step.replace(/\s+/g,'')===v+'+=1'
-      const dec=step===v+'--'||step==='--'+v||step.replace(/\s+/g,'')===v+'-=1'
-      const maxIter=128
-      if(intLit.test(s)&&inc&&(op==='<'||op==='<=')){
-        return `for(int ${v}=${s};${v}<${Number(s)+maxIter};${v}++){if(!(${v}${op}(${e})))break;`
-      }
-      if(intLit.test(s)&&dec&&(op==='>'||op==='>=')){
-        return `for(int ${v}=${s};${v}>${Number(s)-maxIter};${v}--){if(!(${v}${op}(${e})))break;`
-      }
-      const k='gmL'+(lid++)
-      if(inc)return `for(int ${k}=0;${k}<${maxIter};${k}++){int ${v}=(${s})+${k};if(!(${v}${op}(${e})))break;`
-      if(dec)return `for(int ${k}=0;${k}<${maxIter};${k}++){int ${v}=(${s})-${k};if(!(${v}${op}(${e})))break;`
-      const addM=step.match(new RegExp('^'+v+'\\s*([+-])=\\s*(.+)$'))
-      if(addM)return `for(int ${k}=0;${k}<${maxIter};${k}++){int ${v}=(${s})${addM[1]}${k}*(${addM[2]});if(!(${v}${op}(${e})))break;`
-      return all
-    }
-  )
+// Keep the loop exactly as authored. Uniform defaults and editor hints do
+// not constrain runtime values, so neither can supply a fallback trip count.
+const scalarLiteral=/^[+-]?\s*(?:0[xX][0-9a-fA-F]+|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)$/
+function staticLoop(src:string,constants:ReadonlyMap<string,boolean>){
+  const header=/^for\s*\(\s*(?:(?:highp|mediump|lowp)\s+)?(?:int|float)\s+(\w+)\s*=\s*([^;]+);\s*\1\s*(?:[<>!=]=|[<>])\s*([^;]+);\s*([^)]+)\)/.exec(src)
+  const fixed=(s:string)=>scalarLiteral.test(s.trim())||constants.get(s.trim())===true
+  if(!header||!fixed(header[2])||!fixed(header[3]))return false
+  const index=header[1],step=header[4].replace(/\s+/g,'')
+  if([index+'++','++'+index,index+'--','--'+index].includes(step))return true
+  const stride=/^(\w+)[+-]=(.+)$/.exec(step)
+  return !!stride&&stride[1]===index&&fixed(stride[2])
+}
+function lowerGLSL1(src:string,path:string,stage:string,common=''):string{
+  const out=src.replace(/(\b\d+\.\d*|\.\d+|\b\d+[eE][+-]?\d+)[fF]\b/g,'$1')
+  if(!/\b(?:for|while|do)\b/.test(out))return out
+  // A local const in another helper must not certify a parameter of the
+  // same name. Only accept unambiguous, literal-initialized declarations.
+  const constants=new Map<string,boolean>()
+  const declarations=/\b(const\s+)?(?:(?:highp|mediump|lowp)\s+)?(?:int|float)\s+(\w+)(?:\s*=\s*([^;]+);)?/g
+  for(const [,qualifier,name,value] of (common+'\n'+out).matchAll(declarations))
+    constants.set(name,!constants.has(name)&&!!qualifier&&!!value&&scalarLiteral.test(value.trim()))
+  for(const token of out.matchAll(/\b(?:for|while|do)\b/g)){
+    if(!staticLoop(out.slice(token.index),constants))
+      throw Error(path+' ('+stage+'): shader loop requires WebGL 2. WebGL 1 needs a verifiable constant range and step.')
+  }
   return out
 }
 
@@ -186,7 +182,6 @@ function need(obj:Handle|null){
   return obj
 }
 function link(g:EffectGL,e:CanvasEffect,gl2:boolean):Linked{
-  const program=need(g.createProgram())
   const source=e.program
   const names=['gmView','gmViewport','TEXTURE_PIXEL_SIZE','TEXTURE','gmFlip','TIME','gmDestination','gmSource',
     'gmTint','gmBasis','gmOrigin','gmSnap',...source.uniforms.map(s=>s.name)]
@@ -196,9 +191,10 @@ function link(g:EffectGL,e:CanvasEffect,gl2:boolean):Linked{
   const fsVary=gl2?(source.varyings??[]).map(v=>(v.interp?v.interp+' ':'')+'in '+v.type+' '+v.name+';\n').join('')
     :vsVary
   const head=gl2?prefix:prefix1
-  const common=gl2?source.common:lowerGLSL1(source.common)
-  const vBody=gl2?source.vertex:lowerGLSL1(source.vertex)
-  const fBody=gl2?source.fragment:lowerGLSL1(source.fragment)
+  const common=gl2?source.common:lowerGLSL1(source.common,e.path,'common')
+  const vBody=gl2?source.vertex:lowerGLSL1(source.vertex,e.path,'vertex',common)
+  const fBody=gl2?source.fragment:lowerGLSL1(source.fragment,e.path,'fragment',common)
+  const program=need(g.createProgram())
   function stage(kind:number,varyDecls:string,shader:string){
     const h=need(g.createShader(kind))
     try{

@@ -1,6 +1,7 @@
 """ES backend. Consumes schema 2 only. Does not read GDScript text, traces or fixtures."""
 import json
 from catalog import factory
+from shaders import material_keys
 def q(v):return json.dumps(v,ensure_ascii=False,separators=(',',':'),allow_nan=False)
 def compile_js(ir):
     if ir['schema']!=2:raise ValueError('Unknown linked schema')
@@ -48,14 +49,17 @@ def compile_js(ir):
                 source_paths[key]=ref
         if saved>32:lines.append('  const fileTable='+q(list(source_paths))+';')
         else:source_paths.clear()
-    def scene_val(val):
+    local_paths={path for path,spec in ir.get('catalog',{}).items() if spec.get('local')}
+    def scene_val(val,local=None):
         if not isinstance(val,dict):return q(val)
-        if val.get('k')=='Array':return '['+','.join(map(scene_val,val['v']))+']'
-        if val.get('k')=='Dictionary':return imp('dictionary')+'('+','.join(scene_val(x) for entry in val['v'] for x in entry)+')'
+        if val.get('k')=='Array':return '['+','.join(scene_val(x,local) for x in val['v'])+']'
+        if val.get('k')=='Dictionary':return imp('dictionary')+'('+','.join(scene_val(x,local) for entry in val['v'] for x in entry)+')'
         if packaged and val.get('path') in ir.get('catalog',{}):
-            spec=ir['catalog'][val['path']]
-            load_expr='resources.load('+resource_path(val['path'])+')'
-            return load_expr+'.duplicate()' if spec.get('local') else load_expr
+            path=val['path']
+            load_expr='resources.load('+resource_path(path)+')'
+            if path not in local_paths:return load_expr
+            if local is None:return load_expr+'.duplicate()'
+            return local((val.get('override_scene'),path))
         if val['k']=='Data':return 'packages.data('+q(val['asset'])+')' if 'asset' in val else q(val['v'])
         if val['k']=='PackageValue':
             return imp('decodePackageValue')+'(packages.data('+q(val['asset'])+'),'+q(val['index'])+')'
@@ -619,9 +623,9 @@ def compile_js(ir):
 
     node_fields=('name','path','type','script','file')
     if any(f['id']=='node_groups' for f in ir['features']):node_fields+=('groups','owner','unique_name_in_owner')
-    def node_spec(n,relative=False):
+    def node_spec(n,relative=False,local=None):
         native.add(imp(n['type']))
-        props=','.join('['+q(k)+','+scene_val(v)+']' for k,v in n['props'])
+        props=','.join('['+q(k)+','+scene_val(v,local)+']' for k,v in n['props'])
         spec=n
         if n['type'] in variants.get(n.get('script'),{}):
             spec={**n,'script':n['script']+'#'+n['type']}
@@ -636,8 +640,11 @@ def compile_js(ir):
             if arrays:node+=',nodeArrays:'+q(arrays)
         if 'refs' in n:node+=',refs:'+q(n['refs'])
         if 'metadata' in n:
-            node+=',metadata:['+','.join('['+q(k)+','+scene_val(v)+']' for k,v in n['metadata'])+']'
+            node+=',metadata:['+','.join('['+q(k)+','+scene_val(v,local)+']' for k,v in n['metadata'])+']'
         return '{'+node+',props:['+props+']}'
+
+    def bind(slots,key):
+        return slots.setdefault(key,'local'+str(len(slots)))
 
     # Repeated packed-scene instances share source code, never objects. The
     # relative expansion is exact string concatenation, with no path lookup or
@@ -649,23 +656,46 @@ def compile_js(ir):
             for n in scene['nodes']:
                 owner=n.get('owner')
                 if isinstance(owner,str) and owner and n['path'].startswith(owner+'/'):
-                    grouped.setdefault(node_spec(n,True),[]).append(n)
+                    # Hoisted builders receive local resources from the owning factory.
+                    params={}
+                    expression=node_spec(n,True,lambda key:bind(params,key))
+                    grouped.setdefault((expression,tuple(params.items())),[]).append(n)
         count=0
-        for expression,nodes in grouped.items():
+        for (expression,params),nodes in grouped.items():
             if len(nodes)<2:continue
             key='buildNode'+str(count)
-            factory='  const '+key+'=ownerPath=>('+expression+');'
-            uses=[key+'('+q(n['owner'])+')' for n in nodes]
+            names=dict(params)
+            args=''.join(','+name for name in names.values())
+            signature='(ownerPath'+args+')' if args else 'ownerPath'
+            factory='  const '+key+'='+signature+'=>('+expression+');'
+            uses=[key+'('+q(n['owner'])+args+')' for n in nodes]
             if (len(factory.encode())+sum(len(c.encode()) for c in uses)+1 >=
-                    sum(len(node_spec(n).encode()) for n in nodes)):continue
+                    sum(len(node_spec(n,local=names.__getitem__).encode()) for n in nodes)):continue
             lines.append(factory)
             count+=1
-            calls.update((id(n),call) for n,call in zip(nodes,uses))
+            calls.update((id(n),(key,tuple(names))) for n in nodes)
         return calls
 
-    def descriptor(scene):
-        nodes=[node_calls.get(id(n)) or node_spec(n) for n in scene['nodes']]
+    def descriptor(scene,bindings=None):
+        resolve=material_keys(scene['nodes'],local_paths) if local_paths else None
+        def node(n):
+            def local(ref):return bind(bindings,resolve(n['path'],ref))
+            if id(n) in node_calls:
+                name,params=node_calls[id(n)]
+                return name+'('+q(n['owner'])+''.join(','+local(key) for key in params)+')'
+            return node_spec(n,local=local if bindings is not None else None)
+        nodes=[node(n) for n in scene['nodes']]
         return '{nodes:['+',\n'.join(nodes)+'],connections:'+q(scene['connections'])+'}'
+
+    def scene_factory(scene):
+        bindings={}
+        data=descriptor(scene,bindings)
+        args=',native,scripts'+(',duplicates' if 'duplicate' in ir else '')
+        create='instantiate('+data+args+')'
+        if not bindings:return '()=>'+create
+        copies=[name+'=resources.load('+resource_path(path)+').duplicate()'
+                for (_,_,path),name in bindings.items()]
+        return '()=>{const '+','.join(copies)+';return '+create+'}'
 
     native=set()
     node_calls=repeated_nodes() if packaged else {}
@@ -717,12 +747,12 @@ def compile_js(ir):
             for field in ('dependencies','preloads'):
                 if info[field]:fields.append(field+':['+','.join(map(resource_path,info[field]))+']')
             if info['kind']=='PackedScene':
-                descriptor_js=descriptor(ir['templates'][path])
+                create=scene_factory(ir['templates'][path])
                 if 'duplicate' in ir:
-                    duplicate_scenes.append(resource_key(path)+':()=>instantiate('+descriptor_js+',native,scripts,duplicates)')
+                    duplicate_scenes.append(resource_key(path)+':'+create)
                     fields.append('create:duplicates.scenes['+resource_path(path)+']')
                 else:
-                    fields.append('create:()=>instantiate('+descriptor_js+',native,scripts)')
+                    fields.append('create:'+create)
             elif info['kind']=='RectangleShape2D':
                 fields.append('create:()=>shape'+str(ir['rectangles'][path]['id']))
             elif info['kind']=='Texture2D':
