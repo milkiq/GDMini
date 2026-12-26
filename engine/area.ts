@@ -303,6 +303,8 @@ class AreaSpace implements PhysicsSystem {
   #bodyPairs=new Map<Area2D,Set<Node2D>>()
   #records=new Map<Area2D,AreaRecord>()
   #pairs=new Map<AreaProxy,Map<AreaProxy,PairState>>()
+  // Keep peers affected by cancel() until step() recomputes their contacts, even if they never move.
+  #affectedAreas=new Set<Area2D>()
   #index?:AreaBroadIndex
   #rapier?:boolean
   #nextUid=1
@@ -335,6 +337,7 @@ class AreaSpace implements PhysicsSystem {
     this.#index=undefined
     this.#records.clear()
     this.#pairs.clear()
+    this.#affectedAreas.clear()
   }
 
   add(area:Area2D){
@@ -343,13 +346,13 @@ class AreaSpace implements PhysicsSystem {
     this.#areasDirty=true
   }
 
-  #detachProxy(proxy:AreaProxy,index:AreaBroadIndex,affected?:Set<Area2D>){
+  #detachProxy(proxy:AreaProxy,index:AreaBroadIndex){
     index.remove(proxy.treeId)
     const peers=this.#pairs.get(proxy)
     if(peers){
       for(const other of peers.keys()){
         this.#pairs.get(other)?.delete(proxy)
-        affected?.add(other.node)
+        this.#affectedAreas.add(other.node)
       }
       this.#pairs.delete(proxy)
     }
@@ -368,6 +371,7 @@ class AreaSpace implements PhysicsSystem {
 
   remove(area:Area2D){
     this.#nodes.delete(area)
+    this.#affectedAreas.delete(area)
     this.#collidersRef=undefined
     this.cancel(area)
     for(const contacts of this.#pending.values())contacts.delete(area)
@@ -420,7 +424,7 @@ class AreaSpace implements PhysicsSystem {
     const movedAreas=new Set<Area2D>()
     const propDirtyAreas=new Set<Area2D>()
     const changedProxies=new Set<AreaProxy>()
-    const affectedAreas=new Set<Area2D>()
+    const affectedAreas=this.#affectedAreas
     const tmpShapes:ShapeOwner[]=[]
     const tmpBoxes:Boundary2D[]=[]
 
@@ -469,7 +473,7 @@ class AreaSpace implements PhysicsSystem {
           }
           changedProxies.add(p)
         }
-        for(let k=common;k<proxies.length;k++)this.#detachProxy(proxies[k],index,affectedAreas)
+        for(let k=common;k<proxies.length;k++)this.#detachProxy(proxies[k],index)
         proxies.length=common
         for(let k=common;k<tmpBoxes.length;k++){
           const p:AreaProxy={uid:this.#nextUid++,treeId:0,node,shape:tmpShapes[k],box:tmpBoxes[k]}
@@ -630,5 +634,6 @@ class AreaSpace implements PhysicsSystem {
         this.#pending.set(area,hits)
       }
     }
+    affectedAreas.clear()
   }
 }
