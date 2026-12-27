@@ -181,14 +181,18 @@ def propose(original, capture, kinds, options):
     return None
 
 
-def scan(project,path,trusted,imports):
+def scan(project,path,trusted,imports,*,variant=None):
     check((project/'project.godot').is_file(),'NO_PROJECT',str(project),'project.godot')
     rev, original = snapshot(path)
     capture = {}
     result = dict(version=1,status='scanned',path=str(path),revision=rev,existing=original,
                   sites=[],candidates=[],issues=[],draft=None,importSuggestion=suggestions(project))
     try:
-        _, _, issues = extract(project,trusted,resource_scope=original or None,
+        opts={}
+        if variant is not None:
+            from export_variant import read_variant
+            opts['variant'],result['variant']=read_variant(project,variant)
+        _, _, issues = extract(project,trusted,resource_scope=original or None,**opts,
                                import_settings=declaration(imports) if imports else None,discovery=capture)
         result['issues'] = issues
     except Unsupported as err:

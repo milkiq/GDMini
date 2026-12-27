@@ -1,8 +1,27 @@
 """Validate typed container shapes before choosing direct Array/Dictionary helpers."""
+from typing import NamedTuple
 from source import check
 
 KEYS=('String','StringName','bool','int')
-VALUES=(*KEYS,'NodePath','float','Color','Vector2','Vector2i','Rect2','Rect2i','Variant','Callable','Signal','Array','Dictionary')
+class Packed(NamedTuple):
+    element:str
+    feature:str
+    construct:str
+    write:str
+    tag:int
+
+PACKED={'PackedInt32Array':Packed('int','packed_int32','packedInts','packedIntWrite',30),
+        'PackedStringArray':Packed('String','packed_strings','packedStrings','packedStringWrite',34),
+        'PackedFloat32Array':Packed('float','packed_values','packedFloats','packedFloatWrite',32),
+        'PackedVector2Array':Packed('Vector2','packed_values','packedVectors','packedVectorWrite',35),
+        'PackedColorArray':Packed('Color','packed_values','packedColors','packedColorWrite',37)}
+VALUES=(*KEYS,'NodePath','float','Color','Vector2','Vector2i','Vector3','Vector3i','Rect2','Rect2i',
+        'Variant','Callable','Signal','Array','Dictionary',*PACKED)
+
+def object_key(reg,ty):
+    # Map keys compare engine objects by identity. Only admit linked object
+    # classes, never arbitrary native records or strings naming a class.
+    return bool(reg.script(ty)) or ty in reg.classes and 'Object' in reg.lineage(ty)
 
 def family(ty):
     return ty.split('[',1)[0] if ty in ('Array','Dictionary') or ty.startswith(('Array[','Dictionary[')) else None
@@ -17,8 +36,9 @@ def element_types(reg,ty,loc):
     if ty.startswith('Array[') and ty.endswith(']'):value=reg.global_names.get(ty[6:-1],ty[6:-1])
     else:
         parts=ty[11:-1].split(',') if ty.startswith('Dictionary[') and ty.endswith(']') else []
-        check(len(parts)==2 and parts[0] in (*KEYS,'Variant'),'DICTIONARY_KEY',loc,ty)
-        key,value=parts[0],reg.global_names.get(parts[1],parts[1])
+        check(len(parts)==2,'DICTIONARY_KEY',loc,ty)
+        key,value=(reg.global_names.get(t,t) for t in parts)
+        check(key in (*KEYS,'Variant') or object_key(reg,key),'DICTIONARY_KEY',loc,ty)
     check(value_type(reg,value),'COLLECTION_TYPE',loc,ty)
     return key,value
 
@@ -34,7 +54,8 @@ def assignable(reg,ty,arg,loc):
 
 def check_key(reg,ty,arg,loc):
     if ty=='Variant' and (arg['type']=='Variant' or family(arg['type'])):return # checked by dictionary operations
-    check(arg['type'] in KEYS,'DICTIONARY_KEY',loc,arg['type'])
+    if arg['type']=='Nil' and (ty=='Variant' or object_key(reg,ty)):return
+    check(arg['type'] in KEYS or object_key(reg,arg['type']),'DICTIONARY_KEY',loc,arg['type'])
     assignable(reg,ty,arg,loc)
 
 def construct(reg,event,args,loc):
@@ -62,7 +83,11 @@ def access(reg,base,index,loc,value=None):
             reg.feature('collections',loc)
             index=dict(kind='collection',helper='checkedInteger',type='int',args=[index])
         check(index['type']=='int','ARRAY_INDEX',loc,base['type'])
-    if value is not None:assignable(reg,element,value,loc)
+    if value is not None:
+        if element in reg.classes and value['type']=='Resource' and 'Resource' in reg.lineage(element):
+            reg.use(element,loc)
+            value=dict(kind='convert',type=element,source=value)
+        assignable(reg,element,value,loc)
     reg.feature('collections',loc)
     if value is None:
         return dict(kind='collection',helper='dictionaryAt' if is_dict else 'arrayAt',type=element,args=[base,index])
@@ -85,8 +110,9 @@ def method_call(reg,base,method,args,loc):
         if method in ('shuffle','pick_random'):reg.feature('random',loc)
         if method in ('append','push_back','push_front','erase','has','find'):
             lookup=method in ('erase','has','find')
-            if not lookup and args[0]['type']=='Variant' and (reg.script(element) or
-                    element in reg.classes and 'Node' in reg.lineage(element)):
+            if not lookup and ((args[0]['type']=='Variant' and (reg.script(element) or
+                    element in reg.classes and 'Node' in reg.lineage(element))) or
+                    (args[0]['type']=='Resource' and element in reg.classes and 'Resource' in reg.lineage(element))):
                 reg.use(reg.script(element)['base'] if reg.script(element) else element,loc)
                 args=[dict(kind='convert',type=element,source=args[0]),*args[1:]]
             # Lookup never inserts a value. A Node-typed lookup in an
@@ -95,7 +121,7 @@ def method_call(reg,base,method,args,loc):
         if method=='insert':assignable(reg,element,args[1],loc)
         if method=='append_array':
             check(ty=='Array' or ty==args[0]['type'],'COLLECTION_VALUE',loc,method)
-        if method in ('get','front'):result=element
+        if method in ('get','front','back'):result=element
     api=owner+'.'+method
     return dict(kind='call',base=base,name=method,link=link,args=args,type=result,
                 helper=reg.features[reg.builtins[api][0]]['helpers'][api])

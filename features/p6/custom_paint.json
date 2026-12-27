@@ -1,0 +1,17 @@
+{
+  "id":"custom_paint",
+  "depends":["custom_draw","lines","tint","sprite_sheet"],
+  "types":{},
+  "members":{
+    "CanvasItem.draw_texture":"custom_paint",
+    "CanvasItem.draw_texture_rect":"custom_paint",
+    "CanvasItem.draw_texture_rect_region":"custom_paint",
+    "CanvasItem.draw_line":"custom_paint",
+    "CanvasItem.draw_polyline":"custom_paint",
+    "CanvasItem.draw_circle":"custom_paint",
+    "CanvasItem.draw_arc":"custom_paint",
+    "CanvasItem.draw_polygon":"custom_paint",
+    "CanvasItem.draw_colored_polygon":"custom_paint"
+  },
+  "limits":["Simple polygon contours with normalized texture UVs. Canvas2D meshes need a readable offscreen surface."]
+}

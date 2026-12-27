@@ -287,6 +287,17 @@ class DuplicableNode extends NodeBase {
   }
 }
 const DuplicateBase=(typeof GDMINI_NODE_DUPLICATE==='undefined'||GDMINI_NODE_DUPLICATE?DuplicableNode:NodeBase) as typeof DuplicableNode
+function releaseDetached(n:Node){
+  if(!n[alive])return
+  const s=n[state]
+  if(s.tree||s.parent)throw Error('Release requires a detached root')
+  for(let i=s.children.length-1;i>=0;i--){
+    const child=s.children[i]
+    child[state].parent=null;releaseDetached(child)
+  }
+  s.children.length=0;s.subCanvases=0;s.last=null;n[dispose]()
+}
+
 export class Node extends DuplicateBase {
   [visibilityMounted]?():void
   [childOrderChanged]?():void
@@ -425,7 +436,7 @@ export class Node extends DuplicateBase {
   }
   get_physics_process_delta_time():number{
     const tree=this[state].tree??this[state].last
-    return tree?tree.dt:(1/60)
+    return tree?tree.physicsDelta:(1/60)
   }
   remove_child(child:Node){
     const s=this[state]
@@ -463,6 +474,7 @@ export class Node extends DuplicateBase {
     if(!n)throw Error('Unresolved node '+path)
     return n
   }
+  free(){releaseDetached(this)}
   queue_free(){
     const s=this[state]
     if(!s.queued){
@@ -687,11 +699,14 @@ export class SceneTree extends TreeBase {
   #phase:'idle'|'physics'|'process'|'deleting'='idle'
   ticks=0
   #processDelta=0
+  physicsDelta:number
   get processDelta(){return this.#processDelta}
   constructor(hz=60,readonly services:Services={}){
     super()
     if(!Number.isInteger(hz)||hz<=0)throw Error('Invalid physics tick rate')
     this.dt=1/hz;this.input=services.input??new InputState();this.#viewport=services.viewport
+    this.physicsDelta=this.dt
+    if(this.#viewport)this.input.vibration=ms=>this.#viewport?.display?.vibrate?.(ms)
     if(interpolation)this.physics_interpolation=services.physicsInterpolation??false
   }
   get root(){return this.#root}
@@ -823,16 +838,7 @@ export class SceneTree extends TreeBase {
     }finally{q.length=0}
     this[flushLayoutSort]()
   }
-  protected releaseSubtree(n:Node){
-    if(!n[alive])return
-    const s=n[state]
-    if(s.tree||s.parent)throw Error('Release requires a detached root')
-    for(let i=s.children.length-1;i>=0;i--){
-      const child=s.children[i]
-      child[state].parent=null;this.releaseSubtree(child)
-    }
-    s.children.length=0;s.subCanvases=0;s.last=null;n[dispose]()
-  }
+  protected releaseSubtree(n:Node){releaseDetached(n)}
   protected finishProcess():void{}
   #flush(){
     this.#phase='deleting'
@@ -847,7 +853,8 @@ export class SceneTree extends TreeBase {
   #step(physics:boolean,seconds:number,unscaled:number){
     if(this.#phase!=='idle')throw Error('Reentrant scene step')
     if(!Number.isFinite(seconds+unscaled)||seconds<0||unscaled<0)throw Error('Invalid delta')
-    if(!physics){this.#processDelta=seconds;this.services.timing?.recordDelta?.(seconds)}
+    if(physics)this.physicsDelta=seconds
+    else {this.#processDelta=seconds;this.services.timing?.recordDelta?.(unscaled)}
     this.#phase=physics?'physics':'process'
     try {
       this.input.beginStep(physics)
@@ -984,6 +991,6 @@ export class SceneTree extends TreeBase {
     if(!viewport.is_input_handled()&&this.#root)dispatchList(true)
     if(picking)this.services.picking?.push(viewport,pointer,viewport.is_input_handled())
   }
-  physicsStep(unscaled=this.dt){this.#step(true,this.dt,unscaled)}
-  process(delta:number,unscaled=delta){this.#step(false,delta,unscaled)}
+  physicsStep(unscaled=this.dt,scale=this.services.timing?.time_scale??1){this.#step(true,this.dt*scale,unscaled)}
+  process(delta:number,unscaled=delta,scale=this.services.timing?.time_scale??1){this.#step(false,delta*scale,unscaled)}
 }

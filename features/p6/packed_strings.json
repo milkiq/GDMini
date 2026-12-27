@@ -4,10 +4,14 @@
   "types":{},
   "builtins":{
     "PackedStringArray.size":3173160232,
+    "PackedStringArray.has":2566493496,
+    "PackedStringArray.find":1760645412,
     "PackedStringArray.append":816187996
   },
   "helpers":{
     "PackedStringArray.size":"arraySize",
+    "PackedStringArray.has":"arrayHas",
+    "PackedStringArray.find":"arrayFind",
     "PackedStringArray.append":"packedStringAppend"
   },
   "limits":["PackedStringArray uses checked string elements with construction, assignment, size, append, indexing and iteration."]

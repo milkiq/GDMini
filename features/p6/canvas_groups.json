@@ -1,0 +1,8 @@
+{
+  "id":"canvas_groups",
+  "depends":["canvas","shaders","viewports"],
+  "types":{
+    "CanvasGroup":{"constructible":true,"properties":"clear_margin fit_margin use_mipmaps"}
+  },
+  "limits":["WebGL2. A transparent viewport-sized surface isolates each group, including the full visible margins. Group shaders can sample that surface with hint_screen_texture."]
+}

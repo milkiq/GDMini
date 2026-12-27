@@ -93,7 +93,7 @@ def diagnose(raw,records):
         group=results.setdefault(package(path),dict(scripts={},issues=[],accepted=0,blocked=0,not_checked=0,editor_lambdas=0))
         detail={'declarations':[],'methods':[]}
         group['scripts'][path]=detail
-        rows=groups[path]
+        rows=[reg.typed_row(row) for row in groups[path]]
         try:
             check(rows,'MISSING_TRACE',path,'no compiler events')
             reg.verify_script(path,spec)

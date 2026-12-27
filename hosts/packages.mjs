@@ -101,7 +101,8 @@ export function packageHost(host,sdk,{timeout=30000}={}){
       }
       // SDK image.src accepts the package path, not a DOM Blob. The binary
       // read above validates the immutable packaged file before decode.
-      const source=sdk?path:URL.createObjectURL(new Blob([bytes],{type:path.endsWith('.jpg')?'image/jpeg':'image/png'}))
+      const source=sdk?path:URL.createObjectURL(new Blob([bytes],{type:
+        path.endsWith('.webp')?'image/webp':path.endsWith('.jpg')?'image/jpeg':'image/png'}))
       try{await timed(signal,path,timeout,()=>host.loadImage(key,source))}
       finally{if(!sdk)URL.revokeObjectURL(source)}
     },

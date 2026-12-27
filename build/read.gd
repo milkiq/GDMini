@@ -92,7 +92,7 @@ func read_ref(key, where):
         read_scene(obj)
     elif obj is GDScript and path.ends_with(".gd"):
         read_script(obj, where)
-    elif obj is Texture2D or obj is RectangleShape2D or obj is SpriteFrames or resource_codec(obj)!=null or (obj is Resource and obj.get_script() is GDScript):
+    elif obj is Texture2D or obj is RectangleShape2D or obj is SpriteFrames or obj is FontFile or resource_codec(obj)!=null or (obj is Resource and obj.get_script() is GDScript):
         value(obj, where)
     else:
         problem(where, "unsupported resource " + key)
@@ -211,6 +211,9 @@ func value(v, loc, depth=0):
             return v
         TYPE_VECTOR2:
             return {"k":"Vector2","v":[v.x,v.y]}
+        TYPE_VECTOR3:
+            if not v.is_finite():problem(loc,"nonfinite Vector3")
+            return {"k":"Vector3","v":[v.x,v.y,v.z]}
         TYPE_COLOR:
             return {"k":"Color","v":[v.r,v.g,v.b,v.a]}
         TYPE_ARRAY, TYPE_PACKED_STRING_ARRAY, TYPE_PACKED_INT32_ARRAY, TYPE_PACKED_FLOAT32_ARRAY:
@@ -239,6 +242,18 @@ func value(v, loc, depth=0):
                 return codec.encode(self,v,loc)
             if v is AtlasTexture or v is SpriteFrames:
                 return sprite_resource(v,loc)
+            if v is FontFile:
+                # Share the exact same FontFile restrictions as a theme override.
+                # Custom draw calls need a resource identity as well as glyphs.
+                for font_codec in codecs:
+                    if font_codec.has_method("_font"):
+                        var spec = font_codec._font(self,v,loc)
+                        if spec.is_empty():return null
+                        identity(spec.path)
+                        catalog[spec.path]={"kind":"FontFile","settings":spec.settings}
+                        return {"k":"FontFile","path":spec.path}
+                problem(loc,"missing FontFile codec")
+                return null
             if v is RectangleShape2D:
                 if v.resource_local_to_scene or v.get_script() != null:
                     problem(loc,"scripted or local Shape2D")
@@ -268,6 +283,26 @@ func value(v, loc, depth=0):
             problem(loc,"Variant "+type_string(typeof(v)))
     return null
 
+# Resource literals can live inside const arrays and dictionaries. The
+# recorder may refer only to the container, never to its individual elements.
+func _constant_refs(c, path, item, depth=0):
+    if depth>32:
+        problem(path,"constant nesting exceeds 32 levels or includes a cycle")
+        return
+    if c is Array or c is Dictionary:
+        for key in c:
+            _constant_refs(key,path,item,depth+1)
+            if c is Dictionary:_constant_refs(c[key],path,item,depth+1)
+        return
+    var target = ""
+    if c is GDScript:
+        if c.resource_path.is_empty() or c.resource_path==path:return
+        target=read_script(c,path,true)
+    elif c is PackedScene or c is Texture2D or c is RectangleShape2D or c is SpriteFrames or c is FontFile or (c is Resource and (resource_codec(c)!=null or c.get_script() is GDScript)):
+        var ref=value(c,path)
+        if ref!=null:target=ref.get("path","")
+    if not target.is_empty() and not item.preloads.has(target):item.preloads.append(target)
+
 func _read_script_record(s, path, outer_path, inner_name):
     var item = {"base":s.get_instance_base_type(),"exports":[], "fields":[], "methods":[], "signals":[], "signal_arity":{}, "field_types":{}}
     if not outer_path.is_empty():
@@ -280,7 +315,7 @@ func _read_script_record(s, path, outer_path, inner_name):
     scripts[path]=item
     resources[path]=s
     if s.get_base_script()!=null:
-        item.parent=read_script(s.get_base_script(),path)
+        item.parent=read_script(s.get_base_script(),path,true)
     item.preloads = []
     var cmap = s.get_script_constant_map()
     var inner_classes = {}
@@ -292,10 +327,9 @@ func _read_script_record(s, path, outer_path, inner_name):
             inner_classes[str(cname)] = inner_key
             if not scripts.has(inner_key):
                 _read_script_record(c, inner_key, path, str(cname))
-        elif c is PackedScene or c is Texture2D or c is RectangleShape2D or c is SpriteFrames or (c is Resource and resource_codec(c)!=null):
-            var ref = value(c,path)
-            if ref != null and ref.has('path') and not item.preloads.has(ref.path):item.preloads.append(ref.path)
-        elif typeof(c) in [TYPE_BOOL, TYPE_INT, TYPE_FLOAT, TYPE_STRING, TYPE_STRING_NAME, TYPE_VECTOR2, TYPE_VECTOR2I, TYPE_RECT2, TYPE_RECT2I, TYPE_COLOR]:
+        elif c is Array or c is Dictionary or c is Resource:
+            _constant_refs(c,path,item)
+        elif typeof(c) in [TYPE_BOOL, TYPE_INT, TYPE_FLOAT, TYPE_STRING, TYPE_STRING_NAME, TYPE_VECTOR2, TYPE_VECTOR2I, TYPE_VECTOR3, TYPE_RECT2, TYPE_RECT2I, TYPE_COLOR]:
             constants[str(cname)] = value(c, path + "." + str(cname))
     if not inner_classes.is_empty():item.inner_classes = inner_classes
     if not constants.is_empty():item.constants = constants
@@ -350,8 +384,10 @@ func _read_script_record(s, path, outer_path, inner_name):
         item.signals.append(signal_data.name)
         item.signal_arity[signal_data.name] = signal_data.args.size()
 
-func read_script(s, loc):
-    if not (s is GDScript) or not s.can_instantiate() or s.resource_path.contains("::") or not s.resource_path.begins_with("res://"):
+func read_script(s, loc, as_parent=false):
+    # An abstract base supplies concrete fields and methods to its children.
+    # It still cannot be used as a scene script or an autoload on its own.
+    if not (s is GDScript) or (not s.can_instantiate() and not (as_parent and s.is_abstract())) or s.resource_path.contains("::") or not s.resource_path.begins_with("res://"):
         problem(loc,"embedded, tool or non-GDScript")
         return ""
     var path = s.resource_path
@@ -493,6 +529,12 @@ func _initialize():
     cfg.aspect=ProjectSettings.get_setting("display/window/stretch/aspect","keep")
     cfg.stretch=ProjectSettings.get_setting("display/window/stretch/mode","disabled")
     cfg.texture_filter=ProjectSettings.get_setting("rendering/textures/canvas_textures/default_texture_filter",1)
+    var user_dir = ProjectSettings.get_setting("application/config/custom_user_dir_name","") if ProjectSettings.get_setting("application/config/use_custom_user_dir",false) else ""
+    cfg.storage_namespace = user_dir if not user_dir.is_empty() else ProjectSettings.get_setting("application/config/name","")
+    if ProjectSettings.get_setting("gdmini/rendering/defer_texture_uploads",false):
+        cfg.defer_texture_uploads = true
+    if ProjectSettings.get_setting("gdmini/audio/sync_looping_audio",false):
+        cfg.sync_looping_audio = true
     cfg.snap_transforms=ProjectSettings.get_setting("rendering/2d/snap/snap_2d_transforms_to_pixel",false)
     cfg.snap_vertices=ProjectSettings.get_setting("rendering/2d/snap/snap_2d_vertices_to_pixel",false)
     cfg.snap=cfg.snap_transforms or cfg.snap_vertices

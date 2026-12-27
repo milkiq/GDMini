@@ -6,7 +6,7 @@ def q(v):return json.dumps(v,ensure_ascii=False,separators=(',',':'),allow_nan=F
 def compile_js(ir):
     if ir['schema']!=2:raise ValueError('Unknown linked schema')
     runner='Game' if any(f['id']=='canvas' for f in ir['features']) else 'Simulation'
-    imports={runner,'instantiate'};lines=[]
+    imports={runner,'instantiate'};lines=[];constants={}
     packaged=ir['project_mode']
     manifest=ir.get('package_manifest')
     if any(f['id']=='packages' for f in ir['features']) and not manifest:
@@ -162,9 +162,17 @@ def compile_js(ir):
         if k=='index':return imp('arrayAt')+'('+expr(v['base'])+','+expr(v['index'])+')'
         if k=='array':
             items='['+', '.join(map(expr,v['args']))+']'
+            if 'packed_kind' in v:return imp('markPacked')+'('+items+','+str(v['packed_kind'])+')'
             if resize_arrays and ty.startswith('Array['):return imp('typedArray')+'('+items+', '+q(ty[6:-1])+')'
             return items
         if k=='constant_array':return 'Object.freeze('+q(v['items'])+')'
+        if k=='constant_collection':
+            items=', '.join(map(expr,v['args']))
+            value='Object.freeze(['+items+'])' if ty=='Array' else imp('constantDictionary')+'('+items+')'
+            if 'pool_id' not in v:return value
+            key=tuple(v['pool_id'])
+            slot='scriptConstants['+str(constants.setdefault(key,len(constants)))+']'
+            return '('+slot+'??('+slot+'='+value+'))'
         if k=='object_array':return imp('checkedObjects')+'('+expr(v['source'])+','+constructor(v['element'])+')'
         if k=='value_cast':return imp('checkedValue')+'('+expr(v['source'])+','+constructor(ty)+')'
         if k=='dictionary':return imp('dictionary')+'('+', '.join(map(expr,v['args']))+')'
@@ -243,9 +251,15 @@ def compile_js(ir):
             if name=='randf_range':args.insert(0,'random')
             fn='random.'+name if name in ('randf','randi','randi_range','seed') else imp(name)
             return fn+'('+', '.join(args)+')'
-        if k=='method':
-            owner=expr(v['receiver']) if 'receiver' in v else 'this'
-            return imp('methodCallable')+'('+owner+', '+q(v['method_name'] if 'method_name' in v else v['callable_name'])+')'
+        if k in ('method','static_method'):
+            if k=='static_method':value=classes[v['path']]+'.'+v['callable_name']
+            else:
+                owner=expr(v['receiver']) if 'receiver' in v else 'this'
+                value=imp('methodCallable')+'('+owner+', '+q(v['method_name'] if 'method_name' in v else v['callable_name'])+')'
+            if k=='static_method' or 'callable_min_params' in v:
+                total=len(v['callable_params'])
+                value=imp('callableSignature')+'('+value+','+str(total)+','+str(v.get('callable_min_params',total))+')'
+            return value
         if k=='await':return '(yield '+expr(v['source'])+')'
         if k=='lambda':
             owner='this' if v['use_self'] else 'null'
@@ -309,7 +323,7 @@ def compile_js(ir):
             if v.get('dynamic_file'):arguments.append('true')
             if 'node_issue' in v:
                 arguments.append('detail=>reportScriptError({...'+q(v['node_issue'])+',detail})')
-            call=expr(v['base'])+'.'+v['name']+'('+', '.join(arguments)+')'
+            call=('userFiles' if v.get('user_file') else expr(v['base']))+'.'+v['name']+'('+', '.join(arguments)+')'
             if 'path_issue' in v:
                 call='scriptGetNode('+expr(v['base'])+', '+expr(v['args'][0])+', '+q(v['path_issue'])+')'
             if 'node_type' in v:return imp('checkedCast')+'('+call+', '+constructor(v['node_type'])+')'
@@ -407,7 +421,8 @@ def compile_js(ir):
     if display_server and not packaged:lines.append('const viewports=new WeakMap();')
     if 'engine_state' in services_used and not packaged:lines.append('const timings=new WeakMap();')
     diagnostics=ir.get('script_diagnostics') or any(f['id']=='script_diagnostics' for f in ir['features'])
-    scoped=packaged or actions or random or services_used or diagnostics or 'dynamic_methods' in ir or 'script_reflection' in ir
+    user_storage=any(f['id']=='user_storage' for f in ir['features'])
+    scoped=packaged or actions or random or services_used or diagnostics or user_storage or 'dynamic_methods' in ir or 'script_reflection' in ir
     session=',packages' if manifest else ''
     if scoped:lines.append('export function instantiateScene(readImage,display,audio'+session+'){')
     if packaged:path_table()
@@ -435,6 +450,8 @@ def compile_js(ir):
     if 'script_time' in services_used:lines.append('  const scriptClock=new '+imp('Time')+'(display?.now?.bind(display));')
     if any(k.startswith('FileAccess.') for k in ir['bindings']):
         lines.append('  const dataFiles='+q(ir.get('data_files',{}))+';')
+    if user_storage:
+        lines.append('  const userFiles=new '+imp('UserFiles')+'(display?.storage,config.storage_namespace??config.entry);')
     if 'engine_state' in services_used:
         version=',config.engine_version' if 'engine_version' in cfg else ''
         lines.append('  const scriptEngine=new '+imp('Engine')+'(config.physics_interpolation?0:config.jitter'+version+');')
@@ -467,6 +484,7 @@ def compile_js(ir):
     variants={p:{ty:classes[p]+'Native'+str(i) for i,ty in enumerate(sorted(types))}
               for p,types in variants.items()}
     backing={}
+    constant_slot=len(lines)
     static_initializers=[]
     push_sites=[]
     push_slot=len(lines)
@@ -475,7 +493,9 @@ def compile_js(ir):
         base=classes[script['parent']] if 'parent' in script else constructor(script['base'])
         scripts.append(resource_key(path)+':'+cls)
         if any(m['name']=='@static_initializer' for m in script['functions']) or script.get('static_vars'):
-            lines.append('const '+cls+'Slots=[], '+cls+'Init=Symbol();')
+            count=len(script.get('static_vars',()))
+            slots='Array('+str(count)+').fill(null)' if count else '[]'
+            lines.append('const '+cls+'Slots='+slots+', '+cls+'Init=Symbol();')
             if any(m['name']=='@static_initializer' for m in script['functions']):
                 static_initializers.append('  '+cls+'['+cls+'Init]();')
         # Member addresses in a compiler trace bypass accessors, including
@@ -609,6 +629,7 @@ def compile_js(ir):
                                q(spec['methods']) if need_methods else '[]',signals))
             rows.append('[scriptRefs['+resource_path(spec['path'])+'],'+metadata+']')
         lines.append('  const scriptReflection=new '+imp('ScriptReflection')+'(['+','.join(rows)+']);')
+    if constants:lines.insert(constant_slot,'  const scriptConstants=[];')
     lines.extend(static_initializers)
     services=[k+': new '+imp(v)+'()' for f in ir['features'] for k,v in f['services'].items()]
     services+=['jitter:config.jitter','maxSteps:config.max_steps']

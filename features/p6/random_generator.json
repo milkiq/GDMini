@@ -1,0 +1,12 @@
+{
+  "id":"random_generator",
+  "depends":["random","scripts"],
+  "types":{
+    "RandomNumberGenerator":{
+      "constructible":true,
+      "properties":"seed",
+      "methods":"randomize randi randi_range randf randf_range"
+    }
+  },
+  "limits":["Each instance owns an independent PCG32 stream. Explicit seeds must be exactly representable integers."]
+}

@@ -138,7 +138,7 @@ def bundle_payload(work,target,ir,renderer,physics,packages,platform_cfg):
     return members
 def project_build(src,work,target,disabled=(),only_check=False,seed=None,touch_layout=None,renderer='canvas2d',packages=None,
                   trusted_plugins=False,resources=None,import_settings=None,physics='planck',platform_cfg=None,
-                  rules_override=None,compact_3d=None,single_package=False):
+                  rules_override=None,compact_3d=None,single_package=False,variant=None):
     src=src.resolve();work=work.resolve()
     check(not work.is_relative_to(src),'DESTINATION',str(work),'choose a directory outside the project')
     work.mkdir(parents=True,exist_ok=True)
@@ -175,6 +175,11 @@ def project_build(src,work,target,disabled=(),only_check=False,seed=None,touch_l
                 raise Unsupported('RESOURCE_SCOPE','--resources','unreadable JSON',str(error)) from error
             check(isinstance(spec,dict),'RESOURCE_SCOPE','--resources','JSON object required')
             scope['resource_scope']=spec
+        if variant is not None:
+            check(renderer!='webgl3d','SPATIAL_OPTIONS','webgl3d','2D export variant')
+            from export_variant import read_variant
+            scope['variant'],info['variant']=read_variant(src,variant)
+            save(report/'variant.json',info['variant'])
         if trusted_plugins:info['trusted_plugins']=True
         if renderer=='webgl3d':
             import spatial
@@ -264,6 +269,7 @@ def main():
     policy.add_argument('--packages',type=Path,help='scene or directory package rules (defaults to project gdmini.packages.json if present)')
     policy.add_argument('--single-package',action='store_true',help='ignore project package rules for this export')
     p.add_argument('--resources',type=Path,help='closed dynamic resource list, defaults to project gdmini.resources.json')
+    p.add_argument('--variant',type=Path,help='checked, project-local 2D export variant JSON')
     p.add_argument('--import-settings',type=Path,help='temporary trusted plugin settings for editor import (default gdmini.import.json)')
     p.add_argument('--trusted-plugins',action='store_true',
                    help='enable the project editor plugins during stock import and link runtime @tool scripts (executes code)')
@@ -304,6 +310,7 @@ def main():
     raw_resources=opts.get('resources','').strip()
     resources=a.resources or (proj/raw_resources.removeprefix('res://') if raw_resources else None)
     import_settings=a.import_settings or _resolve_opt_path(proj,opts.get('import_settings'))
+    variant=a.variant or _resolve_opt_path(proj,opts.get('variant'))
     platform_cfg=ucfg.get('platforms',{}).get(target)
     rules_override=None
     packages=a.packages
@@ -318,7 +325,8 @@ def main():
         path=(resources or declared).absolute()
         if a.scan_dependencies:
             default_import=proj/'gdmini.import.json'
-            result=discovery.scan(proj,path,trusted_plugins,import_settings or (default_import if default_import.is_file() else None))
+            result=discovery.scan(proj,path,trusted_plugins,import_settings or (default_import if default_import.is_file() else None),
+                                  variant=variant)
             result['issues']=[explain(i) for i in result['issues']]
             print(json.dumps(result))
             return 2 if result['issues'] else 0
@@ -348,14 +356,14 @@ def main():
             scope=Path(work)/'proposed.json'
             save(scope,proposed)
         info=project_build(proj,work,target,a.without,a.check,a.seed,touch_layout,renderer,packages,
-                           trusted_plugins,scope,import_settings,physics,platform_cfg,rules_override,compact_3d,single_package)
+                           trusted_plugins,scope,import_settings,physics,platform_cfg,rules_override,compact_3d,single_package,variant)
         if a.apply_scan and info['status']=='checked':
             discovery.commit(proj,path,request)
             info['applied']=str(path)
         if a.review or deploy_dir:
             layout=Path(work)/'report/packages.json'
             if a.review:
-                info={k:info[k] for k in ('status','target','renderer','physics','profile','spatial','issues','warnings','resource_scope','script_profile','import_settings','applied') if k in info}
+                info={k:info[k] for k in ('status','target','renderer','physics','profile','spatial','issues','warnings','resource_scope','script_profile','import_settings','variant','applied') if k in info}
             if layout.exists():info['layout']=read(layout)
         return info
     if a.out:

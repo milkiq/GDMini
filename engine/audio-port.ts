@@ -3,6 +3,9 @@
 export type AudioOptions={offset:number;gain:number;pan:number;pitch:number;loop:boolean;loopOffset?:number;spatial?:boolean}
 export interface AudioVoice {
   position():number
+  // Release a voice while preserving the position used to restart it.
+  // Synchronized layers can share a single mixer-time snapshot.
+  pause?():number
   mix(gain:number,pan:number,pitch:number):void
   stop():void
 }

@@ -62,6 +62,7 @@ var trusted_chk := CheckBox.new()
 var touch_edit := LineEdit.new()
 var resources_edit := LineEdit.new()
 var import_edit := LineEdit.new()
+var variant_edit := LineEdit.new()
 var scan_btn := Button.new()
 const DependencyDialog = preload("res://addons/gdmini/dependency_dialog.gd")
 const SKILL_PATH := "skills/gdmini-adapt/SKILL.md"
@@ -515,6 +516,7 @@ func _build_packages_tab() -> Control:
     var img_row := HBoxContainer.new()
     img_row.add_theme_constant_override("separation", 8)
     for item in [
+        ["webp_quality", "WebP 质量 (50-100)", "保留尺寸和透明度，需要 Pillow 与宿主支持 WebP。与 JPEG、PNG 色深互斥。"],
         ["jpeg_quality", "JPEG 质量 (50-100)", "将不透明大图转为 JPEG 4:4:4，留空关闭（需 Python Pillow）。"],
         ["rgb_bits", "PNG 色深 (4-8)", "降低透明 PNG RGB 位深（Alpha 保持无损），留空关闭。"],
         ["min_bytes", "图片阈值 B (默认 65536)", "小于该字节数的贴图跳过压缩。"],
@@ -547,6 +549,7 @@ func _build_packages_tab() -> Control:
     for item in [
         ["触控布局 JSON", touch_edit, "可选：虚拟摇杆/触控按键配置文件"],
         ["动态资源白名单 JSON", resources_edit, "可选：如 res://gdmini.resources.json"],
+        ["导出变体 JSON", variant_edit, "可选，限工程内。只对导出副本应用文本修改和交付设置。"],
         ["导入覆盖设置 JSON", import_edit, "可选：如 res://gdmini.import.json"],
     ]:
         var r := HBoxContainer.new()
@@ -741,6 +744,8 @@ func _spatial_conflicts() -> PackedStringArray:
         fields.append("触控布局")
     if not resources_edit.text.strip_edges().is_empty():
         fields.append("动态资源白名单")
+    if not variant_edit.text.strip_edges().is_empty():
+        fields.append("2D 导出变体")
     if not single_pkg_chk.button_pressed:
         if not pkg_rows.is_empty():
             fields.append("按需分包")
@@ -934,6 +939,7 @@ func _load_config():
         touch_edit.text = str(opts.get("touch_layout", ""))
         resources_edit.text = str(opts.get("resources", ""))
         import_edit.text = str(opts.get("import_settings", ""))
+        variant_edit.text = str(opts.get("variant", ""))
 
     var plats = data.get("platforms", {})
     if plats is Dictionary:
@@ -1099,10 +1105,14 @@ func _collect_config() -> Dictionary:
 
     var media := {}
     var imgs := {}
+    var wq = _parse_optional_int(media_edits["webp_quality"], "WebP 质量", 50, 100, errs)
+    if wq != null: imgs["webp_quality"] = wq
     var jq = _parse_optional_int(media_edits["jpeg_quality"], "JPEG 质量", 50, 100, errs)
     if jq != null: imgs["jpeg_quality"] = jq
     var rb = _parse_optional_int(media_edits["rgb_bits"], "PNG 色深", 4, 8, errs)
     if rb != null: imgs["rgb_bits"] = rb
+    if wq != null and (jq != null or rb != null):
+        errs.append("WebP 质量不能与 JPEG 质量或 PNG 色深同时设置。")
     var minb = _parse_optional_int(media_edits["min_bytes"], "图片压缩阈值", 0, 2147483647, errs)
     if minb != null: imgs["min_bytes"] = minb
     if not imgs.is_empty(): media["images"] = imgs
@@ -1170,6 +1180,8 @@ func _collect_config() -> Dictionary:
         "import_settings": import_edit.text.strip_edges(),
     }
     # Absence means follow the selected host, including after changing targets.
+    if not _is_spatial() and not variant_edit.text.strip_edges().is_empty():
+        options["variant"] = variant_edit.text.strip_edges()
     if compact_3d_opt.selected != 0:
         options["compact_3d"] = compact_3d_opt.selected == 1
     var renderer: String = Platform.SPATIAL_RENDERER if _is_spatial() else RENDERERS[renderer_opt.selected]

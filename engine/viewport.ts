@@ -1,4 +1,4 @@
-import {Vector2,Vector2i,Rect2} from './value.js'
+import {Vector2,Vector2i,Rect2,Rect2i} from './value.js'
 import {identity,inverse,transformPoint} from './affine.js'
 import type {Affine,PointerEvent2D,InputEventKey} from './ports.js'
 
@@ -15,6 +15,9 @@ export class ViewportMapping {
   readonly #back:Affine
   touchscreen?:boolean
   platformFeatures?:readonly string[]
+  safeArea?:ClientRect
+  dpi?:number
+  vibrate?:(ms:number)=>void
   constructor(readonly width:number,readonly height:number,
               readonly pixelWidth:number,readonly pixelHeight:number,readonly aspect:Aspect='keep',integer=false){
     dimensions(width,height,pixelWidth,pixelHeight)
@@ -147,4 +150,17 @@ export class DisplayServer {
     return new Vector2i(point.x,point.y)
   }
   is_touchscreen_available(){return !!this.viewport.display?.touchscreen}
+  screen_get_dpi(screen=-1){
+    if(screen!==-1&&screen!==0)throw RangeError('Only the main screen is available')
+    const dpi=this.viewport.display?.dpi
+    return dpi&&Number.isFinite(dpi)&&dpi>0?Math.round(dpi):96
+  }
+  get_display_safe_area(){
+    const size=this.window_get_size(),area=this.viewport.display?.safeArea
+    if(!area||![area.left,area.top,area.width,area.height].every(Number.isFinite))return new Rect2i(new Vector2i(),size)
+    const left=Math.max(0,Math.ceil(area.left)),top=Math.max(0,Math.ceil(area.top))
+    const right=Math.min(size.x,Math.floor(area.left+area.width)),bottom=Math.min(size.y,Math.floor(area.top+area.height))
+    if(left>=right||top>=bottom)return new Rect2i(new Vector2i(),size)
+    return new Rect2i(new Vector2i(left,top),new Vector2i(right-left,bottom-top))
+  }
 }

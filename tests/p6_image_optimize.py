@@ -101,6 +101,29 @@ class Delivery(unittest.TestCase):
                 self.assertGreater(report['startup_bytes'],report['main_bytes'])
                 self.assertEqual(report['total_bytes'],sum(map(len,physical.values())))
 
+    def test_webp_preserves_transparency_and_logical_resource_paths(self):
+        ir,files=fixture()
+        initial=deepcopy(ir),files.copy()
+        rules=dict(RULES,media={'images':{'webp_quality':82,'min_bytes':0}})
+        linked,physical,report=arrange(ir,files,rules,'taptap')
+        self.assertEqual((ir,files),initial)
+        self.assertEqual(linked['textures'][GLASS]['asset'],linked['textures'][ALIAS]['asset'])
+        self.assertEqual(report['resources'][GLASS]['package'],'world')
+        self.assertEqual(len(report['media']['encodings']),2)
+        for row in report['media']['encodings']:
+            self.assertEqual(row['codec'],'webp')
+            key=row['output']
+            self.assertTrue(key.endswith('.webp'))
+            data=physical[report['files'][key]['path']]
+            self.assertEqual(Path(key).stem,sha(data))
+            self.assertLess(len(data),len(files[row['asset']]))
+            with Image.open(BytesIO(data)) as decoded,Image.open(BytesIO(files[row['asset']])) as original:
+                self.assertEqual(decoded.format,'WEBP')
+                self.assertEqual(decoded.info['icc_profile'],PROFILE)
+                self.assertEqual(decoded.size,original.size)
+                self.assertEqual(decoded.convert('RGBA').getchannel('A').tobytes(),
+                                 original.convert('RGBA').getchannel('A').tobytes())
+
     def test_eligibility_dimensions_and_settings(self):
         ir,files=fixture()
         protected=ir['textures'][SKY]['asset']
@@ -119,6 +142,9 @@ class Delivery(unittest.TestCase):
         ir,files=fixture()
         for value in [None,1,{'unknown':{}},{'images':False},{'images':{'rgb_bits':True}},
                       {'images':{'rgb_bits':3}},{'images':{'jpeg_quality':101}},
+                      {'images':{'webp_quality':49}},{'images':{'webp_quality':True}},
+                      {'images':{'webp_quality':80,'jpeg_quality':80}},
+                      {'images':{'webp_quality':80,'rgb_bits':6}},
                       {'images':{'min_bytes':-1}},{'audio':{'wav_rate':0}}]:
             with self.subTest(value=value),self.assertRaisesRegex(Unsupported,'PACKAGE_RULE|OPTIMIZE_OPTIONS'):
                 arrange(ir,files,dict(RULES,media=value),'douyin')

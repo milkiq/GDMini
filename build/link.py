@@ -489,6 +489,8 @@ def link(project,raw,events,disabled=(),layout=None,rules=None):
         if 'gradient1d' in meta:
             textures[res]['gradient1d']=meta['gradient1d']
     config=display_profile(raw['project']) if 'canvas' in reg.needed else raw['project']
+    if 'storage_namespace' in config and 'user_storage' not in reg.needed:
+        config={k:v for k,v in config.items() if k!='storage_namespace'}
     if config.get('physics_interpolation'):
         reg.feature('physics_interpolation','project.godot/physics/common/physics_interpolation')
     if zones:config=dict(config,zones=zones)

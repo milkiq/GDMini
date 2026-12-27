@@ -1,0 +1,13 @@
+{
+  "id":"custom_text",
+  "depends":["custom_draw","fonts","resources"],
+  "types":{
+    "Font":{"abstract":true,"methods":"get_string_size"},
+    "FontFile":{"abstract":true}
+  },
+  "members":{
+    "CanvasItem.draw_string":"custom_text",
+    "CanvasItem.draw_string_outline":"custom_text"
+  },
+  "limits":["Single-line left-to-right text with left, center or right alignment. Missing glyphs use the host's dynamic font and offscreen canvas."]
+}

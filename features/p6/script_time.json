@@ -1,5 +1,6 @@
 {
   "id":"script_time",
   "depends":["script_services"],
-  "types":{"Time":{"abstract":true,"methods":"get_ticks_msec"}}
+  "types":{"Time":{"abstract":true,"methods":"get_ticks_msec get_date_dict_from_system"}},
+  "members":{"Time.get_date_dict_from_system":"collections"}
 }

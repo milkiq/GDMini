@@ -4,15 +4,21 @@
   "types":{},
   "builtins":{
     "PackedInt32Array.size":3173160232,
+    "PackedInt32Array.is_empty":3918633141,
     "PackedInt32Array.append":694024632,
+    "PackedInt32Array.append_array":1087733270,
+    "PackedInt32Array.slice":1216021098,
     "PackedInt32Array.clear":3218959716,
     "PackedInt32Array.has":931488181
   },
   "helpers":{
     "PackedInt32Array.size":"arraySize",
+    "PackedInt32Array.is_empty":"arrayEmpty",
     "PackedInt32Array.append":"packedIntAppend",
+    "PackedInt32Array.append_array":"packedIntAppendAll",
+    "PackedInt32Array.slice":"packedIntSlice",
     "PackedInt32Array.clear":"arrayClear",
     "PackedInt32Array.has":"packedIntHas"
   },
-  "limits":["PackedInt32Array construction, indexing, append, clear, size, has, and iteration only. Modulo-32 conversion requires an exact integer."]
+  "limits":["PackedInt32Array construction, indexing, append, append_array, slice, clear, size, is_empty, has and iteration. Modulo-32 conversion requires an exact integer."]
 }

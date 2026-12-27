@@ -2,4 +2,4 @@
 from pack_p2_tools import pack
 
 if __name__=='__main__':
-    pack(protocol=6,recorder_dir='recorders/4.8-p6-v6-accessors',phase='p6')
+    pack(protocol=6,recorder_dir='recorders/4.8-p6-v6-spatial',phase='p6')

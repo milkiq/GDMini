@@ -10,7 +10,7 @@ export interface MotionQuery2D {
 }
 export interface Services {
   jitter?:number;maxSteps?:number
-  timing?:{readonly physics_jitter_fix:number;recordDelta?(delta:number):void}
+  timing?:{readonly physics_jitter_fix:number;readonly time_scale?:number;recordDelta?(delta:number):void}
   physicsInterpolation?:boolean
   emulateMouseFromTouch?:boolean
   emulateTouchFromMouse?:boolean
@@ -20,6 +20,10 @@ export interface Services {
 }
 export class InputState {
   #down=new Set<string>()
+  vibration?:(ms:number)=>void
+  vibrate_handheld(duration=500,amplitude=-1){
+    if(duration>0&&Number.isFinite(duration)&&amplitude!==0)this.vibration?.(Math.floor(duration))
+  }
   beginStep(_physics:boolean):void{}
   endStep(_physics:boolean):void{}
   set(action:string,held:boolean){if(held)this.#down.add(action);else this.#down.delete(action)}
@@ -70,7 +74,7 @@ export class GlyphCache<T> {
     this.pixels=0
   }
 }
-export type SurfacePass={asset:string;width:number;height:number;transparent:boolean;samples:number;items:readonly DrawCommand[];always:boolean}
+export type SurfacePass={asset:string;width:number;height:number;logicalSize?:Vector2;mipmaps?:boolean;transparent:boolean;samples:number;items:readonly DrawCommand[];always:boolean}
 export type FrameCommands=DrawCommand[] & {passes?:readonly SurfacePass[]}
 // Indexed triangles with per-vertex attributes. Every buffer is in local
 // coordinates and may be shared by several frames of the same CanvasItem.
@@ -78,19 +82,21 @@ export type TriangleMesh={indices:number[];uv?:Vector2[];colors?:Color[];texture
 export type UniformSpec={name:string;type:'bool'|'int'|'float'|'vec2'|'vec4'|'color'|'sampler2D'
   filter?:'nearest'|'linear'|'linear_mipmap'|'nearest_mipmap';repeat?:boolean;screen?:boolean}
 export type CanvasVarying={interp?:string;type:string;name:string}
-export type CanvasProgram={vertex:string;fragment:string;common:string;additive:boolean;uniforms:readonly UniformSpec[];varyings?:readonly CanvasVarying[]}
+export type CanvasProgram={vertex:string;fragment:string;common:string;additive:boolean;multiply?:boolean;uniforms:readonly UniformSpec[];varyings?:readonly CanvasVarying[]}
 export type UniformValue=number|boolean|Vector2|Color|{x:number;y:number;z:number;w:number}|Texture|null
-export type CanvasEffect={path:string;program:CanvasProgram;values:ReadonlyMap<string,UniformValue>;time:number}
+export type CanvasEffect={groupScreen?:boolean;groupMipmaps?:boolean;path:string;program:CanvasProgram;values:ReadonlyMap<string,UniformValue>;time:number}
 export type DrawCommand={transform:Affine;clip?:Bounds;snap?:boolean;z?:number;additive?:true;effect?:CanvasEffect;effectCanvas?:number;
   mask?:{mode:1|2;items:readonly DrawCommand[]}} & (
-  | {kind:'polygon';points:Vector2[];color:Color;mesh?:TriangleMesh;sampling?:Sampling}
+  | {kind:'polygon';points:Vector2[];color:Color;uv?:Vector2[];mesh?:TriangleMesh;sampling?:Sampling}
   | {kind:'rect';size:Vector2;color:Color}
   | {kind:'image';texture:Texture;tint?:Color;offset:Vector2;size?:Vector2;sampling?:Sampling;flipH?:boolean;flipV?:boolean}
 )
 export type ScriptDiagnostic={code:'NULL_RECEIVER'|'NODE_NOT_FOUND'|'NODE_MOVE_CHILD';script:string;method:string;
   line:number;member:string;detail:string}
+export type SaveStorage={getItem(key:string):string|null;setItem(key:string,value:string):void}
 export type DisplaySize={width:number;height:number;renderWidth?:number;renderHeight?:number;locale?:string;
-  touchscreen?:boolean;platformFeatures?:readonly string[];
+  touchscreen?:boolean;platformFeatures?:readonly string[];storage?:SaveStorage;
+  safeArea?:{left:number;top:number;width:number;height:number};dpi?:number;vibrate?:(ms:number)=>void;
   onScriptError?:(issue:ScriptDiagnostic)=>void}
 export interface PreviewHost {
   audio?: AudioBackend

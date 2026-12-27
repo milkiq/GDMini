@@ -2,7 +2,8 @@ import {GlyphCache,type DrawCommand,type FrameCommands,type RuntimePixels,type T
 import {ViewportMapping} from './viewport.js'
 import {RenderTargets} from './targets.js'
 import {MaskTarget} from './mask-target.js'
-import {CanvasEffects} from './effects.js'
+import {CanvasEffects,type EffectGeometry} from './effects.js'
+import {triangulate,type Mesh,type Point} from './triangulate.js'
 import {pixelAlignedSprite,pixelBoundary,rectangularFill} from './coverage.js'
 
 // The host owns the context, resize events and decoded images. This subset can
@@ -248,39 +249,6 @@ function initialize<Image>(g:WebGL2Surface<Image>):Gpu{
   }
 }
 
-type Point={x:number;y:number}
-type Mesh={points:Point[];indices:number[]}
-const cross=(a:Point,b:Point,c:Point)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x)
-// Ear clipping accepts either winding and a repeated closing vertex. The cache
-// keeps a coordinate snapshot because Polygon2D points can be replaced in place.
-function triangulate(points:readonly Point[],old?:Mesh):Mesh{
-  if(old&&old.points.length===points.length&&
-    old.points.every((p,i)=>p.x===points[i].x&&p.y===points[i].y))return old
-  const mesh:Mesh={points:points.map(p=>({x:p.x,y:p.y})),indices:[]}
-  const ids=points.map((_,i)=>i)
-  for(let i=ids.length-1;i>=0&&ids.length>=3;i--){
-    const n=ids.length
-    if(cross(points[ids[(i+n-1)%n]],points[ids[i]],points[ids[(i+1)%n]])===0)ids.splice(i,1)
-  }
-  const area=ids.reduce((sum,i,k)=>sum+cross(points[ids[0]],points[i],points[ids[(k+1)%ids.length]]),0)
-  if(area===0)return mesh
-  const dir=Math.sign(area)
-  while(ids.length>=3){
-    const n=ids.length
-    let found=false
-    for(let i=0;i<n;i++){
-      const a=ids[(i+n-1)%n],b=ids[i],c=ids[(i+1)%n]
-      const A=points[a],B=points[b],C=points[c]
-      if(cross(A,B,C)*dir<=0)continue
-      if(ids.some(k=>k!==a&&k!==b&&k!==c&&cross(A,B,points[k])*dir>=0&&
-        cross(B,C,points[k])*dir>=0&&cross(C,A,points[k])*dir>=0))continue
-      mesh.indices.push(a,b,c)
-      ids.splice(i,1);found=true;break
-    }
-    if(!found)throw Error('Polygon requires a simple contour')
-  }
-  return mesh
-}
 
 export class WebGL2Renderer<Image>{
   private gpu?:Gpu
@@ -307,7 +275,8 @@ export class WebGL2Renderer<Image>{
     const maskBytes=(typeof GDMINI_MASKS==='undefined'||GDMINI_MASKS)?this.maskTarget?.bytes??0:0
     return {drawCalls:this.draws,vertices:this.vertices,triangles:this.vertices/3,uploads:this.uploads,
       textures:this.images.size+(this.glyphs?.size??0)+(this.targets?.count??0)+(shaders?this.effects?.count??0:0)+(maskBytes?1:0),
-      textureBytes:this.imageBytes+(this.targets?.bytes??0)+(shaders?this.effects?.bytes??0:0)+maskBytes,bufferBytes:this.gpu?.bytes??0}
+      textureBytes:this.imageBytes+(this.targets?.bytes??0)+(shaders?this.effects?.bytes??0:0)+maskBytes,
+      bufferBytes:(this.gpu?.bytes??0)+(shaders?this.effects?.bufferBytes??0:0)}
   }
   private cacheFor(asset:string){
     return this.glyphs&&asset.startsWith('\0g:')?this.glyphs:this.images
@@ -457,7 +426,7 @@ export class WebGL2Renderer<Image>{
       const passes=(items as FrameCommands).passes
       if(passes?.length){
         const targets=this.targets??=new RenderTargets(g as unknown as ConstructorParameters<typeof RenderTargets>[0])
-        targets.draw(passes,gpu.maxSize,p=>this.render(gpu,new ViewportMapping(p.width,p.height,p.width,p.height),p.items,p.transparent,true))
+        targets.draw(passes,gpu.maxSize,p=>this.render(gpu,new ViewportMapping(p.logicalSize?.x??p.width,p.logicalSize?.y??p.height,p.width,p.height,'ignore'),p.items,p.transparent,true))
       }else if(this.targets){this.targets.dispose();this.targets=undefined}
     }
     this.render(gpu,view,items,false)
@@ -489,7 +458,7 @@ export class WebGL2Renderer<Image>{
     bindAttribs(g,gpu);g.bindBuffer(g.ARRAY_BUFFER,gpu.buffer)
     let tex=gpu.white,filter=g.NEAREST,clipLeft=left,clipTop=top,clipBottom=bottom,clipRight=right
     let data=this.buffer,n=0
-    let additive=false
+    let additive=false,multiply=false
     let repeat=false
     const wrap=(value:number)=>{
       g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_S,value)
@@ -582,11 +551,14 @@ export class WebGL2Renderer<Image>{
         const texture=item.kind==='image'?item.texture:strip?.texture
         const next=texture?this.texture(texture,gpu.maxSize,flush):gpu.white
         const tile=lineMeshes&&strip?.texture?.repeat===2
-        if((typeof GDMINI_MATERIALS==='undefined'||GDMINI_MATERIALS)&&!!item.additive!==additive){
+        if((typeof GDMINI_MATERIALS==='undefined'||GDMINI_MATERIALS)&&
+           (!!item.additive!==additive||(shaders&&!!item.effect?.program.multiply!==multiply))){
           flush()
           additive=!!item.additive
-          // The existing shader already emits premultiplied RGB.
-          g.blendFunc(g.ONE,additive?g.ONE:g.ONE_MINUS_SRC_ALPHA)
+          multiply=!!(shaders&&item.effect?.program.multiply)
+          // With premultiplied output DST_COLOR preserves the destination
+          // alpha and interpolates between no tint and full multiplication.
+          g.blendFunc(multiply?0x0306:g.ONE,additive?g.ONE:g.ONE_MINUS_SRC_ALPHA)
         }
         const mode=texture&&item.kind!=='rect'&&item.sampling!=='nearest'?g.LINEAR:g.NEAREST
         const clip=x0!==clipLeft||y0!==clipTop||x1!==clipRight||y1!==clipBottom
@@ -601,44 +573,50 @@ export class WebGL2Renderer<Image>{
         }
         color=item.kind==='image'?item.tint??whiteColor:item.color
         uMin=vMin=0;uMax=vMax=1
-        if(shaders&&item.effect&&item.kind==='polygon')throw Error('ShaderMaterial needs quad geometry')
-        if(item.kind==='polygon'){
-          if(lineMeshes&&strip){
-            if(repeat){uMin=vMin=-1e20;uMax=vMax=1e20}
-            const invert=subviews&&texture&&this.targets?.get(texture.asset)
-            const c=item.color
-            for(const k of strip.indices){
-              const p=item.points[k],uv=strip.uv?.[k],t=strip.colors?.[k]
-              if(t)color={r:t.r*c.r,g:t.g*c.g,b:t.b*c.b,a:t.a*c.a}
-              const v=uv?.y??0
-              vertexAt(p.x,p.y,uv?.x??0,invert?1-v:v,true)
-            }
-            continue
-          }
-          const mesh=triangulate(item.points,this.polygons.get(item.points))
-          this.polygons.set(item.points,mesh)
-          for(const k of mesh.indices)vertexAt(item.points[k].x,item.points[k].y)
-          continue
-        }
         let u=0,v=0,endU=1,endV=1
-        if(item.kind==='image'){
-          const src=item.texture.source
+        if(texture){
+          const src=texture.source
           if(src){
             const [px,py,pw,ph]=src
             if(!(px>=0&&py>=0&&pw>0&&ph>0&&px+pw<=tex.w&&py+ph<=tex.h))
-              throw Error('Invalid texture source region: '+item.texture.asset)
+              throw Error('Invalid texture source region: '+texture.asset)
             u=px/tex.w;v=py/tex.h;endU=(px+pw)/tex.w;endV=(py+ph)/tex.h
-            if(item.texture.filterClip!==false){
+            if(texture.filterClip!==false){
               const du=Math.min(1,pw)/(2*tex.w),dv=Math.min(1,ph)/(2*tex.h)
               uMin=u+du;vMin=v+dv;uMax=endU-du;vMax=endV-dv
             }
           }
-          if(item.flipH){const tmp=u;u=endU;endU=tmp}
-          if(item.flipV){const tmp=v;v=endV;endV=tmp}
-          if(subviews&&this.targets?.get(item.texture.asset)&&!(shaders&&item.effect)){
+          if(item.kind==='image'&&item.flipH){const tmp=u;u=endU;endU=tmp}
+          if(item.kind==='image'&&item.flipV){const tmp=v;v=endV;endV=tmp}
+          if(subviews&&this.targets?.get(texture.asset)&&!(shaders&&item.effect)){
             v=1-v;endV=1-endV
             const old=vMin;vMin=1-vMax;vMax=1-old
           }
+        }
+        let geometry:EffectGeometry|undefined
+        if(item.kind==='polygon'){
+          if(lineMeshes&&strip){
+            if(shaders&&item.effect)geometry={points:item.points,mesh:strip}
+            else{
+              if(repeat){uMin=vMin=-1e20;uMax=vMax=1e20}
+              const c=item.color
+              for(const k of strip.indices){
+                const p=item.points[k],uv=strip.uv?.[k],t=strip.colors?.[k]
+                if(t)color={r:t.r*c.r,g:t.g*c.g,b:t.b*c.b,a:t.a*c.a}
+                vertexAt(p.x,p.y,u+(uv?.x??0)*(endU-u),v+(uv?.y??0)*(endV-v),true)
+              }
+              continue
+            }
+          }else{
+            const mesh=triangulate(item.points,this.polygons.get(item.points))
+            this.polygons.set(item.points,mesh)
+            if(shaders&&item.effect)geometry={points:item.points,mesh:{indices:mesh.indices,uv:item.uv}}
+            else{
+              for(const k of mesh.indices)vertexAt(item.points[k].x,item.points[k].y)
+              continue
+            }
+          }
+          if(!geometry.mesh.indices.length)continue
         }
         if((typeof GDMINI_SHADERS==='undefined'||GDMINI_SHADERS)&&item.effect){
           flush()
@@ -650,15 +628,16 @@ export class WebGL2Renderer<Image>{
           }
           const effects=this.effects
           const flip=!!(subviews&&texture&&this.targets?.get(texture.asset))
-          if(!gpu.gl2)unbindAttribs(g,gpu)
+          if(!gpu.gl2||geometry)unbindAttribs(g,gpu)
           try{
             effects.draw(item.effect,width,height,[xx,xy,yx,yy,ox,oy],[x,y,dx,dy],[u,v,endU-u,endV-v],
               [color.r,color.g,color.b,color.a],tex,filter,snap,flip,k=>this.texture(k,gpu.maxSize),gpu.white,
-              k=>!!(subviews&&this.targets?.get(k.asset)),[left,top,right-left,bottom-top])
-            ++this.draws;this.vertices+=6
+              k=>!!(subviews&&this.targets?.get(k.asset)),[left,top,right-left,bottom-top],geometry)
+            ++this.draws;this.vertices+=geometry?.mesh.indices.length??6
           }finally{
             g.useProgram(gpu.program)
-            if(!gpu.gl2){bindAttribs(g,gpu);g.bindBuffer(g.ARRAY_BUFFER,gpu.buffer);tex.filter=0}
+            if(!gpu.gl2||geometry){bindAttribs(g,gpu);g.bindBuffer(g.ARRAY_BUFFER,gpu.buffer)}
+            if(!gpu.gl2)tex.filter=0
           }
           continue
         }

@@ -1,13 +1,15 @@
-import {Color} from './value.js'
+import {Color,Vector2} from './value.js'
 import {canvasViewport,childrenOf,hasSubCanvas,type Node} from './tree.js'
 import type {Affine,DrawCommand,SurfacePass,FrameCommands} from './ports.js'
 import type {Viewport2D,Sampling} from './viewport.js'
-import {CanvasItem,layerOf,renderMatrix,topLevel,customCommands} from './canvas.js'
+import {CanvasItem,CanvasGroup,layerOf,renderMatrix,topLevel,customCommands} from './canvas.js'
 import {bounds,compose,identity,intersect,type Bounds} from './affine.js'
 
 type Canvas={matrix:Affine;layer:number;order:number;visible:boolean}
 type Batch={layer:number;order:number;z:number;command:DrawCommand;owner?:CanvasItem}
 declare const GDMINI_MASKS:boolean
+declare const GDMINI_CANVAS_GROUPS:boolean
+const groups=typeof GDMINI_CANVAS_GROUPS==='undefined'||GDMINI_CANVAS_GROUPS
 function maskItems(items:Batch[],owner:CanvasItem,mode:1|2,start:number,own:number,count:number){
   if(!count)return
   if(count!==1)throw Error('clip_children requires a single mask drawing primitive')
@@ -167,6 +169,11 @@ export class Renderer2D {
         if(shaders)state.effect=n.use_parent_material&&parent!==base?parent.effect:
           n.material&&'effect' in n.material?n.material.effect(time):undefined
       }
+      // The group material samples the composed children, never the canvas
+      // underneath. Keep its tint for the composite so overlaps only fade once.
+      const isolated=groups&&n instanceof CanvasGroup
+      const groupEffect=isolated?state.effect:undefined
+      if(isolated){state.effect=undefined;state.additive=false;state.tint=undefined}
       const children=childrenOf(n)
       const start=result.length
       if((typeof GDMINI_MASKS==='undefined'||GDMINI_MASKS)&&masking){
@@ -227,6 +234,34 @@ export class Renderer2D {
         if(sortY&&slot)slot.end=result.length
       }
       if((typeof GDMINI_MASKS==='undefined'||GDMINI_MASKS)&&masking)maskItems(result,n,masking,start,own,count)
+      if(isolated&&shown&&result.length>start){
+        if(!view)throw Error('CanvasGroup requires a viewport')
+        const members:Batch[]=[]
+        let write=start
+        for(let i=start;i<result.length;i++){
+          const batch=result[i]
+          if(batch.order===canvas.order)members.push(batch)
+          else result[write++]=batch
+        }
+        result.length=write
+        if(!members.length)return
+        members.sort((a,b)=>a.z-b.z)
+        const size=view.size,asset=n.groupAsset
+        const width=view.display?.renderWidth??size.x,height=view.display?.renderHeight??size.y
+        const mipmaps=n.use_mipmaps
+        passes??=[]
+        passes.push({asset,width,height,logicalSize:size,transparent:true,samples:1,always:false,mipmaps,
+          items:members.map(b=>b.command)})
+        const command:DrawCommand={kind:'image',transform:identity,texture:{asset,width,height},
+          offset:new Vector2(),size,tint:tint(inherited,n.self_modulate),sampling:filter}
+        if(clip)command.clip=clip
+        if(groupEffect){
+          command.effect={...groupEffect,groupScreen:true,groupMipmaps:mipmaps}
+          command.effectCanvas=canvas.order
+          if(groupEffect.program.additive)command.additive=true
+        }
+        result.push({layer:canvas.layer,order:canvas.order,z,command,owner})
+      }
     }
     visit(root,{matrix:camera,layer:0,order:0,visible:true},base)
     result.sort((a,b)=>a.layer-b.layer||a.order-b.order||a.z-b.z)

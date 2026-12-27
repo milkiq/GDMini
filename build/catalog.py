@@ -16,6 +16,7 @@ RESOURCE_CODECS['NavigationPolygon']='navigation'
 RESOURCE_CODECS.update(dict.fromkeys(('Curve','Gradient','Curve2D'),'curves'))
 RESOURCE_CODECS.update(dict.fromkeys(('CapsuleShape2D','SegmentShape2D'),'physics'))
 RESOURCE_CODECS['Resource']='scripted_resource'
+RESOURCE_CODECS['FontFile']='custom_draw_bindings'
 RESOURCE_CODECS['Translation']='translations'
 NODE_CODECS={'Sprite2D':'sprites','AnimatedSprite2D':'sprites','TileMapLayer':'tiles',
              'NavigationRegion2D':'navigation',
@@ -31,7 +32,8 @@ def prepare(project,raw,reg,events=(),package_owners=None):
     if any(s['kind'] in AUDIO_TYPES for s in raw.get('catalog',{}).values()):
         files.update(import_module('audio').prepare(project,raw,reg))
     from ui_text import constructor_sources
-    if any(t in reg.classes and t in types for t in UI_NODES) or constructor_sources(raw,events):
+    if (any(t in reg.classes and t in types for t in UI_NODES) or constructor_sources(raw,events) or
+            any(s['kind']=='FontFile' for s in raw.get('catalog',{}).values())):
         ui=import_module('ui')
         files.update(ui.prepare(project,raw,reg,events,**({'package_owners':package_owners} if package_owners is not None else {})))
     for key,data in files.items():

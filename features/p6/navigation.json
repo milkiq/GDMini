@@ -18,14 +18,10 @@
     }
   },
   "builtins": {
-    "RID.is_valid": 3918633141,
-    "PackedVector2Array.size": 3173160232,
-    "PackedVector2Array.is_empty": 3918633141
+    "RID.is_valid": 3918633141
   },
   "helpers": {
-    "RID.is_valid": "ridValid",
-    "PackedVector2Array.size": "arraySize",
-    "PackedVector2Array.is_empty": "arrayEmpty"
+    "RID.is_valid": "ridValid"
   },
   "limits": [
     "Per-tree world map. Baked convex cells, shared portals, layer masks, closest-point queries and A* corridors.",

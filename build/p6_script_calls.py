@@ -1,6 +1,6 @@
 """Resolve GDScript callable metadata without parsing source or exposing private methods."""
 from collections import Counter
-from source import check
+from source import Unsupported,check
 
 CALLABLE_FACTS=('callable_name','callable_params','callable_min_params','callable_result','callable_suspends')
 FACTS=('type','signal_arity','signal_owner','signal_name','nullable','callable_copy','script_path',*CALLABLE_FACTS)
@@ -119,8 +119,12 @@ def lambda_table(path,traces,owner=None):
 def signature(reg,path,method):
     owner=next((p for p in reg.parents(path) if method in reg.parameters[p]),None)
     if owner is None:return None
-    return dict(callable_name=method,callable_params=reg.parameters[owner][method],
-                callable_result=reg.results[owner][method],callable_suspends=(owner,method) in reg.coroutines)
+    params=reg.parameters[owner][method]
+    result=dict(callable_name=method,callable_params=params,callable_result=reg.results[owner][method],
+                callable_suspends=(owner,method) in reg.coroutines)
+    optional=reg.optional[owner][method]
+    if optional:result['callable_min_params']=len(params)-optional
+    return result
 
 def native_call(reg,base,method,where):
     # A soft-typed `var t = ...` may still have exactly one compiler-proven
@@ -159,17 +163,42 @@ def callable_op(reg,path,base,method,args,where,awaited,used):
     if method in ('bind','unbind'):
         check(meta is not None,'CALLABLE_TARGET',where,method,'static callable required')
         params=meta['callable_params']
+        minimum=meta.get('callable_min_params',len(params))
         if method=='bind':
             check(len(args)<=len(params),'CALLABLE_ARITY',where,method)
-            offset=len(params)-len(args)
-            check_arguments(reg,args,params[offset:],where,method)
-            params=params[:offset]
+            # Bound values follow the caller's arguments, before any omitted
+            # defaults. Find the contiguous range of valid invocation arities.
+            matches=[]
+            for offset in range(max(0,minimum-len(args)),len(params)-len(args)+1):
+                formal=params[offset:offset+len(args)]
+                converted=list(args)
+                for i,(arg,ty) in enumerate(zip(args,formal)):
+                    if arg['type']!='Variant':continue
+                    helper={'String':'checkedString','StringName':'checkedString','bool':'checkedBool',
+                            'float':'collectionNumber','int':'checkedInteger'}.get(ty)
+                    if helper:converted[i]=dict(kind='collection',type=ty,helper=helper,args=[arg])
+                try:check_arguments(reg,converted,formal,where,method)
+                except Unsupported as error:
+                    if error.issue['code']!='CALLABLE_ARGUMENT':raise
+                    continue
+                matches.append((offset,converted))
+            check(matches,'CALLABLE_ARGUMENT',where,method,'bound arguments do not match this signature')
+            minimum,converted=matches[0]
+            maximum=matches[-1][0]
+            check(len(matches)==maximum-minimum+1 and all(values==converted for _,values in matches),
+                  'CALLABLE_ARGUMENT',where,method,'ambiguous bound argument conversions')
+            if converted!=args:
+                reg.feature('collections',where)
+                call['args']=converted
+            params=params[:maximum]
         else:
             check(args[0]['kind']=='literal' and type(args[0]['value'])==int and
                   0<=args[0]['value']<=255,'CALLABLE_UNBIND',where,method,'constant 0..255 expected')
             params=params+['Variant']*args[0]['value']
+            minimum+=args[0]['value']
         call.update(meta)
         call['callable_params']=params
+        if 'callable_min_params' in meta:call['callable_min_params']=minimum
     if method in ('call','callv','call_deferred'):
         if meta:
             if method!='callv':check_arguments(reg,args,meta['callable_params'],where,meta['callable_name'],meta.get('callable_min_params'))
@@ -180,7 +209,7 @@ def callable_op(reg,path,base,method,args,where,awaited,used):
                 call['called_target']=meta['callable_name']
             else:call['deferred_target']=meta['callable_name']
         elif used and method in ('call','callv'):
-            if not awaited and (base['kind']=='field' or base.get('callable_copy')) and base['type']=='Callable':
+            if not awaited and (base['kind'] in ('field','arg') or base.get('callable_copy')) and base['type']=='Callable':
                 call['immediate_result']=True
             else:check(awaited,'CALLABLE_TARGET',where,method,'a dynamically typed result must be awaited')
     return call

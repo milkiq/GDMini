@@ -103,6 +103,9 @@ def arrange(ir, source_files, rules, target):
             spec['points_asset']=table(spec.pop('points'),[path],'curve')
     fonts=linked.get('ui',{}).get('fonts',[])
     font_keys=[table(font,users.get(i,[]),'font') for i,font in enumerate(fonts)]
+    for spec in linked.get('catalog',{}).values():
+        if spec['kind']=='FontFile':
+            spec['font_tables']=[font_keys[i] for i in spec.get('fontIndices',())]
     for path,scene in sorted(linked['templates'].items()):
         for node in scene['nodes']:
             for name,value in node['props']:

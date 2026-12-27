@@ -66,6 +66,8 @@ def static_call(reg,event,args,where,path,name,body=()):
     elif key in ('FileAccess.file_exists','FileAccess.open','FileAccess.get_file_as_string'):
         from p6_script_resources import data_path,text_path
         args[0]=file_operand(args[0],body)
+        from audio_storage_bindings import user_file
+        if user_file(reg,result,where,body,file_operand):return result
         check(args[0]['type'] in ('String','StringName','Variant'),'STATIC_ARGUMENT',where,key)
         if key=='FileAccess.open':
             flags=file_operand(args[1],body)

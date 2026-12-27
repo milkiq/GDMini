@@ -1,7 +1,8 @@
 // Linkable GlobalScope functions. Integer checks and vector rounding match
 // the shared value domain; unused functions are removed by the bundler.
-import {GDObject,Signal,is_instance_valid} from './object.js'
-import {Vector2,Vector2i,Color,Rect2,Rect2i,safeInteger,vectorLerp,packedType} from './value.js'
+import {GDObject,RefCounted,Signal,is_instance_valid} from './object.js'
+import {RandomStream} from './random.js'
+import {Vector2,Vector2i,Vector3,Vector3i,Color,Rect2,Rect2i,safeInteger,vectorLerp,packedType} from './value.js'
 
 // Locale selection belongs to the running game. Never freeze the export
 // machine's locale into an artifact or keep it on a global static.
@@ -22,10 +23,19 @@ export class TranslationServer{
 export class Time{
   #start:number
   #last=0
-  constructor(private readonly now:()=>number=Date.now){this.#start=now()}
+  constructor(private readonly now:()=>number=Date.now,private readonly calendar:()=>number=Date.now){this.#start=now()}
   get_ticks_msec(){
     this.#last=Math.max(this.#last,safeInteger(Math.trunc(this.now()-this.#start)))
     return this.#last
+  }
+  get_date_dict_from_system(utc=false){
+    const date=new Date(this.calendar())
+    return new Map<string,number>([
+      ['year',utc?date.getUTCFullYear():date.getFullYear()],
+      ['month',1+(utc?date.getUTCMonth():date.getMonth())],
+      ['day',utc?date.getUTCDate():date.getDate()],
+      ['weekday',utc?date.getUTCDay():date.getDay()]
+    ])
   }
 }
 
@@ -36,8 +46,11 @@ export class Engine{
   #fps=60
   #fpsAccum=0
   #fpsFrames=0
+  #processFrames=0
+  #scale=1
   constructor(jitter=0.5,private readonly version?:readonly (readonly [string,string|number])[]){this.#jitter=jitter}
   recordDelta(dt:number){
+    this.#processFrames++
     if(!(dt>0))return
     this.#fpsAccum+=dt
     this.#fpsFrames++
@@ -49,6 +62,14 @@ export class Engine{
     }
   }
   get_frames_per_second(){return this.#fps}
+  get_process_frames(){return this.#processFrames}
+  get time_scale(){return this.#scale}
+  set time_scale(value:number){
+    if(!Number.isFinite(value)||value<0)throw RangeError('Invalid time scale')
+    this.#scale=value
+  }
+  set_time_scale(value:number){this.time_scale=value}
+  get_time_scale(){return this.time_scale}
   attachMainLoop(loop:unknown){
     if(this.#loop!==null)throw Error('A game can own only one main loop')
     this.#loop=loop
@@ -116,6 +137,32 @@ export const sqrt=Math.sqrt,asin=Math.asin,acos=Math.acos,atan=Math.atan,atan2=M
 export const maxf=Math.max,maxi=Math.max,minf=Math.min,mini=Math.min
 export const max=Math.max,min=Math.min,pow=Math.pow
 export function fmod(x:number,y:number){return x%y}
+export function fposmod(x:number,y:number){
+  const r=x%y
+  return (r<0&&y>0||r>0&&y<0?r+y:r)+0
+}
+export function posmod(x:number,y:number){
+  if(!safeInteger(y))throw RangeError('Integer modulo by zero')
+  return fposmod(safeInteger(x),y)
+}
+export function wrapf(x:number,min:number,max:number){
+  const span=max-min
+  if(is_zero_approx(span))return min
+  const wrapped=x-span*Math.floor((x-min)/span)
+  return is_equal_approx(wrapped,max)?min:wrapped
+}
+export function smoothstep(from:number,to:number,x:number){
+  if(is_equal_approx(from,to))return x<=from?0:1
+  const t=clampf((x-from)/(to-from),0,1)
+  return t*t*(3-2*t)
+}
+export function move_toward(from:number,to:number,delta:number){
+  return Math.abs(to-from)<=delta?to:from+Math.sign(to-from)*delta
+}
+export const floorf=Math.floor,ceilf=Math.ceil
+export function ceili(n:number){return safeInteger(Math.ceil(n))||0}
+export function roundf(x:number){return x<0?-Math.round(-x):Math.round(x)}
+export function snappedf(x:number,step:number){return step!==0?Math.floor(x/step+0.5)*step:x}
 export function signf(x:number){return Math.sign(x)}
 export function signi(x:number){return Math.sign(safeInteger(x))||0}
 export function sign(x:unknown){
@@ -135,13 +182,12 @@ export function ceil(x:unknown){
   throw TypeError('Expected a number or Vector2 for ceil')
 }
 export function round(x:unknown){
-  const r=(n:number)=>n<0?-Math.round(-n):Math.round(n)
-  if(typeof x==='number')return r(x)
-  if(x instanceof Vector2)return new Vector2(r(x.x),r(x.y))
+  if(typeof x==='number')return roundf(x)
+  if(x instanceof Vector2)return new Vector2(roundf(x.x),roundf(x.y))
   throw TypeError('Expected a number or Vector2 for round')
 }
 export function snapped(x:unknown,step:unknown){
-  const snap=(a:number,s:number)=>s!==0?Math.floor(a/s+0.5)*s:a
+  const snap=snappedf
   if(typeof x==='number'&&typeof step==='number')return snap(x,step)
   if(x instanceof Vector2&&step instanceof Vector2)return new Vector2(snap(x.x,step.x),snap(x.y,step.y))
   if(x instanceof Vector2i&&step instanceof Vector2i)return new Vector2i(snap(x.x,step.x),snap(x.y,step.y))
@@ -390,8 +436,8 @@ export function gdType(value:unknown,tag='Variant'):number {
   if(value instanceof Vector2i)return 6
   if(value instanceof Rect2)return 7
   if(value instanceof Rect2i)return 8
-  if(tag==='Vector3')return 9
-  if(tag==='Vector3i')return 10
+  if(value instanceof Vector3)return 9
+  if(value instanceof Vector3i)return 10
   if(tag==='Transform2D')return 11
   if(tag==='Vector4')return 12
   if(tag==='Vector4i')return 13
@@ -400,7 +446,35 @@ export function gdType(value:unknown,tag='Variant'):number {
   if(typeof value==='function')return 25
   if(value instanceof Signal)return 26
   if(value instanceof Map)return 27
-  if(Array.isArray(value))return tag==='PackedVector2Array'?35:tag==='PackedInt32Array'?30:tag==='PackedStringArray'?34:packedType(value)
+  if(Array.isArray(value)){
+    if(tag==='PackedVector2Array')return 35
+    if(tag==='PackedFloat32Array')return 32
+    if(tag==='PackedInt32Array')return 30
+    if(tag==='PackedStringArray')return 34
+    if(tag==='PackedColorArray')return 37
+    return packedType(value)
+  }
   throw TypeError('Unknown Variant type')
 }
 export {gdType as typeof}
+
+// RandomNumberGenerator uses RandomPCG's float distribution, which consumes
+// an exponent draw and a significand draw. Global randf uses one draw.
+export class RandomNumberGenerator extends RefCounted {
+  #seed=Math.floor(Math.random()*0x20000000000000)
+  readonly #stream=new RandomStream(this.#seed)
+  get seed(){return this.#seed}
+  set seed(value:number){this.#stream.seed(value);this.#seed=value}
+  randomize(){this.seed=Math.floor(Math.random()*0x20000000000000)}
+  randi(){return this.#stream.randi()}
+  randi_range(a:number,b:number){return this.#stream.randi_range(a,b)}
+  randf(){
+    const prefix=this.randi()
+    if(!prefix)return 0
+    return Math.fround((this.randi()|0x80000001)>>>0)*2**(-32-Math.clz32(prefix))
+  }
+  randf_range(from:number,to:number){
+    const f=Math.fround
+    return f(f(this.randf()*f(f(to)-f(from)))+f(from))
+  }
+}

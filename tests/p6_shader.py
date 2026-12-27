@@ -52,7 +52,16 @@ def run(out,visual=True):
     try:build_payload(dest/'bad','douyin',ir,files,'canvas2d')
     except Unsupported as e:assert e.issue['code']=='SHADER_RENDERER'
     else:raise AssertionError('Canvas2D would silently lose a shader')
+    group,_=lower('group','''shader_type canvas_item;
+        render_mode unshaded, blend_mul;
+        uniform sampler2D paper : hint_screen_texture, repeat_disable, filter_linear_mipmap;
+        void fragment(){vec4 light=textureLod(paper, SCREEN_UV, 2.0); COLOR=light;}''',{})
+    assert group['multiply'] and not group['additive'] and 'gmScreenLod(paper,' in group['fragment']
+    assert group['uniforms'][0]['screen'] and group['uniforms'][0]['filter']=='linear_mipmap'
     for src in ('shader_type spatial;', 'shader_type canvas_item; render_mode light_only; void fragment(){}',
+                'shader_type canvas_item; void light(){}',
+                'shader_type canvas_item; render_mode blend_mul,blend_add; void fragment(){}',
+                'shader_type canvas_item; void fragment(){COLOR=textureLod(TEXTURE,UV,2.0);}',
                 'shader_type canvas_item; uniform mat4 m; void vertex(){}',
                 'shader_type canvas_item; uniform float a = sin(1.0); void fragment(){}',
                 'shader_type canvas_item; void fragment(){NORMAL=vec3(1.);}',
@@ -63,6 +72,6 @@ def run(out,visual=True):
     host=dest/'douyin'
     host.mkdir()
     build_payload(host,'douyin',ir,files,'webgl2')
-    print('shader',len(rows),'events, 7 invalid controls')
+    print('shader',len(rows),'events, group sampling and 10 invalid controls')
 
 if __name__=='__main__':run(sys.argv[1],visual='--no-visual' not in sys.argv)

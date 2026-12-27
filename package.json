@@ -23,6 +23,7 @@
     "test:unit": "npm run build && node tests/unit.mjs",
     "test:guards": "python -B -X utf8 tests/p5_manifest_guards.py && python -B -X utf8 tests/ci_guards.py",
     "test:all": "npm run build && node tests/boundaries.mjs && node tests/unit.mjs && node tests/p6_script_runtime.mjs && node tests/spatial.mjs && npm run test:guards",
+    "test:export2d": "npm run build && python -B -X utf8 tests/export2d_suite.py",
     "test:spatial": "npm run build && node tests/spatial.mjs && python -B -X utf8 tests/spatial_export.py && python -B -X utf8 tests/spatial_editor.py",
     "test:godot": "python -B -X utf8 tests/p6_colors.py && python -B -X utf8 tests/p6_audio_clock.py",
     "test:native": "python -B -X utf8 tests/ci_native.py",

@@ -1,8 +1,8 @@
 """Optional texture delivery encodings. Never touch source files or geometry.
 
-Opaque textures can be sent as ordinary baseline JPEG. Transparent textures
-stay PNG with exact alpha. The report includes decoded error measurements
-for judging a per-project quality setting. Neither operation is implicit.
+Opt-in WebP retains original geometry and alpha. Hosts without WebP support
+can keep the ordinary JPEG/PNG profile. The report measures decoded errors
+so the project can choose its delivery quality.
 """
 from collections import defaultdict
 from io import BytesIO
@@ -10,9 +10,11 @@ from source import check,sha
 
 
 def validate_image_options(options):
-    check(type(options) is dict and set(options)<={'jpeg_quality','rgb_bits','min_bytes'},
-          'IMAGE_OPTIMIZE_OPTIONS','media.images','expected jpeg_quality, rgb_bits or min_bytes')
-    for key,low,high in (('jpeg_quality',50,100),('rgb_bits',4,8),('min_bytes',0,2**31-1)):
+    check(type(options) is dict and set(options)<={'jpeg_quality','webp_quality','rgb_bits','min_bytes'},
+          'IMAGE_OPTIMIZE_OPTIONS','media.images','expected webp_quality, jpeg_quality, rgb_bits or min_bytes')
+    check('webp_quality' not in options or not {'jpeg_quality','rgb_bits'} & set(options),
+          'IMAGE_OPTIMIZE_OPTIONS','media.images','choose WebP or JPEG/PNG encoding')
+    for key,low,high in (('webp_quality',50,100),('jpeg_quality',50,100),('rgb_bits',4,8),('min_bytes',0,2**31-1)):
         if key in options:
             check(type(options[key]) is int and low<=options[key]<=high,'IMAGE_OPTIMIZE_OPTIONS',
                   'media.images.'+key,'expected integer in '+str((low,high)))
@@ -33,7 +35,16 @@ def _encode(data,options,where,size):
     alpha=image.getchannel('A')
     opaque=alpha.getextrema()==(255,255)
     buffer=BytesIO()
-    if opaque and options.get('jpeg_quality'):
+    if options.get('webp_quality'):
+        from PIL import features
+        check(features.check('webp'),'IMAGE_OPTIMIZE_TOOL',where,'Pillow must include WebP support')
+        suffix='.webp'
+        # WebP's alpha stream is lossless. Check the decoded result below
+        # before replacing the delivery blob, including for cut-out sprites.
+        (image.convert('RGB') if opaque else image).save(buffer,format='WEBP',
+            quality=options['webp_quality'],method=5,alpha_quality=100,exact=True,icc_profile=icc or b'')
+        codec='webp'
+    elif opaque and options.get('jpeg_quality'):
         suffix='.jpg'
         # 4:4:4 protects chroma boundaries in UI art. No EXIF transforms,
         # mipmaps, trimming, alpha conversion, resizing or progressive scans.

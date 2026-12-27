@@ -1,0 +1,10 @@
+{
+  "id":"user_storage",
+  "depends":["file_access"],
+  "types":{},
+  "limits":[
+    "Only literal, flat user:// text save names of up to 96 ASCII letters, digits, dots, underscores or dashes. No leading, consecutive or trailing dots.",
+    "READ and WRITE only. close commits all store_string calls together to one project-scoped storage key. No filesystem access.",
+    "Browser and mini-game storage failures fall back to session memory. Module hosts supply display.storage.getItem and setItem for persistence."
+  ]
+}

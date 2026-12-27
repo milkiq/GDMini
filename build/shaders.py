@@ -115,14 +115,16 @@ def lower(path,code,defaults):
     header=re.match(r'^\s*shader_type\s+canvas_item\s*;',src)
     expect(header,'shader_type canvas_item')
     src=src[header.end():]
-    outside=re.search(r'#|\b(?:gm[A-Z]\w*|gl_\w+|global|instance|light|POINT_SIZE|POINT_COORD|'
+    outside=re.search(r'#|\b(?:gm[A-Z]\w*|gl_\w+|global|instance|POINT_SIZE|POINT_COORD|'
                       r'INSTANCE_ID|INSTANCE_CUSTOM|VERTEX_ID|NORMAL\w*|CANVAS_MATRIX|'
                       r'SCREEN_MATRIX|AT_LIGHT_PASS|REGION_RECT|LIGHT_\w*|SPECULAR_\w*|SDF\w*|'
-                      r'textureLod|textureGrad|texelFetch|textureProj|textureGather|textureQueryLod)\b',src)
+                      r'textureGrad|texelFetch|textureProj|textureGather|textureQueryLod)\b',src)
     if outside:expect(False,outside[0])
+    expect(not re.search(r'\bvoid\s+light\s*\(',src),'light')
     mode=re.match(r'\s*render_mode\s+([^;]+);',src)
     modes={v.strip() for v in mode[1].split(',')} if mode else set()
-    expect(modes<={'unshaded','blend_mix','blend_add'} and not {'blend_mix','blend_add'}<=modes,'render_mode')
+    blends={'blend_mix','blend_add','blend_mul'}
+    expect(modes<=blends|{'unshaded'} and len(modes&blends)<=1,'render_mode')
     if mode:src=src[mode.end():]
     src=re.sub(r'\bgroup_uniforms(?:\s+[\w.]+)?\s*;','',src)
     slots=[]
@@ -175,7 +177,10 @@ def lower(path,code,defaults):
     src=re.sub(r'\bsampler\b','gmUserSampler',src)
     if screen:
         src=re.sub(r'\btexture\s*\(\s*'+screen+r'\s*,','gmScreen('+screen+',',src)
-        expect(len(re.findall(r'\b'+screen+r'\b',src))==src.count('gmScreen('),'pass the screen sampler to texture directly')
+        src=re.sub(r'\btextureLod\s*\(\s*'+screen+r'\s*,','gmScreenLod('+screen+',',src)
+        expect(len(re.findall(r'\b'+screen+r'\b',src))==src.count('gmScreen(')+src.count('gmScreenLod('),
+               'pass the screen sampler to texture or textureLod directly')
+    expect(not re.search(r'\btextureLod\b',src),'textureLod requires a screen sampler')
     src=sampler_calls(src,slots,expect)
     stages={}
     for entry in ('vertex','fragment'):
@@ -192,10 +197,11 @@ def lower(path,code,defaults):
     expect(bool(stages),'missing canvas entry points')
     expect(not re.search(r'\b(?:void\s+(?:vertex|fragment|main)|(?:SCREEN_UV|COLOR|UV|VERTEX|FRAGCOORD))\b',src),
            'use stage inputs inside their entry point')
-    expect('gmScreen(' not in stages.get('vertex',''),'vertex screen texture')
+    expect(not re.search(r'\bgmScreen(?:Lod)?\(',stages.get('vertex','')),'vertex screen texture')
     program=dict(uniforms=slots,common='\n'.join(header)+'\n'+src.strip(),
                  vertex=stages.get('vertex',''),fragment=stages.get('fragment',''),
                  additive='blend_add' in modes)
+    if 'blend_mul' in modes:program['multiply']=True
     if varyings:program['varyings']=varyings
     return program,init
 

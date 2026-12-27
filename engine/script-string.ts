@@ -36,6 +36,12 @@ export function stringExtension(s:string){
   const dot=s.lastIndexOf('.')
   return dot<0||dot<Math.max(s.lastIndexOf('/'),s.lastIndexOf('\\'))?'':s.slice(dot+1)
 }
+export function stringFile(s:string){
+  return s.slice(Math.max(s.lastIndexOf('/'),s.lastIndexOf('\\'))+1)
+}
+export function stringPathJoin(base:string,file:string){
+  return !base||base.endsWith('/')||file.startsWith('/')?base+file:base+'/'+file
+}
 export function stringSplit(s:string,separator='',allowEmpty=true,maxSplit=0){
   const out:string[]=[]
   safeInteger(maxSplit)

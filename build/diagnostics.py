@@ -29,6 +29,8 @@ HINTS = {
     'CALLABLE_TARGET': '核对 Callable 接收者和方法。动态方法名需声明可调用实例方法。',
     'METADATA_SCOPE': '同时声明方法和字段，再启用 scriptMetadata。方法表和属性表仅支持直接遍历。',
     'CLASS_SCOPE': '直接遍历全局类列表。仅允许已注册、非工具、非抽象、可无参构造的 RefCounted 脚本。',
+    'EXPORT_VARIANT': '检查导出变体 JSON 的工程内相对路径、字段和类型。只允许修改临时工程已有的脚本、场景和 Ogg 导入设置。',
+    'VARIANT_MISMATCH': '变体修改与原文不再唯一匹配，请核对对应源文件和变体上下文后再构建。',
     'IMPORT_SETTINGS': '仅在可信插件导入时使用。检查已启用插件的命名空间，值限布尔或整数，不能覆盖已有工程设置。',
     'IMPORT_PLUGIN': '第三方编辑器插件可能执行代码。核实来源后再手动开启「信任项目编辑器插件」，或停用不需要的插件。',
     'PLUGIN_PATH': '请检查已启用插件的 addons 目录和 plugin.cfg 路径。',

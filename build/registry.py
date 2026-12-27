@@ -138,10 +138,14 @@ class Registry:
             name=raw_name if 'outer' in spec else symbol(raw_name,path)
             check(name not in self.native and name not in self.global_names,'SCRIPT_CLASS',path,name)
             self.global_names[name]='script:'+path
+        from p6_script_inner import resolve
+        self.inner_rows=resolve(self,events)
+        if self.inner_rows:events=[self.typed_row(row) for row in events]
         self.scene_types={p:'PackedScene' for p in raw['scenes']}
         self.scene_types.update({p:'Texture2D' for p in raw['textures']})
         self.scene_types.update({p:'RectangleShape2D' for p in raw.get('rectangles',{})})
         self.scene_types.update({p:s['kind'] for p,s in raw.get('catalog',{}).items()})
+        self.resource_scripts={p:s['script'] for p,s in raw.get('catalog',{}).items() if s.get('script') in self.scripts}
         self.aliases=raw['aliases']
         self.autoloads={}
         self.actions=raw['actions']
@@ -165,6 +169,15 @@ class Registry:
             self.node_types.add('Window')
         self.scene_roots={}
         self.static_slots=defaultdict(set)
+        # Godot omits assignments for null object slots. The declaration list
+        # is the authority for slot count even when there is no initializer.
+        for path,info in self.scripts.items():
+            declared=info.get('static_vars',[])
+            if declared:
+                check(all(isinstance(entry,list) and len(entry)==2 and all(isinstance(v,str) for v in entry)
+                          for entry in declared) and len({entry[0] for entry in declared})==len(declared),
+                      'STATIC_SLOT',path,'invalid static variable declarations')
+                self.static_slots[path]=set(range(len(declared)))
         self.optional=defaultdict(dict)
         self.coroutines=set()
         # Named lambdas may shadow script methods. Only a write_lambda record
@@ -177,9 +190,10 @@ class Registry:
             if start.get('function_name')=='@static_initializer':
                 indices={e['index'] for e in row['events'] if e['op']=='write_set_static_variable'
                          and e['class'].get('m')=='class'}
-                check(all(type(i)==int for i in indices) and indices==set(range(len(indices))),
-                      'STATIC_SLOT',row['path'],'noncontiguous initializer slots')
-                self.static_slots[row['path']]=indices
+                slots=self.static_slots[row['path']]
+                check(all(type(i)==int for i in indices) and (indices<=slots if slots else indices==set(range(len(indices)))),
+                      'STATIC_SLOT',row['path'],'initializer slot outside declaration list')
+                if not slots:self.static_slots[row['path']]=indices
             types=[e['type'] for e in row['events'] if e['op']=='add_parameter']
             self.arities[row['path']][start.get('function_name')]=len(types)
             self.parameters[row['path']][start.get('function_name')]=types
@@ -260,6 +274,8 @@ class Registry:
             types.add(ty)
         return next(iter(types)) if len(types)==1 else None
 
+    def typed_row(self,row):
+        return self.inner_rows.get((row['path'],row['events'][-1].get('serial')),row)
     def script(self,t):
         return self.scripts.get(t[7:]) if t.startswith('script:') else None
 
@@ -297,7 +313,8 @@ class Registry:
             if owner not in self.lineage(s['base']):continue
             if argc is None:
                 if name not in s['fields']:continue
-                types.add(s['field_types'][name])
+                field=s['field_types'][name]
+                types.add(self.global_names.get(field,field))
             else:
                 count=self.signatures(path).get(name)
                 if count is None:continue
@@ -401,7 +418,8 @@ class Registry:
                 getter=self.methods.get((t,spec.get('getter')))
                 if getter and not write and declared=='Array':
                     result=getter.get('return_value',{}).get('type','')
-                    if result in ('PackedStringArray','PackedInt32Array','PackedVector2Array'):return result
+                    from p6_script_collections import PACKED
+                    if result in PACKED:return result
                 # Some read-only object properties are typed as Node even
                 # though their native getter guarantees a subclass (root).
                 if getter and not write and declared in self.native:
@@ -453,7 +471,7 @@ class Registry:
                 and all(p['type'] in (arg['type'],'Variant') or arg['type']=='Variant' or
                       p['type']=='float' and arg['type']=='int' or
                       p['type']=='String' and arg['type']=='StringName' or
-                      p['type']=='Array' and arg['type'].startswith('Array[')
+                      p['type'] in ('Array','Dictionary') and arg['type'].startswith(p['type']+'[')
                       for arg,p in zip(args,params))),
               'BUILTIN_ARGS',where,key)
         link=key+'@'+str(desc['hash'])

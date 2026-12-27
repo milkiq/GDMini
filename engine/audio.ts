@@ -76,7 +76,8 @@ function disconnect(playback:Playback,paused=false){
   const handle=playback.handle
   playback.generation++
   playback.handle=undefined
-  if(handle){
+  if(paused&&handle?.pause)playback.offset=handle.pause()
+  else if(handle){
     playback.offset=handle.position()
     handle.stop()
   }

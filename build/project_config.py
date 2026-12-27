@@ -40,7 +40,7 @@ def validate_config(data):
     check(data.get('physics', 'planck') in ('planck', 'rapier'), 'CONFIG', 'physics', 'choose planck or rapier')
     opts = data.get('options', {})
     _fields(opts, 'options.', ('trusted_plugins', 'single_package', 'compact_3d'), bool)
-    _fields(opts, 'options.', ('touch_layout', 'resources', 'import_settings'), str)
+    _fields(opts, 'options.', ('touch_layout', 'resources', 'import_settings', 'variant'), str)
     output = data.get('output', {})
     _fields(output, 'output.', ('zip',), bool)
     _fields(output, 'output.', ('dir',), str)
@@ -79,7 +79,7 @@ def _validate_packages(rules):
     media = rules.get('media', {})
     _fields(media, 'packages.media.', ('audio', 'images'), dict)
     _fields(media.get('audio', {}), 'packages.media.audio.', ('mp3_kbps', 'wav_rate', 'wav_to_mp3_kbps'), int)
-    _fields(media.get('images', {}), 'packages.media.images.', ('jpeg_quality', 'rgb_bits', 'min_bytes'), int)
+    _fields(media.get('images', {}), 'packages.media.images.', ('jpeg_quality', 'webp_quality', 'rgb_bits', 'min_bytes'), int)
     names = set()
     for index, group in enumerate(rules.get('packages', [])):
         where = f'packages.packages[{index}]'

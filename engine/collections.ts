@@ -1,6 +1,6 @@
 // Godot Array and Dictionary use reference semantics. Keep array identity
 // observable by the rest of the runtime; never encode Dictionary as a JS object.
-import {Color,Rect2,Rect2i,Vector2,Vector2i,safeInteger,markPacked,packedType,stringFind} from './value.js'
+import {Color,Rect2,Rect2i,Vector2,Vector2i,Vector3,Vector3i,safeInteger,markPacked,packedType,stringFind} from './value.js'
 import {arrayAt} from './variants.js'
 import {GDObject,Signal,alive,dispose,methodCallable} from './object.js'
 
@@ -42,6 +42,7 @@ export function variantTruth(value:unknown):boolean {
   if(Array.isArray(value))return value.length!==0
   if(value instanceof Map)return value.size!==0
   if(value instanceof Vector2||value instanceof Vector2i)return value.x!==0||value.y!==0
+  if(value instanceof Vector3||value instanceof Vector3i)return value.x!==0||value.y!==0||value.z!==0
   if(value instanceof Rect2||value instanceof Rect2i)return variantTruth(value.position)||variantTruth(value.size)
   if(value instanceof Color)return value.r!==0||value.g!==0||value.b!==0||value.a!==1
   return !!value
@@ -88,7 +89,40 @@ export function packedIntAppend(items:number[],value:unknown){
   return true
 }
 export function packedIntHas(items:number[],value:unknown){return items.includes(checkedInteger(value)|0)}
+export function packedIntAppendAll(items:number[],tail:unknown){arrayAppendAll(items,packedInts(tail))}
+export function packedIntSlice(items:number[],begin:number,end=2147483647){
+  return markPacked(items.slice(checkedInteger(begin),checkedInteger(end)),30)
+}
 export function packedIntWrite(items:number[],index:number,value:unknown){arrayWrite(items,index,checkedInteger(value)|0)}
+// Keep the same JS array identity through Variant aliases. Writes, including
+// writes through Variant, must round to binary32 before the next read.
+function packedFloat(value:unknown){return Math.fround(collectionNumber(value))}
+export function packedFloats(value:unknown){return markPacked(collectionArray(value).map(packedFloat),32)}
+export function packedFloatAppend(items:number[],value:unknown){items.push(packedFloat(value));return true}
+export function packedFloatAppendAll(items:number[],tail:unknown){
+  arrayAppendAll(items,collectionArray(tail).map(packedFloat))
+}
+export function packedFloatWrite(items:number[],index:number,value:unknown){arrayWrite(items,index,packedFloat(value))}
+export function packedFloatFill(items:number[],value:unknown){items.fill(packedFloat(value))}
+export function packedFloatFind(items:number[],value:unknown,start=0){return arrayFind(items,packedFloat(value),start)}
+export function packedFloatHas(items:number[],value:unknown){return packedFloatFind(items,value)>=0}
+export function packedFloatResize(items:number[],size:number){return arrayResize(items,size,'float')}
+export function packedVectorAppend(items:Vector2[],value:unknown){items.push(collectionVector(value));return true}
+export function packedVectorAppendAll(items:Vector2[],tail:unknown){
+  arrayAppendAll(items,collectionArray(tail).map(collectionVector))
+}
+export function packedVectorWrite(items:Vector2[],index:number,value:unknown){arrayWrite(items,index,collectionVector(value))}
+export function packedVectorFill(items:Vector2[],value:unknown){items.fill(collectionVector(value))}
+export function packedVectorResize(items:Vector2[],size:number){return arrayResize(items,size,'Vector2')}
+function packedColor(value:unknown){return checkedValue(value,Color)}
+export function packedColors(value:unknown){return markPacked(collectionArray(value).map(packedColor),37)}
+export function packedColorAppend(items:Color[],value:unknown){items.push(packedColor(value));return true}
+export function packedColorAppendAll(items:Color[],tail:unknown){arrayAppendAll(items,collectionArray(tail).map(packedColor))}
+export function packedColorWrite(items:Color[],index:number,value:unknown){arrayWrite(items,index,packedColor(value))}
+export function packedColorFill(items:Color[],value:unknown){items.fill(packedColor(value))}
+export function packedColorResize(items:Color[],size:number){return arrayResize(items,size,'Color')}
+export function packedStringWrite(items:string[],index:number,value:unknown){arrayWrite(items,index,checkedString(value))}
+export function unpackArray(value:unknown){return collectionArray(value).slice()}
 
 // The key comes from a checked GDScript identifier. Only linked classes
 // declaring that exact field may participate. Dictionary keys never escape
@@ -107,6 +141,8 @@ function fieldValue(value:unknown,guard:string|Class[]){
     case 'Array':return collectionArray(value)
     case 'Vector2':return checkedValue(value,Vector2)
     case 'Vector2i':return checkedValue(value,Vector2i)
+    case 'Vector3':return checkedValue(value,Vector3)
+    case 'Vector3i':return checkedValue(value,Vector3i)
     case 'Rect2':return checkedValue(value,Rect2)
     case 'Rect2i':return checkedValue(value,Rect2i)
     case 'Color':return checkedValue(value,Color)
@@ -123,6 +159,8 @@ export function setLinkedField(target:unknown,key:string,value:unknown,dictionar
     const n=checkedInteger(value)
     return key==='x'?new Vector2i(n,target.y):new Vector2i(target.x,n)
   }
+  if((target instanceof Vector3||target instanceof Vector3i)&&(key==='x'||key==='y'||key==='z'))
+    return vector3WithComponent(target,'xyz'.indexOf(key),value)
   if(target instanceof Color&&(key==='r'||key==='g'||key==='b'||key==='a')){
     const n=collectionNumber(value)
     return new Color(key==='r'?n:target.r,key==='g'?n:target.g,key==='b'?n:target.b,key==='a'?n:target.a)
@@ -150,6 +188,7 @@ export function variantField(target:unknown,key:string,owners:Class[],methods:Cl
   if(target instanceof Map)return dictionaryAt(target,key)
   if(target instanceof Vector2&&(key==='x'||key==='y'))return target[key]
   if(target instanceof Vector2i&&(key==='x'||key==='y'))return target[key]
+  if((target instanceof Vector3||target instanceof Vector3i)&&(key==='x'||key==='y'||key==='z'))return target[key]
   if(target instanceof Color&&(key==='r'||key==='g'||key==='b'||key==='a'))return target[key]
   if((target instanceof Rect2||target instanceof Rect2i)&&(key==='position'||key==='size'||key==='end'))return target[key]
   if(target instanceof GDObject&&target[alive]&&owners.some(owner=>target instanceof owner))
@@ -160,14 +199,32 @@ export function variantField(target:unknown,key:string,owners:Class[],methods:Cl
 }
 export function variantElement(target:unknown,key:unknown){
   if(target instanceof Map)return dictionaryAt(target,key)
+  if(target instanceof Vector3||target instanceof Vector3i)return valueComponent(target,key,'xyz')
   if(Array.isArray(target))return arrayAt(target,checkedInteger(key))
   if(typeof target==='string')return arrayAt(Array.from(target),checkedInteger(key))
   throw TypeError('Expected an Array, Dictionary or String to index')
 }
 export function variantWrite(target:unknown,key:unknown,value:unknown){
   if(target instanceof Map){dictionarySet(target,key,value);return}
-  if(Array.isArray(target)){arrayWrite(target,checkedInteger(key),value);return}
+  if(Array.isArray(target)){
+    const index=checkedInteger(key)
+    switch(packedType(target)){
+      case 30:return packedIntWrite(target,index,value)
+      case 32:return packedFloatWrite(target,index,value)
+      case 34:return packedStringWrite(target,index,value)
+      case 35:return packedVectorWrite(target,index,value)
+      case 37:return packedColorWrite(target,index,value)
+    }
+    arrayWrite(target,index,value);return
+  }
   throw TypeError('Expected an Array or Dictionary for a dynamic write')
+}
+export function vector3WithComponent(v:Vector3|Vector3i,index:unknown,value:unknown){
+  const axis=checkedInteger(index)
+  if(axis<0||axis>2)throw RangeError('Invalid Vector3 component')
+  const n=v instanceof Vector3i?checkedInteger(value):collectionNumber(value)
+  const ctor=v instanceof Vector3i?Vector3i:Vector3
+  return new ctor(axis===0?n:v.x,axis===1?n:v.y,axis===2?n:v.z)
 }
 export function valueComponent(value:Vector2|Color|object,index:unknown,fields:string){
   const key=typeof index==='number'?fields[checkedInteger(index)]:index
@@ -202,7 +259,16 @@ export function variantClear(target:unknown){
   throw TypeError('Expected an Array or Dictionary for clear')
 }
 export function variantPushBack(target:unknown,value:unknown){
-  if(Array.isArray(target)){target.push(value);return}
+  if(Array.isArray(target)){
+    switch(packedType(target)){
+      case 30:return packedIntAppend(target,value)
+      case 32:return packedFloatAppend(target,value)
+      case 34:target.push(checkedString(value));return true
+      case 35:return packedVectorAppend(target,value)
+      case 37:return packedColorAppend(target,value)
+    }
+    target.push(value);return
+  }
   throw TypeError('Expected an Array for push_back')
 }
 export function variantPushFront(target:unknown,value:unknown){
@@ -274,6 +340,16 @@ export function collectionIteration(value:unknown):Iterable<unknown>{
     return (function*(){for(let i=0;i<value;i++)yield i})()
   }
   throw TypeError('Expected an Array, Dictionary, String or int to iterate')
+}
+export function scriptRange(start:number,stop?:number,step=1){
+  if(stop===undefined){stop=start;start=0}
+  safeInteger(start);safeInteger(stop);safeInteger(step)
+  if(step===0)throw RangeError('range step cannot be zero')
+  const count=Math.max(0,Math.ceil(safeInteger(stop-start)/step))
+  if(count>0x7fffffff)throw RangeError('range exceeds Array capacity')
+  const values=new Array<number>(count)
+  for(let i=0;i<count;i++)values[i]=safeInteger(start+i*step)
+  return values
 }
 export function collectionDictionary(value:unknown):Dict{
   if(!(value instanceof Map))throw TypeError('Expected a Dictionary')
@@ -389,6 +465,10 @@ export function arrayAppendAll(a:List,tail:List){
 export function arrayPushFront(a:List,value:unknown){a.unshift(value)}
 export function arrayPopFront(a:List){return a.length?a.shift():null}
 export function arrayPopBack(a:List){return a.length?a.pop():null}
+export function arrayPopAt(a:List,index:number){
+  safeInteger(index)
+  return index< -a.length||index>=a.length?null:a.splice(index,1)[0]
+}
 export function arrayRemoveAt(a:List,index:number){a.splice(indexOf(a,index),1)}
 export function arrayClear(a:List){a.length=0}
 export function arrayDuplicate(a:List,deep=false){
@@ -418,10 +498,12 @@ function equal(a:unknown,b:unknown,depth=0):boolean{
   if(depth>100)throw RangeError('Cannot compare cyclic or deeply nested collections')
   if(a instanceof Vector2)return b instanceof Vector2&&a.equals(b)
   if(a instanceof Vector2i)return b instanceof Vector2i&&a.equals(b)
+  if(a instanceof Vector3)return b instanceof Vector3&&a.equals(b)
+  if(a instanceof Vector3i)return b instanceof Vector3i&&a.equals(b)
   if(a instanceof Rect2)return b instanceof Rect2&&a.equals(b)
   if(a instanceof Rect2i)return b instanceof Rect2i&&a.equals(b)
   if(a instanceof Color)return b instanceof Color&&a.equals(b)
-  if(Array.isArray(a))return Array.isArray(b)&&a.length===b.length&&a.every((v,i)=>equal(v,b[i],depth+1))
+  if(Array.isArray(a))return Array.isArray(b)&&packedType(a)===packedType(b)&&a.length===b.length&&a.every((v,i)=>equal(v,b[i],depth+1))
   if(a instanceof Map){
     if(!(b instanceof Map)||a.size!==b.size)return false
     for(const [key,v] of a){
@@ -452,8 +534,8 @@ export function arrayErase(a:List,value:unknown){
 }
 
 function checkedKey(k:unknown){
-  if(typeof k==='string'||typeof k==='boolean'||Number.isSafeInteger(k)||k instanceof Map||Array.isArray(k))return k
-  throw TypeError('Expected a string, bool, integer, Dictionary or Array as a Dictionary key')
+  if(k===null||typeof k==='string'||typeof k==='boolean'||Number.isSafeInteger(k)||k instanceof Map||Array.isArray(k)||k instanceof GDObject)return k
+  throw TypeError('Unsupported Dictionary key')
 }
 // Godot collection keys compare by content. Preserve the first inserted
 // key identity and iteration order when an equivalent key is assigned.
@@ -467,6 +549,18 @@ export function dictionary(...pairs:unknown[]):Dict {
   if(pairs.length%2)throw Error('Incomplete Dictionary entry')
   const result=new Map()
   for(let i=0;i<pairs.length;i+=2)dictionarySet(result,pairs[i],pairs[i+1])
+  return result
+}
+// Object.freeze does not protect the storage inside a Map. Guard the methods
+// that can mutate it, including writes dispatched through a Variant alias.
+class ConstantDictionary extends Map<unknown,unknown> {
+  override set(_key:unknown,_value:unknown):this{throw TypeError('Cannot modify a constant Dictionary')}
+  override delete(_key:unknown):boolean{throw TypeError('Cannot modify a constant Dictionary')}
+  override clear():void{throw TypeError('Cannot modify a constant Dictionary')}
+}
+export function constantDictionary(...pairs:unknown[]):Dict{
+  const result=new ConstantDictionary()
+  for(let i=0;i<pairs.length;i+=2)Map.prototype.set.call(result,lookupKey(result,pairs[i]),pairs[i+1])
   return result
 }
 export function dictionaryAt(d:Dict,key:unknown){
@@ -494,14 +588,19 @@ export function dictionaryDuplicate(d:Dict,deep=false){
 }
 export function dictionaryMerged(d:Dict,other:Dict,overwrite=false){
   const copy=new Map(d)
-  for(const [key,v] of collectionDictionary(other))if(overwrite||!dictionaryHas(copy,key))dictionarySet(copy,key,v)
+  dictionaryMerge(copy,other,overwrite)
   return copy
+}
+export function dictionaryMerge(d:Dict,other:Dict,overwrite=false){
+  checkedBool(overwrite)
+  for(const [key,v] of collectionDictionary(other))if(overwrite||!dictionaryHas(d,key))dictionarySet(d,key,v)
 }
 export function dictionaryFindKey(d:Dict,value:unknown){
   for(const [key,v] of d)if(equal(v,value))return key
   return null
 }
 export function arrayFront(a:List){return arrayAt(a,0)}
+export function arrayBack(a:List){return arrayAt(a,-1)}
 // Array uses one global rand() modulo the current length per draw. Using
 // randi_range would change the stream for a singleton and on rejection.
 export function arrayShuffle(a:List,random:RandomSource){
@@ -548,6 +647,8 @@ export function typedArray<T>(items:T[],element:string){
   return items
 }
 export function copyArrayType(source:List,items:List){
+  const kind=packedType(source)
+  if(kind===30||kind===31||kind===32||kind===33||kind===34||kind===35||kind===36||kind===37)return markPacked(items,kind)
   const element=arrayElements?.get(source)
   return element?typedArray(items,element):items
 }
@@ -560,6 +661,8 @@ function defaultElement(type:string|undefined){
     case 'Dictionary':return new Map()
     case 'Vector2':return new Vector2()
     case 'Vector2i':return new Vector2i()
+    case 'Vector3':return new Vector3()
+    case 'Vector3i':return new Vector3i()
     case 'Rect2':return new Rect2()
     case 'Rect2i':return new Rect2i()
     case 'Color':return new Color()

@@ -1,0 +1,4 @@
+{
+  "id":"polygon",
+  "types":{"Polygon2D":{"properties":"uv","methods":"get_uv set_uv"}}
+}

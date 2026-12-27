@@ -37,6 +37,14 @@ export function gdStart(owner:GDObject|null,iterator:Generator<unknown,unknown,u
 type Fn=(...args:any[])=>unknown
 const counts=new WeakMap<Fn,number>()
 const minimums=new WeakMap<Fn,number>()
+// Keep callable identity stable for signal disconnects. Generated methods
+// contain the default-argument prologue, so their JS length is the maximum.
+export function callableSignature(fn:Fn,total:number,minimum=total){
+  if(!Number.isInteger(minimum)||minimum<0||minimum>total)throw TypeError('Invalid Callable arity')
+  counts.set(fn,total)
+  minimums.set(fn,minimum)
+  return fn
+}
 const emitters= /* @__PURE__ */ new WeakMap<Signal<any[]>,Fn>()
 export function signalEmitter(signal:Signal<any[]>,arity:number){
   let fn=emitters.get(signal)
@@ -110,6 +118,7 @@ export function gdBind(fn:Fn,...tail:unknown[]):Fn {
   if(typeof GDMINI_NODE_DUPLICATE==='undefined'||GDMINI_NODE_DUPLICATE)
     recordWrapper(bound,fn,replacement=>gdBind(replacement,...tail))
   counts.set(bound,count)
+  if(minimums.has(fn))minimums.set(bound,Math.max(0,minimums.get(fn)!-tail.length))
   return bound
 }
 
@@ -120,6 +129,7 @@ export function gdUnbind(fn:Fn,skip:number):Fn {
   if(typeof GDMINI_NODE_DUPLICATE==='undefined'||GDMINI_NODE_DUPLICATE)
     recordWrapper(bound,fn,replacement=>gdUnbind(replacement,skip))
   counts.set(bound,count)
+  if(minimums.has(fn))minimums.set(bound,minimums.get(fn)!+skip)
   return bound
 }
 

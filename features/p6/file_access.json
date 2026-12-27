@@ -2,11 +2,12 @@
   "id":"file_access",
   "depends":["resources"],
   "types":{
-    "FileAccess":{"abstract":true,"statics":"file_exists open get_file_as_string","methods":"get_as_text close get_length"},
+    "FileAccess":{"abstract":true,"statics":"file_exists open get_file_as_string","methods":"get_as_text close get_length store_string"},
     "JSON":{"abstract":true,"statics":"parse_string stringify"}
   },
   "limits":[
-    "FileAccess reads UTF-8 project text only. open requires a provable FileAccess.READ mode.",
+    "Project text files are read-only UTF-8. open on res:// requires a provable FileAccess.READ mode.",
     "Declare dynamic res:// text paths in gdmini.resources.json dataFiles. No globs, ignored files or host filesystem access."
-  ]
+  ],
+  "members":{"FileAccess.store_string":"user_storage"}
 }

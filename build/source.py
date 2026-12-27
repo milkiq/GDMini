@@ -313,7 +313,7 @@ def _first_diff(a,b,path='$'):
         return f'{path}: official={sa} vs recorder={sb}'
     return None
 
-def extract(project, trusted_plugins=False, script_roots=(), resource_scope=None, import_settings=None, *, discovery=None):
+def extract(project, trusted_plugins=False, script_roots=(), resource_scope=None, import_settings=None, *, discovery=None, variant=None):
     if import_settings is not None:
         check(trusted_plugins,'IMPORT_SETTINGS','--import-settings','requires --trusted-plugins')
     if resource_scope is not None:
@@ -325,6 +325,9 @@ def extract(project, trusted_plugins=False, script_roots=(), resource_scope=None
     with temp_dir(prefix='gdmini-scan-',project=project) as d:
         wd=Path(d);src=wd/'project';user=wd/'user'
         stage(project,src,trusted_plugins)
+        if variant is not None:
+            from export_variant import apply_variant
+            apply_variant(src,variant)
         importlog=import_assets(src,wd/'import-profile',import_settings)
         shutil.copyfile(HERE/'read.gd',src/'__gdmini.gd')
         codecs=[]

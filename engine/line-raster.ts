@@ -30,6 +30,9 @@ export class LineRaster<Image> {
   }
   #texture(key:string,w:number,h:number){
     const image=this.lookup(key) as Image&Partial<Surface>
+    // Atlas views carry the logical cut size. Read/cache the full backing
+    // image once so different cuts and whole-image draws share its pixels.
+    w=image.width??w;h=image.height??h
     const prior=this.#textures.get(image)
     if(prior&&prior.width===w&&prior.height===h)return prior
     const canvas=this.#surface()
@@ -70,6 +73,9 @@ export class LineRaster<Image> {
       texture?.runtimePixels?.():undefined
     const image=generated??(texture&&this.#texture(texture.asset,texture.width,texture.height))
     const repeat=texture?.repeat===2
+    const src=texture?.source,clip=src&&texture?.filterClip!==false
+    const [u0,v0,du,dv]=src??[0,0,image?.width??1,image?.height??1]
+    const padU=Math.min(1,du)/2,padV=Math.min(1,dv)/2
     let r=0,g=0,blue=0,alpha=0
     function texel(x:number,y:number,weight:number){
       if(!image||!weight)return
@@ -95,8 +101,12 @@ export class LineRaster<Image> {
         const l=pa/area,k=pb/area,t=pc/area
         if(image){
           r=g=blue=alpha=0
-          const u=uv?(l*uv[i].x+k*uv[m].x+t*uv[n].x)*image.width:0
-          const v=uv?(l*uv[i].y+k*uv[m].y+t*uv[n].y)*image.height:0
+          let u=u0+(uv?(l*uv[i].x+k*uv[m].x+t*uv[n].x)*du:0)
+          let v=v0+(uv?(l*uv[i].y+k*uv[m].y+t*uv[n].y)*dv:0)
+          if(clip){
+            u=Math.max(u0+padU,Math.min(u0+du-padU,u))
+            v=Math.max(v0+padV,Math.min(v0+dv-padV,v))
+          }
           if(item.sampling==='nearest')texel(Math.floor(u),Math.floor(v),1)
           else{
             const h0=Math.floor(u-.5),v0=Math.floor(v-.5),dx=u-.5-h0,dy=v-.5-v0

@@ -25,6 +25,7 @@ const layer={
   packages:'packages',async:'async','collision-polygon':'polygonshape',
   navigation:'navigation','navigation-query':'navigationquery',
   line:'line','line-mesh':'linegeometry','line-raster':'lineraster','mask-target':'masktarget',
+  'custom-draw':'customdraw','custom-geometry':'drawgeometry','custom-text':'drawtext',triangulate:'triangulation',
   material:'material',shader:'shader',effects:'effects',noise:'noise','color-static':'colorstatic',
   font:'font',label:'label',ui:'ui','ui-button':'button',
   audio:'audio',
@@ -47,20 +48,23 @@ const layer={
 }
 const allowed={
   line:['canvas','curve','value','ports','linegeometry'],linegeometry:['ports','value','curve'],
+  customdraw:['value','affine','ports','region','drawgeometry','triangulation'],
+  drawgeometry:['value','ports','linegeometry'],triangulation:[],
+  drawtext:['value','resource','font','customdraw','drawgeometry'],
   lineraster:['viewport','ports'],
   packageboot:['boot','ports','simulation','packages'],
   collections:['value','object'],
   collectioncallbacks:['collections','async'],
   script:['object','resource'],
   scriptmetadata:['object','collections'],
-  scriptglobals:['object','value'],
+  scriptglobals:['object','value','random'],
   scriptconvert:['collections','value','scriptglobals'],
   music:['audio','audioport'],
   packages:['resources','tree','object','collections'],async:['object'],
   polygonshape:['canvas','sensor','geometry','affine','value','ports'],
   navigation:['canvas','object','resource','tree','value','affine','ports','navigationquery'],navigationquery:['value'],
   material:['resource'],
-  shader:['resource','material','value','ports'],effects:['ports','raster'],
+  shader:['resource','material','value','ports'],effects:['ports','raster','value'],
   noise:['resource','value'],
   colorstatic:['value'],
   font:['value','ports','affine'],label:['control','value','font','ports','affine','resource','object'],
@@ -76,8 +80,8 @@ const allowed={
   path:['curve','canvas'],
   object:[],clock:[],value:[],audioport:[], ports:['value','affine','viewport','audioport','tweenport','object'], tree:['value','ports','object'], scene:['value','tree','object','duplicate'],
   duplicate:['tree','object','collections'],
-  simulation:['tree','ports','clock'], canvas:['value','tree','ports','affine','material','shader','object'], node:['value','ports','tree','canvas','object','collision'],
-  resource:['object'],shape:['value','resource'],resources:['tree','object','ports','resource'],project:['tree','resources','object','ports'],actions:['ports'],
+  simulation:['tree','ports','clock'], canvas:['value','tree','ports','affine','material','shader','object','customdraw','drawgeometry','drawtext'], node:['value','ports','tree','canvas','object','collision'],
+  resource:['object'],shape:['value','resource'],resources:['tree','object','ports','resource','value'],project:['tree','resources','object','ports'],actions:['ports'],
   region:['ports','value'],atlas:['resources','value','region','ports'],frames:['resource','object','ports'],
   tiles:['canvas','object','ports','value','tiledata'],tiledata:['resource','object','ports','value'],
   clip:['resource','channel'],player:['clip','channel','tree','object','audioport'],channel:['object','value','resource'],
@@ -87,7 +91,7 @@ const allowed={
   narrow:['value','ports','geometry','contact'],physics:['tree','canvas','ports','value','body','sensor','geometry','narrow','contact','shape','object','collision'],
   sprite:['canvas','value','object','ports','region','frames','tree'],
   affine:['ports','value'],viewport:['affine','value','ports'],
-  renderer:['value','affine','tree','canvas','ports','viewport'],raster:['viewport','ports','coverage','targets','lineraster','effects','masktarget'],coverage:['ports'],targets:['ports'],masktarget:['targets'],
+  renderer:['value','affine','tree','canvas','ports','viewport'],raster:['viewport','ports','coverage','targets','lineraster','effects','masktarget','triangulation'],coverage:['ports'],targets:['ports'],masktarget:['targets'],
   viewnode:['tree','object','canvas','ports','viewport','affine','value'],control:['tree','object','canvas','ports','affine','value'],controlnode:['control','value','ports'],
   provider:['value','ports'],boot:['ports','simulation'],game:['simulation','renderer','tree','viewport','ports'],
   public:[...new Set(Object.values(layer).filter(k=>k!=='public'))]
@@ -127,7 +131,7 @@ function checkFile(file,text){
         !['require','eval','Function'].includes(n.expression.getText(sf)),'dynamic dependency '+file)
     if(ts.isIdentifier(n)&&n.parent.name!==n)assert.ok(!['tt','wx','tap','window','document','process','globalThis','requestAnimationFrame'].includes(n.text),'host global '+n.text)
     // ResourceScope parses the URI scheme. Never allow an asset path in engine code.
-    if(ts.isStringLiteralLike(n))assert.ok((file==='resources.ts'&&['res://','uid://'].includes(n.text))||
+    if(ts.isStringLiteralLike(n))assert.ok((file==='resources.ts'&&['res://','uid://','user://'].includes(n.text))||
         (file==='spatial/services.ts'&&['res://','user://'].includes(n.text))||
         !/^(?:res|user|uid):\/\//.test(n.text),'resource path in engine')
   })

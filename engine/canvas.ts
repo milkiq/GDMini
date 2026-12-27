@@ -5,6 +5,10 @@ import {CanvasItemMaterial} from './material.js'
 import {ShaderMaterial} from './shader.js'
 import {compose,compose32,realPose,identity,inverse,local,transformPoint,Transform2D,interpolateAffine} from './affine.js'
 import type {Affine,DrawCommand} from './ports.js'
+import {recording,paintMethods,textMethods,type DrawTarget} from './custom-draw.js'
+import {smoothRectangle,type DrawBuffer} from './custom-geometry.js'
+export {Font,FontFile,fontStringSize} from './custom-text.js'
+export {textureSize} from './custom-draw.js'
 
 export const layerInfo=Symbol('layerInfo')
 export type LayerInfo={matrix:Affine;visible:boolean;layer:number}
@@ -169,12 +173,15 @@ function makeVisibilityBase():typeof VisibilityProfile{
 const VisibilityBase=((typeof GDMINI_VISIBILITY==='undefined'||GDMINI_VISIBILITY)||
   (typeof GDMINI_GUI_FOCUS==='undefined'||GDMINI_GUI_FOCUS)?makeVisibilityBase():PlainVisibility) as typeof VisibilityProfile
 declare const GDMINI_CUSTOM_DRAW:boolean
-type Box={x:number;y:number;width:number;height:number;color:Color}
+declare const GDMINI_LINES:boolean
+declare const GDMINI_FONTS:boolean
 export const customCommands=Symbol('customCommands')
-interface DrawingProfile {
+type DrawingProfile=DrawTarget & typeof paintMethods & typeof textMethods & {
   readonly draw:Signal
   _draw():void
   queue_redraw():void
+  draw_set_transform(position:Vector2,rotation?:number,scale?:Vector2):void
+  draw_set_transform_matrix(xform:Transform2D):void
   draw_rect(rect:Rect2,color:Color,filled?:boolean,width?:number,antialiased?:boolean):void
   [customCommands](transform:Affine,commands:DrawCommand[]):void
 }
@@ -185,8 +192,8 @@ function makeDrawingBase():DrawingConstructor{
   abstract class RecordedCanvas extends VisibilityBase {
     readonly draw=new Signal(this)
     #pending=false
-    #drawing=false
-    #boxes:Box[]=[]
+    #drawing?:DrawBuffer
+    #commands:DrawCommand[]=[]
     constructor(){
       super()
       // The optional drawing profile requires visible-on-mount events.
@@ -198,22 +205,37 @@ function makeDrawingBase():DrawingConstructor{
       this.#pending=true
       this.get_tree().defer(()=>{
         try{
-          this.#boxes=[]
+          this.#commands=[]
           if(!(this as unknown as CanvasItem).is_visible_in_tree())return
-          this.#drawing=true
+          this.#drawing={transform:identity,commands:this.#commands}
           this.draw.emit()
           this._draw()
-        }finally{this.#drawing=false;this.#pending=false}
+        }finally{this.#drawing=undefined;this.#pending=false}
       })
     }
-    draw_rect(rect:Rect2,color:Color,filled=true,width=-1,antialiased=false){
+    [recording](){
       if(!this.#drawing)throw Error('Only a draw notification can record canvas commands')
-      if(antialiased)throw Error('Antialiased draw_rect is not linked')
+      return this.#drawing
+    }
+    draw_set_transform(position:Vector2,rotation=0,scale=new Vector2(1,1)){
+      this[recording]().transform=realPose(position,rotation,scale,0)
+    }
+    draw_set_transform_matrix(xform:Transform2D){
+      this[recording]().transform=xform.affine
+    }
+    draw_rect(rect:Rect2,color:Color,filled=true,width=-1,antialiased=false){
+      const buffer=this[recording]()
+      const {commands,transform}=buffer
       const x=Math.min(rect.position.x,rect.position.x+rect.size.x)
       const y=Math.min(rect.position.y,rect.position.y+rect.size.y)
       const w=Math.abs(rect.size.x),h=Math.abs(rect.size.y)
+      if(antialiased){
+        if(typeof GDMINI_LINES==='undefined'||GDMINI_LINES)return smoothRectangle(buffer,x,y,w,h,color,filled,width)
+        throw Error('Antialiased draw_rect requires custom painting')
+      }
       const add=(x:number,y:number,width:number,height:number)=>{
-        if(width>0&&height>0)this.#boxes.push({x,y,width,height,color})
+        if(width>0&&height>0)commands.push({kind:'rect',transform:compose(transform,[1,0,0,1,x,y]),
+          size:new Vector2(width,height),color})
       }
       if(filled){add(x,y,w,h);return}
       const stroke=width<0?1:width,half=stroke/2
@@ -224,11 +246,15 @@ function makeDrawingBase():DrawingConstructor{
       add(x+w-half,y+half,stroke,h-stroke)
     }
     [customCommands](transform:Affine,commands:DrawCommand[]){
-      for(const b of this.#boxes)commands.push({kind:'rect',transform:compose(transform,[1,0,0,1,b.x,b.y]),
-        color:b.color,size:new Vector2(b.width,b.height)})
+      // Renderer applies inherited modulation, sampling and clipping to each
+      // frame's commands. Never let those edits feed back into the local cache.
+      for(const item of this.#commands)commands.push({...item,
+        transform:item.transform===identity?transform:compose(transform,item.transform)})
     }
   }
-  return RecordedCanvas
+  if(typeof GDMINI_LINES==='undefined'||GDMINI_LINES)Object.assign(RecordedCanvas.prototype,paintMethods)
+  if(typeof GDMINI_FONTS==='undefined'||GDMINI_FONTS)Object.assign(RecordedCanvas.prototype,textMethods)
+  return RecordedCanvas as unknown as DrawingConstructor
 }
 const DrawingBase=(typeof GDMINI_CUSTOM_DRAW==='undefined'||GDMINI_CUSTOM_DRAW?makeDrawingBase():VisibilityBase) as DrawingConstructor
 export abstract class CanvasItem extends DrawingBase {
@@ -488,6 +514,16 @@ class TransformNode extends BasicNode2D {
 }
 const SpatialBase=(typeof GDMINI_TRANSFORM_2D==='undefined'||GDMINI_TRANSFORM_2D?TransformNode:BasicNode2D) as typeof TransformNode
 export class Node2D extends SpatialBase {}
+
+// Render targets are keyed per instance, including when two instances of
+// the same scene are visible together or when nodes move between parents.
+let nextGroup=0
+export class CanvasGroup extends Node2D {
+  readonly groupAsset='gdmini:group/'+(++nextGroup)
+  clear_margin=10
+  fit_margin=10
+  use_mipmaps=false
+}
 // Godot draws the marker cross only in the editor.
 export class Marker2D extends Node2D {
   gizmo_extents=10

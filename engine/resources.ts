@@ -1,6 +1,7 @@
 import {Node} from './tree.js'
 import {is_instance_valid} from './object.js'
-import type {Texture} from './ports.js'
+import {Vector2} from './value.js'
+import type {Texture,SaveStorage} from './ports.js'
 
 import {Resource} from './resource.js'
 export {Resource} from './resource.js'
@@ -30,29 +31,46 @@ export class ResourceScope {
 }
 type DataFile=Readonly<{text:string,bytes:number,declared?:boolean}>
 type DataFiles=Readonly<Record<string,DataFile|string>>
+function utf8Length(text:string){
+  let bytes=0
+  for(const ch of text){
+    const cp=ch.codePointAt(0)!
+    bytes+=cp<0x80?1:cp<0x800?2:cp<0x10000?3:4
+  }
+  return bytes
+}
 export class FileAccess {
   static readonly READ=1
-  readonly #content:string
-  readonly #length:number
+  static readonly WRITE=2
+  #content:string
+  #length:number
+  #commit?: (text:string)=>void
   #closed=false
-  constructor(content:DataFile|string=''){
+  constructor(content:DataFile|string='',commit?:(text:string)=>void){
+    this.#commit=commit
     if(typeof content==='string'){
       // Existing JS callers can supply raw strings. Exported files carry their original byte count.
-      let bytes=0
-      for(const ch of content){
-        const cp=ch.codePointAt(0)!
-        bytes+=cp<0x80?1:cp<0x800?2:cp<0x10000?3:4
-      }
-      this.#length=bytes
+      this.#length=utf8Length(content)
       this.#content=content.replace(/^\uFEFF/,'')
     }else{
       this.#length=content.bytes
       this.#content=content.text
     }
   }
-  get_as_text(skip_cr=false){return this.#closed?'':skip_cr?this.#content.replace(/\r/g,''):this.#content}
+  get_as_text(skip_cr=false){return this.#closed||this.#commit?'':skip_cr?this.#content.replace(/\r/g,''):this.#content}
   get_length(){return this.#closed?0:this.#length}
-  close(){this.#closed=true}
+  store_string(text:string){
+    if(this.#closed||!this.#commit||typeof text!=='string')return false
+    this.#content+=text
+    this.#length+=utf8Length(text)
+    return true
+  }
+  close(){
+    if(this.#closed)return
+    this.#closed=true
+    this.#commit?.(this.#content)
+    this.#commit=undefined
+  }
   static file_exists(path:string,scope:ResourceScope,files?:DataFiles){
     const file=FileAccess.#lookup(path,files)
     return (typeof file==='object'&&file.declared===true)||scope.exists(path)
@@ -61,7 +79,7 @@ export class FileAccess {
     if(typeof path==='string'&&files&&Object.prototype.hasOwnProperty.call(files,path))return files[path]
   }
   static open(path:string,flags:number,files?:DataFiles,dynamic=false):FileAccess|null{
-    if(flags!==FileAccess.READ)throw Error('Only FileAccess.READ is supported in exported builds')
+    if(flags!==FileAccess.READ)throw Error('Only FileAccess.READ is supported for project files')
     const file=FileAccess.#lookup(path,files)
     if(dynamic&&(typeof file!=='object'||file.declared!==true))throw TypeError('FileAccess path outside declared dataFiles')
     return file===undefined?null:new FileAccess(file)
@@ -69,6 +87,31 @@ export class FileAccess {
   static get_file_as_string(path:string,files?:DataFiles,dynamic=false):string{
     return FileAccess.open(path,FileAccess.READ,files,dynamic)?.get_as_text()??''
   }
+}
+// A per-game key/value store, separate from the immutable res:// inventory.
+// Never hand a script-supplied path to a filesystem or use it as a host key.
+export class UserFiles {
+  readonly #prefix:string
+  readonly #storage:SaveStorage
+  constructor(storage?:SaveStorage,namespace='default'){
+    this.#prefix='gdmini:user:'+encodeURIComponent(namespace)+':'
+    const session=new Map<string,string>()
+    this.#storage=storage??{getItem:key=>session.get(key)??null,setItem:(key,value)=>session.set(key,value)}
+  }
+  #key(path:string){
+    if(typeof path!=='string'||!path.startsWith('user://')||path.length>103||
+      !/^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/.test(path.slice(7)))throw TypeError('Invalid user save name')
+    return this.#prefix+path.slice(7)
+  }
+  file_exists(path:string){return this.#storage.getItem(this.#key(path))!=null}
+  open(path:string,flags:number):FileAccess|null{
+    const key=this.#key(path)
+    if(flags===FileAccess.WRITE)return new FileAccess('',text=>this.#storage.setItem(key,text))
+    if(flags!==FileAccess.READ)throw TypeError('Expected FileAccess.READ or FileAccess.WRITE')
+    const text=this.#storage.getItem(key)
+    return typeof text==='string'?new FileAccess(text):null
+  }
+  get_file_as_string(path:string){return this.open(path,FileAccess.READ)?.get_as_text()??''}
 }
 export class Translation extends Resource{
   readonly #messages:Map<string,string>
@@ -85,6 +128,7 @@ export class Texture2D extends Resource implements Texture {
   constructor(path='',readonly asset='',readonly width=0,readonly height=0,readonly repeat=0){super(path)}
   get_width(){return this.width}
   get_height(){return this.height}
+  get_size(){return new Vector2(this.width,this.height)}
 }
 export class PackedScene<T extends Node=Node> extends Resource {
   constructor(path='',private readonly factory?:()=>T){super(path)}

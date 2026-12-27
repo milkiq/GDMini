@@ -8,6 +8,7 @@ from pathlib import Path
 import source as _source
 from source import HERE, check, invoke, read, save, settings, sha
 from ui_text import collect_text, constructor_sources
+from custom_draw_bindings import add_jobs as add_draw_jobs
 
 TEXT_TYPES = ('Label', 'Button', 'RichTextLabel')
 STYLE_TYPES = (*TEXT_TYPES, 'Panel', 'PanelContainer', 'HBoxContainer', 'VBoxContainer', 'MarginContainer')
@@ -226,8 +227,8 @@ def bake(project, jobs, files, allow_dynamic=False):
             # runtime miss unless the project opted into a strict vocabulary.
             if allow_dynamic:
                 font['dynamic'] = True
-                if job.get('outline', 0):
-                    font['outlineSize'] = job['outline']
+            if job.get('outline', 0):
+                font['outlineSize'] = job['outline']
         return {'fonts': fonts, 'images': sorted(images)}
 
 
@@ -374,25 +375,29 @@ def prepare(project, raw, reg, events=(), package_owners=None):
             base['measure'].update(source['required'])
             kinds.setdefault(key,set()).add('Button')
         style['initialFontIndex']=base['id']
+    strict_baked = bool(cfg.get('gdmini', {}).get('ui_text'))
+    draw_words = add_draw_jobs(raw, events, owners, jobs, kinds, strict_baked)
     if jobs:
-        reg.feature('fonts', 'shaped Label or Button')
+        reg.feature('fonts', 'shaped UI or custom text')
         more = extras(project, cfg)
-        strict_baked = bool(cfg.get('gdmini', {}).get('ui_text'))
         targets = _text_targets(events, raw.get('scripts')) if package_owners is not None else None
         for key, job in jobs.items():
             owner = key[0]
             parent = jobs.get(('main', *key[1:]))
             if owner != 'main' and parent is not None and not job.get('metrics_only'):
                 job['base'] = parent['id']
-            optional, variants = optional_lines(row for row in events
-                if owners.get(row.get('path'), 'main') in ('main', owner)
-                and (targets is None or targets.get(row.get('path'), set()) & kinds[key]))
+            if kinds[key] == {'CanvasItem'}:
+                optional, variants = [], set()
+            else:
+                optional, variants = optional_lines(row for row in events
+                    if owners.get(row.get('path'), 'main') in ('main', owner)
+                    and (targets is None or targets.get(row.get('path'), set()) & kinds[key]))
             job['required'] = sorted(job['required'].union(more))
             tokens = {part for line in job['required'] + optional for part in re.split('[0-9]+', line) if part}
             if 'RichTextLabel' in kinds[key]:
                 job['clusters'] = True
                 tokens.update(ch for line in job['required'] + optional for ch in line)
-            job['optional'] = sorted(tokens.union(optional,job.pop('measure',())) - set(job['required']))
+            job['optional'] = sorted(tokens.union(optional,job.pop('measure',()),draw_words.get(job['id'],())) - set(job['required']))
             remaining = 65536 - sum(map(len, job['required'] + job['optional']))
             check(remaining >= 0, 'FONT_TEXT', job['where'], 'too many startup text characters')
             variants.difference_update(job['required'], job['optional'])

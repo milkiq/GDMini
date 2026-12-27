@@ -16,8 +16,11 @@ export class Simulation {
   frame(seconds:number):DrawCommand[]{
     const {steps,delta}=this.clock.advance(seconds)
     if(interpolation)this.tree.interpolationFraction=this.clock.interpolationFraction
-    for(let i=0;i<steps;i++)this.tree.physicsStep(this.clock.unscaledDelta)
-    if(seconds>0)this.tree.process(delta,this.clock.unscaledDelta)
+    // One scale per iteration. A script may request a hit stop mid-frame,
+    // while timers that ignore time scale still count elapsed wall time.
+    const scale=this.tree.services.timing?.time_scale??1
+    for(let i=0;i<steps;i++)this.tree.physicsStep(this.clock.unscaledDelta,scale)
+    if(seconds>0)this.tree.process(delta,this.clock.unscaledDelta,scale)
     return []
   }
 }

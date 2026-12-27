@@ -203,6 +203,8 @@ export class Button extends BaseButton {
     const color:RGBA=mode===3?style.font_disabled_color??[.875,.875,.875,.5]:
       mode===1?style.font_pressed_color??[1,1,1,1]:mode===2?style.font_hover_color??[.95,.95,.95,1]:
       style.font_color??[.875,.875,.875,1]
+    const outline=style.outline_size??style.font?.outlineSize??0
+    if(outline>0)paintRun(out,m,style.font,run,x,y,style.font_outline_color??[0,0,0,1],true,Infinity,style.font_size,outline)
     paintRun(out,m,style.font,run,x,y,color,false,Infinity,style.font_size)
   }
 }

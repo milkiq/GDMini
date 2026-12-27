@@ -14,7 +14,7 @@ def common_type(reg,a,b,loc,name):
 def _guard(reg,ty,loc):
     if ty in ('','Nil','Variant'):return 'Variant'
     if ty in ('bool','int','float','String','StringName','NodePath','Dictionary','Array',
-              'Color','Vector2','Vector2i','Rect2','Rect2i'):return ty
+              'Color','Vector2','Vector2i','Vector3','Vector3i','Rect2','Rect2i'):return ty
     if ty.startswith('script:') and reg.script(ty):return [ty]
     # Some declared ClassDB bases (e.g. Texture) have no runtime constructor.
     # Test the nearest implemented descendants, never a broader Resource.

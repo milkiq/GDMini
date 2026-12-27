@@ -161,7 +161,13 @@ export function canvasTarget(canvas,createImage,config,createSurface,images,loca
       if(platform){
         current.touchscreen=!!platform.touchscreen
         current.platformFeatures=platform.features
+        if(typeof GDMINI_USER_STORAGE==='undefined'||GDMINI_USER_STORAGE)current.storage=platform.storage
+        if(typeof GDMINI_HANDHELD==='undefined'||GDMINI_HANDHELD)current.vibrate=platform.vibrate
       }
+    }
+    if((typeof GDMINI_HANDHELD==='undefined'||GDMINI_HANDHELD)&&platform){
+      current.safeArea=platform.safeArea
+      current.dpi=platform.dpi
     }
     return current
   }
@@ -177,7 +183,11 @@ export function canvasTarget(canvas,createImage,config,createSurface,images,loca
       image.onload=()=>resolve()
       image.onerror=()=>reject(Error('Texture not loaded: '+key))
       image.src=typeof source==='string'?source:images?.[key]??key
-    }).then(()=>renderer.preloadTexture?.(key),err=>{if(cache.get(key)?.image===image)cache.delete(key);throw err})
+    }).then(()=>{
+      // Keep the decoded source available for context restoration. Large
+      // games can defer GPU allocation until the first draw of each asset.
+      if(!config.defer_texture_uploads)renderer.preloadTexture?.(key)
+    },err=>{if(cache.get(key)?.image===image)cache.delete(key);throw err})
     cache.set(key,{image,ready})
     return ready
   }

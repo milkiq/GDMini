@@ -11,7 +11,7 @@ const SUPPORTED = {
         "shadow_offset_x", "shadow_offset_y", "shadow_outline_size",
         "text_highlight_h_padding", "text_highlight_v_padding"],
     "Button": ["font", "font_size", "font_color", "font_pressed_color", "font_disabled_color",
-        "font_hover_color", "normal", "pressed", "disabled", "hover", "focus"],
+        "font_hover_color", "font_outline_color", "outline_size", "normal", "pressed", "disabled", "hover", "focus"],
     "Panel": ["panel"],
     "PanelContainer": ["panel"],
     "HBoxContainer": ["separation"],

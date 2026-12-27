@@ -13,13 +13,14 @@ export type TargetsGL={
   texImage2D(target:number,level:number,internal:number,width:number,height:number,border:number,
              format:number,type:number,pixels:Uint8Array|null):void
   texParameteri(target:number,key:number,value:number):void
+  generateMipmap?(target:number):void
   createFramebuffer():Handle|null
   checkFramebufferStatus(target:number):number
   bindFramebuffer(target:number,id:Handle|null):void
   deleteFramebuffer(id:Handle):void;deleteTexture(id:Handle):void
   framebufferTexture2D(target:number,type:number,kind:number,id:Handle,level:number):void
 }
-type Target={id:Handle;w:number;h:number;filter:number;resolve:Handle}
+type Target={id:Handle;w:number;h:number;filter:number;resolve:Handle;mipmaps:boolean}
 
 function requireObject(id:Handle|null){
   if(!id)throw Error('WebGL2 failed to allocate a SubViewport target')
@@ -54,10 +55,10 @@ export class RenderTargets{
     const resolve=requireObject(g.createFramebuffer())
     const id=g.createTexture()
     if(!id){g.deleteFramebuffer(resolve);throw Error('SubViewport allocation failed')}
-    const result:Target={id,w,h,filter:g.NEAREST,resolve}
+    const result:Target={id,w,h,filter:g.NEAREST,resolve,mipmaps:!!pass.mipmaps}
     try{
       g.bindTexture(texture,id)
-      if(typeof g.texStorage2D==='function'&&g.RGBA8)g.texStorage2D(texture,1,g.RGBA8,w,h)
+      if(typeof g.texStorage2D==='function'&&g.RGBA8)g.texStorage2D(texture,pass.mipmaps?1+Math.floor(Math.log2(Math.max(w,h))):1,g.RGBA8,w,h)
       else g.texImage2D(texture,0,g.RGBA,w,h,0,g.RGBA,g.UNSIGNED_BYTE,null)
       g.texParameteri(texture,g.TEXTURE_WRAP_S,g.CLAMP_TO_EDGE)
       g.texParameteri(texture,g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE)
@@ -79,7 +80,7 @@ export class RenderTargets{
         if(used.has(p.asset))throw Error('Duplicate SubViewport pass')
         used.add(p.asset)
         let target=this.#live.get(p.asset)
-        if(target&&(target.w!==p.width||target.h!==p.height)){
+        if(target&&(target.w!==p.width||target.h!==p.height||target.mipmaps!==!!p.mipmaps)){
           this.#free(target)
           this.#live.delete(p.asset)
           target=undefined
@@ -90,6 +91,12 @@ export class RenderTargets{
         }
         g.bindFramebuffer(g.FRAMEBUFFER,target.resolve)
         render(p)
+        if(p.mipmaps){
+          if(!g.generateMipmap)throw Error('CanvasGroup mipmaps require WebGL2')
+          g.bindFramebuffer(g.FRAMEBUFFER,null)
+          g.bindTexture(g.TEXTURE_2D,target.id)
+          g.generateMipmap(g.TEXTURE_2D)
+        }
       }
       for(const [key,target] of this.#live)if(!used.has(key)){
         this.#free(target)

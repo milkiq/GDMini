@@ -14,6 +14,10 @@ export function arrayAny(items:List,fn:Fn){
   for(const item of collectionArray(items))if(variantTruth(invoke(items,fn,item)))return true
   return false
 }
+export function arrayAll(items:List,fn:Fn){
+  for(const item of collectionArray(items))if(!variantTruth(invoke(items,fn,item)))return false
+  return true
+}
 export function arrayFilter(items:List,fn:Fn){
   const next=copyArrayType(collectionArray(items),[])
   for(let i=0;i<items.length;i++)if(variantTruth(invoke(items,fn,items[i])))next.push(items[i])

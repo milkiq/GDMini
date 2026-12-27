@@ -14,6 +14,14 @@ export function vectorComponent(v:Vector2,index:number){
   if(index!==0&&index!==1)throw RangeError('Vector2 index out of bounds')
   return index===0?v.x:v.y
 }
+export function vectorLimitLength(v:Vector2,length=1){
+  if(typeof length!=='number')throw TypeError('Vector2.limit_length expects a number')
+  const size=v.length(),limit=f(length)
+  return size>0&&limit<size?new Vector2(v.x/size,v.y/size).times(limit):v
+}
+export function colorProduct(a:Color,b:Color){
+  return new Color(a.r*b.r,a.g*b.g,a.b*b.b,a.a*b.a)
+}
 export function vectorWithComponent(v:Vector2,index:number,value:number){
   if(index!==0&&index!==1)throw RangeError('Vector2 index out of bounds')
   if(typeof value!=='number')throw TypeError('Expected a numeric Vector2 component')
@@ -137,7 +145,7 @@ export class Rect2i {
 // Keep packed storage distinguishable after a GDScript Variant erases its
 // declared type. A WeakMap keeps array indices and enumeration unchanged.
 let packedKinds:WeakMap<readonly unknown[],number>|undefined
-export function markPacked<T>(items:T[],kind:30|31|32|33|34|35|36):T[]{
+export function markPacked<T>(items:T[],kind:30|31|32|33|34|35|36|37):T[]{
   packedKinds??=new WeakMap()
   packedKinds.set(items,kind)
   return items
