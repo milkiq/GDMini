@@ -70,7 +70,7 @@ function notify(node,what){
 
 export async function bootSpatial(data,createGame,sdk){
   const config=data.project,off=[]
-  let canvas,gl,renderer,game,host,sound,rect,mapping,cancel,debug
+  let canvas,gl,renderer,game,host,sound,rect,mapping,cancel,debug,packages
   let stopped=false,hidden=false,lost=false,previous,pending,dismiss
   function clearSplash(){dismiss?.();dismiss=undefined}
   function unschedule(){
@@ -83,6 +83,7 @@ export async function bootSpatial(data,createGame,sdk){
     unschedule()
     clearSplash()
     for(const remove of off)remove()
+    packages?.dispose()
     sound?.dispose()
     renderer?.dispose()
     if(debug&&globalThis.__gdmini===debug)delete globalThis.__gdmini
@@ -206,14 +207,18 @@ export async function bootSpatial(data,createGame,sdk){
       })
       on(window,'pageshow',()=>visibility(document.hidden))
     }
-    const assets=await spatialAssets(data,sdk)
-    if(stopped)return
     if(Object.values(data.catalog).some(item=>item.file&&item.kind.startsWith('AudioStream')))
       sound=spatialAudio(sdk)
+    const assets=await spatialAssets(data,sdk,sound,manager=>{
+      packages=manager
+      if(sdk)on(sdk,'MemoryWarning',()=>manager.lowMemory())
+    })
+    if(stopped)return
     sound?.pause(hidden||lost)
-    host={...assets,...options,storage:storage(sdk),audio:sound?.audio,
+    // Preserve the font family getter as late packages are mounted or evicted.
+    host=Object.assign(assets,options,{storage:storage(sdk),audio:sound?.audio,
       log:(level,...args)=>console[level](...args),
-      vibrate:ms=>sdk?sdk.vibrateShort?.({type:ms>=30?'heavy':ms>=15?'medium':'light'}):window.navigator.vibrate?.(ms)}
+      vibrate:ms=>sdk?sdk.vibrateShort?.({type:ms>=30?'heavy':ms>=15?'medium':'light'}):window.navigator.vibrate?.(ms)})
     game=createGame(host)
     resize()
     if(!lost)renderer=new SpatialRenderer(gl)
@@ -228,5 +233,5 @@ export async function bootSpatial(data,createGame,sdk){
     if(options.debug)globalThis.__gdmini=debug=session
     schedule()
     return session
-  }catch(error){fail(error)}
+  }catch(error){if(!stopped)fail(error)}
 }

@@ -61,6 +61,22 @@ export function spatialAudio(sdk){
     return voice
   }
   return {audio,
+    async load(file,bytes,signal){
+      if(!backend)return
+      try{
+        const buffer=bytes.byteLength===bytes.buffer.byteLength?bytes.buffer:bytes.slice().buffer
+        await backend.load(file,file,buffer)
+        if(!signal.aborted)ready.add(file)
+      }catch(error){
+        if(signal.aborted||!sdk?.createInnerAudioContext)throw error
+        failed.add(file)
+      }
+    },
+    release(file){
+      ready.delete(file)
+      failed.delete(file)
+      backend?.release?.(file)
+    },
     pause(value){
       if(paused===value)return
       paused=value

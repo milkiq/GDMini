@@ -33,7 +33,9 @@ func wait_for_job():
 
 func check_bad_configs():
     for text in ['{"version":', '[]', '{"options":"bad"}', '{"options":{"trusted_plugins":"false"}}',
-            '{"options":{"single_package":"false"}}', '{"packages":{"packages":null}}', '{"a":1,}']:
+            '{"options":{"single_package":"false"}}', '{"packages":{"packages":null}}',
+            '{"packages":{"strategy":"unknown"}}', '{"packages":{"strategy":"startup","prefetch":"first_present"}}',
+            '{"a":1,}']:
         write_config(text)
         panel._load_config()
         must(panel.save_btn.disabled and panel.review_btn.disabled and panel.build_btn.disabled, "bad file enabled")
@@ -111,7 +113,25 @@ func check_module():
     must(not panel.renderer_opt.disabled and panel._collect_config().renderer == "webgl2", "renderer not restored")
 
 func check_packages():
+    must(not panel._collect_config().packages.has("strategy") and
+        not panel._collect_config().packages.has("prefetch"), "legacy defaults overridden")
+    panel.strategy_opt.select(1)
+    panel.strategy_opt.item_selected.emit(1)
+    panel.prefetch_opt.select(1)
+    must(panel.prefetch_opt.get_parent().visible and panel._save_config(), "save automatic strategy")
+    panel._load_config()
+    var automatic = JSON.parse_string(FileAccess.get_file_as_string(CONFIG)).packages
+    must(automatic.strategy == "auto" and automatic.prefetch == "first_present" and
+        panel.strategy_opt.selected == 1 and panel.prefetch_opt.selected == 1, "automatic prefetch round trip")
+    panel.strategy_opt.select(2)
+    panel.strategy_opt.item_selected.emit(2)
+    must(not panel.prefetch_opt.get_parent().visible and panel._save_config(), "save startup strategy")
+    var startup = JSON.parse_string(FileAccess.get_file_as_string(CONFIG)).packages
+    must(startup.strategy == "startup" and not startup.has("prefetch"), "saved stale auto preference")
     panel._add_pkg_row({"name":"reef","prefetch":"first_present"}, "res://reef/lagoon.tscn")
+    must(panel._collect_config().is_empty(), "startup allowed lazy roots")
+    panel.strategy_opt.select(0)
+    panel.strategy_opt.item_selected.emit(0)
     panel._add_pkg_row({"name":"reef","prefetch":"first_present"}, "res://reef/")
     panel.main_budget_edit.text = "-2"
     must(panel._collect_config().is_empty(), "negative budget")
@@ -135,6 +155,7 @@ func check_packages():
     must(panel._save_config(), "initial write")
     panel._load_config()
     var rules = panel._collect_config().packages
+    must(not rules.has("strategy") and not rules.has("prefetch"), "explicit strategy not restored")
     must(panel.pkg_rows.size() == 2 and rules.packages.size() == 1, "reload")
     must(panel.pkg_rows[0].policy.selected == 1 and rules.main_budget == 3, "prefetch and limit")
     must(rules.startup_pack_bytes == 2200000 and rules.media == {
@@ -178,6 +199,8 @@ func check_discovery():
     await wait_for_job()
     dialog = panel.get_child(-1)
     must(dialog is ConfirmationDialog and dialog.report.status == "scanned", "scan failed")
+    must(panel.report_tree.get_root().get_child_count() > 0 and panel.log_box.text.contains("启动依赖"),
+        "missing 2D graph summary")
     dialog.canceled.emit()
     must(not FileAccess.file_exists(manifest), "scan wrote to project")
     var scope := {"version":1, "resources":["res://reef/lagoon.tscn"]}

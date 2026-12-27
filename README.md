@@ -35,7 +35,7 @@
 2. 在编辑器打开 **项目 → 项目设置 → 插件（Plugins）** 启用 **GDMini**。
 3. 点击顶部工具栏 **GDMini**（或 **项目 → 工具 → GDMini · 小游戏构建台**），填写输出路径与目标平台配置后即可一键预检与构建。
 
-### 3. 用 FileAccess 读取文本
+### 3. 在 2D 工程中用 FileAccess 读取文本
 
 导出器会打包 `FileAccess.get_file_as_string()` 和 `FileAccess.open(..., FileAccess.READ)` 直接读取的 `res://` 文本。路径来自参数或运行时计算时，在工程根目录的 `gdmini.resources.json` 中列出所有可能读取的文件。已有的 `resources` 列表仍供 `ResourceLoader` 使用。
 
@@ -47,9 +47,9 @@
 - 静态路径缺失会发出警告，`open` 返回 `null`，`get_file_as_string` 返回空串。清单文件缺失、读取被排除的文件、动态读取没有清单或无法确认只读模式时，构建会报错。
 - 动态读取只接受 `dataFiles` 中的精确路径。可先用 `FileAccess.file_exists(path)` 判断，直接读取未声明路径会抛出 `TypeError`。可在 `report/linked.json` 的 `data_files` 中核对入包路径、正文和字节数。
 
-### 4. 扫描动态依赖与 AI 辅助适配
+### 4. 2D 动态清单与 AI 辅助适配
 
-在「分包与资源压缩 → 高级工程选项」点击「自动扫描生成」，查看调用位置、筛选候选并勾选运行时需要的目标。右侧可以复制完整 JSON。点击「预检通过后合并写入」仅更新动态清单，默认写入 `gdmini.resources.json`。扫描后清单被修改时请重新扫描。导入会执行工程代码，请仅对可信工程使用，第三方编辑器插件需要单独确认信任。
+在「分包与资源压缩 → 高级工程选项」点击「扫描并预览动态清单」，查看调用位置、筛选候选并勾选运行时需要的目标。右侧可以复制完整 JSON。点击「预检通过后合并写入」仅更新动态清单，默认写入 `gdmini.resources.json`。扫描后清单被修改时请重新扫描。导入会执行工程代码，请仅对可信工程使用，第三方编辑器插件需要单独确认信任。
 
 安装版的命令行示例（从游戏工程根目录运行，替换官方编辑器路径，轻量包另加 `--recorder` 指定 Recorder）：
 
@@ -62,6 +62,12 @@ python -B -X utf8 addons/gdmini/sdk/build/cli.py . --install-skill
 有统一配置时两条扫描相关命令都加 `--config gdmini.json`。将首次输出保存为工程外 UTF-8 JSON，核对候选后修改其中的 draft，再运行第二条命令。无法可靠推断时 draft 可能为 null，需根据实际调用补全。详情见[动态依赖速查](skills/gdmini-adapt/references/dynamic-dependencies.md)。
 
 构建台可将 [gdmini-adapt](skills/gdmini-adapt/SKILL.md) 安装到工程的 `.agents/skills/`，已有目录不会被覆盖。也可以直接复制提示词，让编码助手读取随插件分发的指引。
+
+### 5. 2D 和 3D 的分包与依赖分析
+
+在构建台的「分包与资源压缩」选择「按依赖自动分包」，再点「预检体积与兼容性」。两种工程共用资源依赖图和分包规划器。主场景、自动加载项和同步引用在启动时就绪。能确认目标的 `ResourceLoader.load_threaded_request` 及其独有资源可延后到脚本请求时加载，也可在首帧显示后预取。
+
+3D 未配置分包入口时默认使用自动策略。已有 2D 工程保留原有策略，可显式启用 `--package-strategy auto`。如果所有资源都需要同步访问，导出结果可能只有启动分包。详见[分包策略、诊断报告和 ESM 宿主接入](docs/packages.md)。
 
 ## 从源码构建与测试
 
@@ -76,6 +82,12 @@ python -X utf8 build/setup_tools.py recorder --install-deps
 
 # 3D 运行时、示例导出、错误处理和 Godot 编辑器预设
 npm run test:spatial
+
+# 真实导出 2D 和 3D 样例，检查异步加载与切换场景
+npm run test:package-delivery
+# 安装 compat 依赖后，可在本机 Chrome 中追加微信宿主测试
+npm ci --prefix compat
+npm run test:package-delivery -- --chrome
 
 # 打包 Godot 插件（轻量包 / 含 Recorder 一体包）并运行四端导出冒烟测试
 npm run build:plugin

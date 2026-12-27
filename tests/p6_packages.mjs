@@ -562,5 +562,8 @@ test('external resource tables reconstruct isolated arrays and typed dictionary 
                       [1,[0,Infinity]],[1,Number.MAX_VALUE],[1,undefined],[2,'old'],null]){
     assert.throws(()=>decodePackageValue(value,0))
   }
+  // The live script Dictionary accepts structured keys, the package wire format does not.
+  for(const key of [[0,1],new Map(),1.25,Number.MAX_SAFE_INTEGER+1])
+    assert.throws(()=>decodePackageValue([1,[1,key,2]],0),/Dictionary key/)
   for(const i of [-1,0.5,1])assert.throws(()=>decodePackageValue(table,i))
 })

@@ -95,6 +95,34 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(self.invoke({})['packages'], legacy.resolve())
         self.assertIsNone(self.invoke({}, '--single-package')['packages'])
 
+    def test_variant_and_auto_packages_reach_build_and_dependency_scan(self):
+        rules = {'version': 1, 'packages': [], 'media': {'images': {'webp_quality': 82}}}
+        config = {'target': 'taptap', 'renderer': 'webgl2', 'packages': rules,
+                  'options': {'variant': 'res://tools/release.json'}}
+        flags = ['--package-strategy', 'auto', '--package-prefetch', 'first_present']
+        variant = (self.project / 'tools/release.json').resolve()
+        args = self.invoke(config, *flags)
+        self.assertEqual(args['variant'], variant)
+        self.assertEqual(args['rules_override'], rules)
+        self.assertEqual((args['package_strategy'], args['package_prefetch']), ('auto', 'first_present'))
+
+        argv = ['cli.py', str(self.project), '--config', str(self.path), '--scan-dependencies', *flags]
+        with patch.object(sys, 'argv', argv), redirect_stdout(io.StringIO()), \
+                patch('discovery.scan', return_value={'status': 'scanned', 'issues': []}) as scan:
+            self.assertEqual(cli.main(), 0)
+            scan.assert_called_once()
+            options = scan.call_args.kwargs
+            self.assertEqual(options['variant'], variant)
+            self.assertEqual(options['rules']['media'], rules['media'])
+            self.assertEqual((options['rules']['strategy'], options['rules']['prefetch']),
+                             ('auto', 'first_present'))
+
+        with patch.object(sys, 'argv', [*argv, '--renderer', 'webgl3d']), \
+                patch('discovery.scan_spatial') as spatial, self.assertRaises(Unsupported) as caught:
+            cli.main()
+        self.assertEqual(caught.exception.issue['code'], 'SPATIAL_OPTIONS')
+        spatial.assert_not_called()
+
     def test_module_ignores_renderer_from_config_or_override(self):
         config = {'target': 'douyin', 'renderer': 'webgl2'}
         self.assertEqual(self.invoke(config)['renderer'], 'webgl2')

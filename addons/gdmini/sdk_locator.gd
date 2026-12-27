@@ -190,10 +190,10 @@ static func explain_issue(issue: Dictionary, spatial := false) -> String:
             "IMAGE_OPTIMIZE_TOOL":
                 hint = "建议：请用构建所用的 Python 安装 Pillow，或关闭「3D 资源压缩」。"
             "PACKAGE_BUDGET", "BUDGET":
-                hint = "建议：请检查主包、总包和启动分包上限。可开启「3D 资源压缩」或精简素材，单个资源必须能放入一个启动分包。"
+                hint = "建议：请检查主包、总包、启动分包和按需分包上限。可开启「3D 资源压缩」或精简素材，确保单个文件能放入一个分包。"
             "PACKAGE_RULE":
                 if where == "webgl3d":
-                    hint = "建议：3D 使用启动分包，请改用 startup_pack_bytes 和「3D 资源压缩」，移除按需分包及 2D 媒体参数。"
+                    hint = "建议：请在「基础与输出」设置「3D 资源压缩」，清除仅 2D 使用的图片和音频压缩参数。"
             "BUNDLE":
                 if detail.replace("\\", "/").contains("dist/spatial/") and ("Could not resolve" in detail or "ERR_MODULE_NOT_FOUND" in detail):
                     hint = "建议：SDK 缺少已编译的 3D 运行时。请安装完整的插件，源码开发时请在 SDK 根目录运行 npm run build。"

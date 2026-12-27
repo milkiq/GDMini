@@ -42,4 +42,3 @@ export function fontStringSize(font:Font,text:string,align=0,width=-1,size=16,fl
   const {table,run}=line(font,text,align,size,direction,orientation)
   return new Vector2(run[0],fontLineHeight(table,size))
 }
-

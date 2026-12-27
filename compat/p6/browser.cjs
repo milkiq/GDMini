@@ -158,8 +158,12 @@ async function run(browser,dir,dest,opts={}){
   const target=summary.target,sdkName=sdkNames[target]
   const groups=sdkName?json(path.join(out,'game.json')).subpackages||[]:[]
   if(sdkName)assert.deepEqual(groups,summary.subpackages)
-  const split=!!summary.packages.reef
-  const prefetch=summary.rules.packages.some(g=>g.prefetch==='first_present')
+  const group=summary.resources['res://reef/lagoon.tscn'].package
+  const split=group!=='main'
+  const parts=split?(summary.mounts?.[group]??[group]):[]
+  const lateFiles=parts.flatMap(part=>summary.packages[part].files)
+  const isLate=key=>parts.some(part=>key.startsWith(summary.packages[part].root))
+  const prefetch=(summary.prefetch??summary.rules.packages.filter(g=>g.prefetch==='first_present').map(g=>g.name)).includes(group)
   const page=await browser.newPage({viewport:{width:768,height:432},deviceScaleFactor:1,hasTouch:true,serviceWorkers:'block'})
   const requests=[],errors=[],failures=[]
   const positions=[]
@@ -180,7 +184,7 @@ async function run(browser,dir,dest,opts={}){
     if(key==='favicon.ico')return route.fulfill({status:204,body:''})
     if(sdkName&&key==='index.html')return route.fulfill({contentType:'text/html',
       body:'<!doctype html><style>*{margin:0}canvas{display:block;width:100vw;height:100vh;touch-action:none}</style><canvas></canvas><script src="game.js"></script>'})
-    const late=key.startsWith('packs/')
+    const late=isLate(key)
     if(late&&disabled){
       failures.push({state,key})
       return route.fulfill({status:503,body:'intentionally offline'})
@@ -213,7 +217,7 @@ async function run(browser,dir,dest,opts={}){
     for(const step of spec.events){
       state=step.name
       if(state==='reef-arrival'&&split){
-        if(!prefetch)assert(!requests.some(x=>x.key.startsWith('packs/')))
+        if(!prefetch)assert(!requests.some(x=>isLate(x.key)))
         if(offline){
           state='offline'
           await tap(step.tap)
@@ -232,14 +236,13 @@ async function run(browser,dir,dest,opts={}){
       const before=await page.evaluate(()=>performance.now())
       if(step.tap)await tap(step.tap)
       if(state==='reef-arrival'&&split){
-        const names=summary.packages.reef.files
         await page.waitForFunction(names=>{
           const completed=new Set(window.__monitor.received)
           return names.every(name=>completed.has(name))&&window.__monitor.decoding===0
-        },names,{polling:12,timeout:8000})
+        },lateFiles,{polling:12,timeout:8000})
         await waitFrames()
-        const late=Array.from(new Set(requests.filter(x=>x.key.startsWith('packs/')).map(x=>x.key))).sort()
-        assert.deepEqual(late,summary.packages.reef.files.slice().sort())
+        const late=Array.from(new Set(requests.filter(x=>isLate(x.key)).map(x=>x.key))).sort()
+        assert.deepEqual(late,lateFiles.slice().sort())
       }
       await waitFrames()
       if(state==='reef-hop'&&sdkName){
@@ -260,9 +263,12 @@ async function run(browser,dir,dest,opts={}){
     const info=await monitor()
     assert.equal(info.clips,1)
     assert.deepEqual([...info.errors,...errors],[])
-    if(sdkName&&split)assert.deepEqual(info.mounts,offline?['reef','reef']:['reef'])
+    if(sdkName){
+      const expected=[...(summary.startup??[]),...parts,...(offline?parts:[])]
+      assert.deepEqual(info.mounts.slice().sort(),expected.sort())
+    }
     if(diagnostic)assert(info.marks.feedback>=info.marks.released,'no first input response draw')
-    if(prefetch)assert(info.reads.some(([key,count,when])=>key.startsWith('packs/')&&count>0&&when<positions[3].end))
+    if(prefetch)assert(info.reads.some(([key,count,when])=>isLate(key)&&count>0&&when<positions[3].end))
     const report={target,mode:sdkName?'SDK contract in Chromium':'browser',offline,diagnostic,
       requests,failures,events:positions,observed:info,memory,prefetch,chrome:browser.version()}
     save(path.join(dest,'replay.json'),report)

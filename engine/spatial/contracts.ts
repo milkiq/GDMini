@@ -1,9 +1,11 @@
 import type {Vector2,Vector2i} from '../value.js'
 import type {Viewport2D} from '../viewport.js'
 import type {Node,SceneTree} from '../tree.js'
+import type {PackageManager,PackageManifest} from '../packages.js'
 import type {Camera3D,SpatialNode} from './nodes.js'
 
 export interface SpatialHost {
+  packages?:PackageManager
   fontFamily?:string
   locale?:string
   args?:string[]
@@ -57,6 +59,8 @@ export interface SceneSpec {
 }
 export interface ProjectData {
   startup?:string[]
+  package_manifest?:PackageManifest
+  prefetch?:string[]
   project:{width:number,height:number,fps:number,entry:string,aspect:'keep'|'ignore'|'expand',background:any,
     name?:string,seed?:number,emulate_touch_from_mouse?:boolean,emulate_mouse_from_touch?:boolean}
   autoloads:{name:string,path:string,script?:string,singleton:boolean}[]

@@ -144,6 +144,17 @@ def native_lineage(names):
     return result
 
 
+def project_settings(project, scene):
+    app = source.settings(project).get('application', {})
+    config = dict(scene['project'])
+    for option, key in (('config/name', 'name'), ('boot_splash/image', 'splash')):
+        if option in app:
+            value = json.loads(app[option])
+            if key != 'splash' or value in scene['textures']:
+                config[key] = value
+    return config
+
+
 def link_spatial(project, scene, records, seed=None):
     paths = inventory(project)
     compiler = Compiler(scene, records)
@@ -172,13 +183,7 @@ def link_spatial(project, scene, records, seed=None):
               key, 'expected a project text file')
         files[key] = paths[key].read_text('utf-8-sig')
     cfg = source.settings(project)
-    app = cfg.get('application', {})
-    config = dict(scene['project'])
-    for option, key in (('config/name', 'name'), ('boot_splash/image', 'splash')):
-        if option in app:
-            value = json.loads(app[option])
-            if key != 'splash' or value in scene['textures']:
-                config[key] = value
+    config = project_settings(project, scene)
     if seed is not None:
         check(type(seed) is int and abs(seed) < 2**53, 'SEED', '--seed', str(seed))
         config['seed'] = seed
@@ -188,11 +193,15 @@ def link_spatial(project, scene, records, seed=None):
     return ir, script, compiler
 
 
-def build(src, work, target, raw, events, seed, rules, compact, single, platform_cfg, only_check, info, bundle):
+def build(src, work, target, raw, events, seed, rules, compact, platform_cfg, only_check, info, bundle):
     import tempfile
+    from dependencies import spatial_dependencies
     from spatial_media import deliver
     ir, script, compiler = link_spatial(src, raw, events, seed)
-    files, packages = deliver(ir, script, raw['scripts'], inventory(src), target, rules, single, compact)
+    graph = spatial_dependencies({**raw, 'project': ir['project']}, events)
+    source.save(work / 'report/dependencies.json', graph)
+    files, packages = deliver(ir, script, graph, inventory(src), target, rules, compact)
+    info.update(dependencies=packages['dependencies'], logical_digest=packages['logical_digest'])
     config = dict(platform_cfg or {})
     if not config.get('title'):
         config['title'] = ir['project'].get('name') or 'GDMini 3D'
@@ -215,7 +224,8 @@ def build(src, work, target, raw, events, seed, rules, compact, single, platform
             filename = output / key
             filename.parent.mkdir(exist_ok=True, parents=True)
             filename.write_bytes(content)
-        source.save(stage / 'report/linked.json', ir)
+        # Keep source locations and dependency edges in build reports only.
+        source.save(stage / 'report/linked.json', dict(ir, graph=graph))
         (stage / 'report/generated.mjs').write_text(script + '\nexport const data=' + js(ir) + '\n',
                                                     'utf8', newline='\n')
         try:

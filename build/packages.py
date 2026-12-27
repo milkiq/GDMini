@@ -13,8 +13,45 @@ from source import check, sha
 
 _MAIN = 'main'
 _SDK = ('douyin', 'wechat', 'taptap')
+DEFAULT_PACK_BYTES = 3_800_000
 _ENTRY = b'void 0;\n'
 _RESERVED = re.compile(r'(?i)(?:con|prn|aux|nul|com\d|lpt\d|constructor|prototype|__proto__)(?:\..*)?$')
+
+
+def export_rules(rules, target, *, spatial=False, single=False, strategy=None, prefetch=None):
+    """Choose packaging defaults once, keeping existing 2D projects opt-in."""
+    if single:
+        return {'version': 1, 'packages': []} if spatial else None
+    if rules is None and not spatial and strategy is None and prefetch is None:
+        return None
+    check(rules is None or isinstance(rules, dict), 'PACKAGE_RULE', 'packages', 'expected a JSON object')
+    policy = dict(rules or {})
+    if spatial or strategy is not None or 'strategy' in policy or prefetch is not None:
+        policy.setdefault('version', 1)
+        policy.setdefault('packages', [])
+    if strategy is not None:
+        policy['strategy'] = strategy
+        if strategy == 'startup':
+            policy.pop('prefetch', None)
+    if prefetch is not None:
+        policy['prefetch'] = prefetch
+    if spatial and not policy.get('packages'):
+        policy.setdefault('strategy', 'auto')
+    if target in _SDK and (spatial or 'strategy' in policy):
+        policy.setdefault('startup_pack_bytes', DEFAULT_PACK_BYTES)
+    return policy
+
+
+def dependency_summary(graph, resources=None):
+    """Record both reachability and ownership after conservative promotion."""
+    requests = {site['where'] for item in graph.values() for kind in ('threaded', 'dynamic')
+                for site in item.get(kind, ()) if site['operation'] == 'load_threaded_request'}
+    return dict(resources=len(graph),
+                edges=sum(len(item.get('dependencies', ())) for item in graph.values()),
+                startup=sum(bool(item.get('startup')) for item in graph.values()),
+                threaded=len(requests),
+                dynamic=sum(len(item.get('dynamic', ())) for item in graph.values()),
+                deferred=sum(item['package'] != _MAIN for item in (resources or {}).values()))
 
 
 def _invalid_constant(token):
@@ -32,8 +69,14 @@ def _budget(limit, where, actual=None):
 def _groups(ir, rules):
     check(isinstance(rules, dict) and type(rules.get('version')) is int and rules['version'] == 1
           and isinstance(rules.get('packages'), list) and isinstance(rules.get('strict', True), bool)
-          and not set(rules) - {'version', 'packages', 'strict', 'main_budget', 'total_budget', 'startup_pack_bytes','media'},
+          and not set(rules) - {'version', 'packages', 'strict', 'main_budget', 'total_budget', 'startup_pack_bytes',
+                                'media', 'strategy', 'prefetch'},
           'PACKAGE_RULE', 'packages', 'expected version 1 and a packages array')
+    check('strategy' not in rules or rules['strategy'] in ('auto', 'startup'),
+          'PACKAGE_RULE', 'strategy', 'expected auto or startup')
+    check('prefetch' not in rules or (rules.get('strategy') == 'auto' and
+          rules['prefetch'] in ('manual', 'first_present')),
+          'PACKAGE_RULE', 'prefetch', 'auto strategy accepts manual or first_present')
     if 'media' in rules:
         media=rules['media']
         check(type(media) is dict and set(media)<={'images','audio'},
@@ -62,6 +105,8 @@ def _groups(ir, rules):
               (group.get('name')!='main' or 'prefetch' not in group),
               'PACKAGE_RULE', where, 'prefetch on a subpackage must be manual or first_present')
         name = group.get('name')
+        check(name == _MAIN or rules.get('strategy') != 'startup', 'PACKAGE_RULE', where,
+              'startup-only layout cannot include deferred roots')
         check(isinstance(name, str) and re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,47}', name)
               and not _RESERVED.fullmatch(name) and name.lower() not in names
               and (name == _MAIN or name.lower() != _MAIN), 'PACKAGE_RULE', where, 'invalid or duplicate name', str(name))
@@ -112,8 +157,9 @@ def _ownership(ir, rules):
             path = parents[path][name]
         return via[::-1]
 
+    aliases = ir.get('aliases', {})
     entry = ir['project']['entry']
-    main = {entry, *(a['path'] for a in ir.get('autoloads', ())), *buckets[_MAIN]}
+    main = {aliases.get(p, p) for p in (entry, *(a['path'] for a in ir.get('autoloads', ())), *buckets[_MAIN])}
     visit(_MAIN, main)
     # Keep any additional start roots supplied by the linker even when the
     # front end cannot encode their origin as an entry/autoload edge.
@@ -121,9 +167,27 @@ def _ownership(ir, rules):
     for name in sorted(buckets):
         if name != _MAIN:
             visit(name, buckets[name])
-    aliases = ir.get('aliases', {})
+    inferred = []
+    if rules.get('strategy') == 'auto':
+        # Only a proven asynchronous request can introduce a deferred root.
+        # A status poll, unused asset or synchronous load cannot.
+        candidates = {aliases.get(edge['path'], edge['path']) for item in graph.values()
+                      for edge in item.get('threaded', ()) if edge['operation'] == 'load_threaded_request'}
+        # Freeze before traversing: if two roots share a dependency, discovery
+        # order must not determine its owner. Authored roots take precedence.
+        covered = {p for p in candidates if parents.get(p)}
+        reserved = {name.lower() for name in buckets}
+        for path in sorted(candidates - covered):
+            check(path in graph, 'MISSING_RESOURCE', 'load_threaded_request', path)
+            if graph[path]['kind'] == 'GDScript':
+                continue
+            name = 'gmauto_' + sha(path.encode('utf8'))[:12]
+            check(name not in reserved, 'PACKAGE_CONFLICT', name, 'reserved automatic package name')
+            reserved.add(name)
+            visit(name, [path])
+            inferred.append(dict(name=name, roots=[path], prefetch=rules.get('prefetch', 'manual')))
     optional = {aliases.get(path, path) for path in ir.get('optional', ())}
-    visit(_MAIN, optional - requested.keys())
+    visit(_MAIN, optional - requested.keys() - {group['roots'][0] for group in inferred})
     # Older linked IR did not retain optional[]. An unassigned component
     # remains available from main, including its entire synchronous closure.
     visit(_MAIN, [p for p in graph if not parents[p]])
@@ -135,6 +199,11 @@ def _ownership(ir, rules):
         source = _MAIN if _MAIN in uses else uses[0]
         record = {'package': owner, 'kind': item['kind'], 'chain': chain(path, source),
                   'consumers': uses, 'dependencies': edges[path], 'preloads': sorted(item.get('preloads', ()))}
+        for field in ('threaded', 'dynamic'):
+            if item.get(field):
+                record[field] = item[field]
+        if 'startup' in item:
+            record['startup'] = item['startup']
         if len(uses) > 1:
             reason = 'synchronous startup' if _MAIN in uses else 'shared by subpackages'
             paths = {name: chain(path, name) for name in uses}
@@ -143,7 +212,7 @@ def _ownership(ir, rules):
                       ' | '.join(name + ': ' + ' -> '.join(via) for name, via in paths.items()))
             promotions.append({'resource': path, 'reason': reason, 'chains': paths})
         resources[path] = record
-    return resources, promotions
+    return resources, promotions, [g for g in inferred if resources[g['roots'][0]]['package'] == g['name']]
 
 
 def package_owners(ir, rules):
@@ -228,40 +297,91 @@ def _validate_files(files):
         check(not digest or digest[1] == sha(content), 'PACKAGE_FILE', key, 'content digest mismatch')
 
 
-def _startup_files(limit,uses,owners,files):
-    """Deterministic first fit decreasing. Nothing in this set becomes lazy.
-
-    Use the same entry overhead on every target to keep logical names stable.
-    This is an installation layout only. Synchronous dependencies remain pinned
-    for the whole game, with one atomic readiness barrier.
-    """
-    if not limit:return {},[]
-    sizes=[];locations={}
-    for key,use in sorted(uses.items(),key=lambda pair:(-len(files[pair[0]]),pair[0])):
-        consumers={owners[p] for p in use['resources']}
-        if len(consumers)==1 and _MAIN not in consumers:continue
-        n=len(files[key])
-        check(n+len(_ENTRY)<=limit,'PACKAGE_BUDGET',key,'one asset exceeds startup_pack_bytes',
+def _partitions(keys, files, limit):
+    """First fit decreasing within a single readiness group, on every host."""
+    sizes = []
+    parts = []
+    for key in sorted(keys, key=lambda k: (-len(files[k]), k)):
+        size = len(files[key])
+        check(size + len(_ENTRY) <= limit, 'PACKAGE_BUDGET', key, 'one asset exceeds startup_pack_bytes',
               'assets must fit without splitting an encoded file')
-        index=next((i for i,x in enumerate(sizes) if x+n<=limit),len(sizes))
-        if index==len(sizes):sizes.append(len(_ENTRY))
-        sizes[index]+=n
-        locations[key]='gmboot'+str(index+1)
-    return locations,['gmboot'+str(i+1) for i in range(len(sizes))]
+        slot = next((i for i, used in enumerate(sizes) if used + size <= limit), len(sizes))
+        if slot == len(sizes):
+            # Reserve even on browser/ESM to keep names stable across hosts.
+            sizes.append(len(_ENTRY))
+            parts.append([])
+        sizes[slot] += size
+        parts[slot].append(key)
+    return parts
+
+
+def _placement(rules, uses, owners, files):
+    """Place each encoded payload once. A physical split never changes logical ownership."""
+    by_owner = defaultdict(list)
+    for key, use in uses.items():
+        consumers = {owners[p] for p in use['resources']}
+        by_owner[next(iter(consumers)) if len(consumers) == 1 else _MAIN].append(key)
+    limit = rules.get('startup_pack_bytes')
+    logical = sorted(set(owners.values()) - {_MAIN})
+    reserved = {name.lower() for name in logical}
+    installs, locations, mounts = [], {}, {}
+    if limit:
+        for index, keys in enumerate(_partitions(by_owner[_MAIN], files, limit), 1):
+            name = 'gmboot' + str(index)
+            installs.append(name)
+            locations.update((key, name) for key in keys)
+        # Existing explicit profiles used the cap only for startup. Auto
+        # profiles apply it to each deferred group as well, retaining one
+        # ResourceLoader ticket even if the SDK must mount several filesets.
+        if rules.get('strategy') == 'auto':
+            for group in logical:
+                parts = _partitions(by_owner[group], files, limit)
+                if len(parts) <= 1:
+                    continue
+                mounts[group] = [group]
+                for index, keys in enumerate(parts[1:], 2):
+                    name = 'gmseg_' + sha(group.encode('utf8'))[:12] + '_' + str(index)
+                    check(name not in reserved, 'PACKAGE_CONFLICT', name, 'reserved physical package name')
+                    reserved.add(name)
+                    mounts[group].append(name)
+                    locations.update((key, name) for key in keys)
+    return logical, installs, locations, mounts
 
 
 def plan_packages(ir, files, rules, target, *, final_budgets=False):
     """Return the runtime manifest, physical payload map and build-only attribution."""
     check(target in (*_SDK, 'browser', 'module'), 'PACKAGE_TARGET', 'packages', str(target))
-    resources, promotions = _ownership(ir, rules)
+    resources, promotions, inferred = _ownership(ir, rules)
     _validate_files(files)
     uses = _uses(ir, resources, files)
     owners = {p: item['package'] for p, item in resources.items()}
-    startup,installs=_startup_files(rules.get('startup_pack_bytes'),uses,owners,files)
-    names = sorted(set(owners.values()) - {_MAIN})+installs
+    # Only authored groups may deliberately have no physical assets. An
+    # inferred root with just inline metadata or shared bytes is already
+    # readable at startup. Do not ask the SDK to download a dummy game.js.
+    inline = []
+    if inferred:
+        empty = {group['name'] for group in inferred}
+        for use in uses.values():
+            consumers = {owners[p] for p in use['resources']}
+            if len(consumers) == 1:
+                empty.difference_update(consumers)
+        if empty:
+            inline = [g['roots'][0] for g in inferred if g['name'] in empty]
+            inferred = [g for g in inferred if g['name'] not in empty]
+            for path, name in owners.items():
+                if name in empty:
+                    owners[path] = resources[path]['package'] = _MAIN
+    logical, installs, locations, mounts = _placement(rules, uses, owners, files)
+    names = [name for group in logical for name in mounts.get(group, [group])] + installs
     roots = {_MAIN: '', **{name: 'packs/' + name + '/' for name in names}}
     physical = {}
+    strategy = rules.get('strategy', 'explicit' if rules['packages'] else
+                         'startup' if rules.get('startup_pack_bytes') else 'single')
+    prefetch = [g['name'] for g in [*rules['packages'], *inferred]
+                if g.get('prefetch') == 'first_present' and g['name'] in logical]
     report = {'version': 1, 'target': target, 'resources': resources, 'promotions': promotions,
+              'strategy': strategy, 'inferred': inferred, 'inline': inline, 'prefetch': prefetch, 'mounts': mounts,
+              'dependencies': dependency_summary(ir['graph'], resources),
               'aliases': dict(sorted(ir.get('aliases', {}).items())),
               'subpackages': [{'name': name, 'root': roots[name]} for name in names],
               'packages': {name: {'root': root, 'bytes': 0, 'decoded_bytes': 0, 'files': []}
@@ -269,7 +389,9 @@ def plan_packages(ir, files, rules, target, *, final_budgets=False):
               'files': {}, 'deduplicated_bytes': 0}
     manifest = {'version': 1, 'resources': {p: name for p, name in owners.items()
                                             if name != _MAIN and resources[p]['kind'] != 'GDScript'},
-                'packages': {name: {'assets': []} for name in roots if name not in installs}, 'assets': {}}
+                'packages': {name: {'assets': []} for name in [_MAIN, *logical]}, 'assets': {}}
+    for name, parts in mounts.items():
+        manifest['packages'][name]['mounts'] = parts[:]
     if installs:
         report['startup']=installs
         manifest['startup']=installs
@@ -292,7 +414,7 @@ def plan_packages(ir, files, rules, target, *, final_budgets=False):
         refs = sorted(use['resources']) if use else []
         consumers = sorted({owners[p] for p in refs})
         owner = consumers[0] if len(consumers) == 1 else _MAIN
-        name = startup.get(key,owner)
+        name = locations.get(key, owner)
         path = roots[name] + key
         emit(name, path, content)
         decoded = use['decoded_bytes'] if use else None
@@ -310,10 +432,16 @@ def plan_packages(ir, files, rules, target, *, final_budgets=False):
             manifest['assets'][key] = {'path': path, 'bytes': len(content), 'kind': use['kind'],
                                        'crc32': zlib.crc32(content)}
             manifest['packages'][owner]['assets'].append(key)
+    report['logical_digest'] = sha(json.dumps({
+        'graph': ir['graph'], 'resources': report['resources'], 'aliases': report['aliases'],
+        'assets': {k: v['sha256'] for k, v in report['files'].items()},
+    }, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode())
     report['total_bytes'] = sum(len(data) for data in physical.values())
     if not final_budgets:
         _budget(rules.get('main_budget'), 'main', report['packages'][_MAIN]['bytes'])
         _budget(rules.get('total_budget'), 'total', report['total_bytes'])
         for group in rules['packages']:
-            _budget(group.get('budget'), group['name'], report['packages'].get(group['name'], {}).get('bytes', 0))
+            name = group['name']
+            size = sum(report['packages'].get(part, {}).get('bytes', 0) for part in mounts.get(name, [name]))
+            _budget(group.get('budget'), name, size)
     return manifest, physical, report
