@@ -1,7 +1,10 @@
-// Godot 4.8 AStarGrid2D semantics and SortArray heap order, translated for
-// the non-jumping grid profile. See Godot-MIT.txt and design/pathfinding.md.
-import {GDObject} from './object.js'
-import {Rect2i,Vector2,Vector2i} from './value.js'
+// Godot 4.8 AStarGrid2D semantics and SortArray heap order. See Godot-MIT.txt.
+import {RefCounted} from './object.js'
+import {Rect2i,Vector2,Vector2i,markPacked} from './value.js'
+import {Frontier} from './astar-frontier.js'
+import {jumpGrid} from './astar-jump.js'
+
+declare const GDMINI_ASTAR_JUMP:boolean
 
 const f=Math.fround
 const octile=f(Math.SQRT2-1)
@@ -27,42 +30,11 @@ function distance(dx:number,dy:number,kind:number){
 }
 
 type Point={x:number;y:number;g:number;total:number;slot:number;prev?:Point}
-function worse(a:Point,b:Point){return a.total>b.total||a.total===b.total&&a.g<b.g}
-
-// The tie policy includes which child fills an empty slot on removal.
-// A stable sorted queue would choose different paths on symmetric maps.
-class Frontier {
-  readonly heap:Point[]=[]
-  #set(i:number,p:Point){this.heap[i]=p;p.slot=i}
-  update(p:Point,i=this.heap.length){
-    while(i>0){
-      const parent=(i-1)>>>1
-      if(!worse(this.heap[parent],p))break
-      this.#set(i,this.heap[parent])
-      i=parent
-    }
-    this.#set(i,p)
-  }
-  take(){
-    const head=this.heap[0],tail=this.heap.pop()!
-    head.slot=-1
-    const n=this.heap.length
-    if(!n)return head
-    let hole=0
-    for(let right=2;right<=n;right=hole*2+2){
-      const child=right===n||worse(this.heap[right],this.heap[right-1])?right-1:right
-      this.#set(hole,this.heap[child])
-      hole=child
-    }
-    this.update(tail,hole)
-    return head
-  }
-}
 
 const dx=[0,1,0,-1,-1,1,1,-1]
 const dy=[-1,0,1,0,-1,-1,1,1]
 
-export class AStarGrid2D extends GDObject {
+export class AStarGrid2D extends RefCounted {
   static readonly HEURISTIC_EUCLIDEAN=0
   static readonly HEURISTIC_MANHATTAN=1
   static readonly HEURISTIC_OCTILE=2
@@ -86,6 +58,8 @@ export class AStarGrid2D extends GDObject {
   #weights?:Float32Array
 
   get region(){return this.#region}
+  get size(){return this.#region.size}
+  set size(value:Vector2i){this.region=new Rect2i(this.#region.position,value)}
   set region(value:Rect2i){
     const {position:p,size:s}=value
     if(s.x<0||s.y<0||s.x*s.y>0xffffffff||p.x+s.x>2147483647||p.y+s.y>2147483647)
@@ -110,10 +84,13 @@ export class AStarGrid2D extends GDObject {
   set default_compute_heuristic(v:number){this.#cost=mode(v,4)}
   get default_estimate_heuristic(){return this.#estimate}
   set default_estimate_heuristic(v:number){this.#estimate=mode(v,4)}
-  get jumping_enabled(){return false}
-  set jumping_enabled(value:boolean){if(value)throw Error('Jump point search is outside the supported grid profile')}
+  jumping_enabled=false
+  set_jumping_enabled(value:boolean){this.jumping_enabled=value}
+  is_jumping_enabled(){return this.jumping_enabled}
   set_region(v:Rect2i){this.region=v}
   get_region(){return this.region}
+  set_size(v:Vector2i){this.size=v}
+  get_size(){return this.size}
   set_cell_size(v:Vector2){this.cell_size=v}
   get_cell_size(){return this.cell_size}
   set_offset(v:Vector2){this.offset=v}
@@ -178,17 +155,34 @@ export class AStarGrid2D extends GDObject {
     const u=this.#shape===1?x+y:x-y,v=this.#shape===1?y-x:x+y
     return this.#offset.plus(half.plus(new Vector2(f(u)*half.x,f(v)*half.y)))
   }
+  get_point_data_in_region(box:Rect2i){
+    this.#ready()
+    const {position:p,size:s}=this.#region
+    const right=Math.min(p.x+s.x,box.position.x+box.size.x)
+    const bottom=Math.min(p.y+s.y,box.position.y+box.size.y)
+    const rows:Map<string,unknown>[]=[]
+    for(let y=Math.max(p.y,box.position.y);y<bottom;y++){
+      for(let x=Math.max(p.x,box.position.x);x<right;x++){
+        const id=new Vector2i(x,y),i=(y-p.y)*s.x+(x-p.x)
+        rows.push(new Map<string,unknown>([['id',id],['position',this.get_point_position(id)],
+          ['solid',!!this.#solid[i]],['weight_scale',this.#weights?.[i]??1]]))
+      }
+    }
+    return rows
+  }
   get_point_path(start:Vector2i,end:Vector2i,allow_partial_path=false){
-    return this.get_id_path(start,end,allow_partial_path).map(p=>this.get_point_position(p))
+    return markPacked(this.get_id_path(start,end,allow_partial_path).map(p=>this.get_point_position(p)),35)
   }
   get_id_path(start:Vector2i,end:Vector2i,allow_partial_path=false):Vector2i[]{
     const first=this.#at(start),last=this.#at(end)
     if(this.#solid[first]||!allow_partial_path&&this.#solid[last])return []
     const begin:Point={x:start.x,y:start.y,g:0,total:distance(end.x-start.x,end.y-start.y,this.#estimate),slot:0}
     const seen=new Map<number,Point>([[first,begin]])
-    const open=new Frontier()
+    const open=new Frontier<Point>()
     open.update(begin)
     const {position:p,size:s}=this.#region
+    const jump=(typeof GDMINI_ASTAR_JUMP==='undefined'||GDMINI_ASTAR_JUMP)&&this.jumping_enabled?
+      jumpGrid(p,s,this.#solid,this.#diagonal,end):undefined
     let best=begin
     while(open.heap.length){
       const current=open.take()
@@ -203,15 +197,21 @@ export class AStarGrid2D extends GDObject {
           const sides=(1<<((i-1)&3))|(1<<(i&3))
           if(this.#diagonal===2?!(walkable&sides):(walkable&sides)!==sides)continue
         }
-        const x=current.x+dx[i],y=current.y+dy[i]
+        let x=current.x+dx[i],y=current.y+dy[i]
         if(!this.is_in_bounds(x,y))continue
-        const id=(y-p.y)*s.x+(x-p.x)
+        let id=(y-p.y)*s.x+(x-p.x)
         if(this.#solid[id])continue
         if(i<4)walkable|=1<<i
+        if(jump){
+          const next=jump(x,y,dx[i],dy[i])
+          if(!next)continue
+          x=next.x;y=next.y
+          id=(y-p.y)*s.x+(x-p.x)
+        }
         const prior=seen.get(id)
         if(prior?.slot===-1)continue
-        const cost=distance(dx[i],dy[i],this.#cost)
-        const g=f(current.g+f(cost*(this.#weights?.[id]??1)))
+        const cost=distance(x-current.x,y-current.y,this.#cost)
+        const g=f(current.g+(jump?cost:f(cost*(this.#weights?.[id]??1))))
         if(prior&&g>=prior.g)continue
         const total=f(g+distance(end.x-x,end.y-y,this.#estimate))
         const point=prior??{x,y,g,total,slot:open.heap.length}

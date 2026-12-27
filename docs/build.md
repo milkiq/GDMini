@@ -4,13 +4,15 @@
 
 ## 构建插件
 
-下载与当前源码配套的 [Recorder ZIP](https://github.com/milkiq/GDMini/releases/download/recorder-4.8-p6-v6-spatial/gdmini-recorder-4.8-win64.zip)，将下面的路径改为本地下载位置。安装脚本会准备官方 Godot 4.8、生成扩展 API，并按 [工具链锁定文件](../build/toolchain.json) 校验 Recorder 的两个程序。
+完整的 Web 与小游戏功能需要当前源码配套的 Recorder。建议从 Godot 4.8 源码构建，或使用与 [工具链锁定文件](../build/toolchain.json) 两个文件摘要都匹配的独立 ZIP。下列命令需要 MinGW、SCons 和 zstandard。
 
 ```powershell
 npm ci
-npm run setup:tools -- --recorder-zip "D:\tools\gdmini-recorder-4.8-win64.zip"
+npm run setup:tools
 npm run build:plugin:full
 ```
+
+已有配套 ZIP 时，把上面的第二行换成 `npm run setup:tools -- --recorder-zip "D:\tools\gdmini-recorder-4.8-win64.zip"`。旧版 [4.8-p6-v6-spatial](https://github.com/milkiq/GDMini/releases/download/recorder-4.8-p6-v6-spatial/gdmini-recorder-4.8-win64.zip) 仍可用于原有工程，但不包含 WebSocket、ZIP、GridMap 等模块。安装程序只接受完整匹配的二进制组合，不能混用两个版本。
 
 将 `.work/plugin-dist/` 中以 `-full-win64.zip` 结尾的插件包解压到游戏工程。若要跨工程共用 Recorder，可运行 `npm run build:plugin` 生成轻量包，在构建台指定配套的 Recorder 目录。
 
@@ -23,6 +25,8 @@ npm run build:plugin:full
 | 验证内容 | 命令 |
 | --- | --- |
 | 编译、模块边界、单元和配置检查 | `npm run test:all` |
+| Godot 原版与两条实包路径的脚本对照 | `npm run test:web` |
+| 加入本地 HTTP、WebSocket、Chrome 和小游戏 SDK 模拟 | `npm run test:web:full` |
 | 3D 运行时、样例导出与编辑器预设 | `npm run test:spatial` |
 | 2D 和 3D 异步加载与场景切换 | `npm run test:package-delivery` |
 | 2D 导出变体、绘制与存档 | `npm run test:export2d` |

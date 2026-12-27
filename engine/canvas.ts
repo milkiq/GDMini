@@ -1,19 +1,26 @@
 import {Vector2,Rect2,Color} from './value.js'
+import {sceneWorld2D} from './world.js'
+declare const GDMINI_WORLD_2D:boolean
 import {Node,childrenOf,entered,leaving,nodeGroups,nodeViewport,reparentPose,interpolation,samplePose,visibilityMounted} from './tree.js'
 import {Signal} from './object.js'
 import {CanvasItemMaterial} from './material.js'
 import {ShaderMaterial} from './shader.js'
-import {compose,compose32,realPose,identity,inverse,local,transformPoint,Transform2D,interpolateAffine} from './affine.js'
-import type {Affine,DrawCommand} from './ports.js'
-import {recording,paintMethods,textMethods,type DrawTarget} from './custom-draw.js'
-import {smoothRectangle,type DrawBuffer} from './custom-geometry.js'
+import {compose,compose32,realPose,identity,inverse,local,transformPoint,Transform2D,interpolateAffine,moveLocal,angleToPoint} from './affine.js'
+import type {Affine,DrawCommand,InputEvent} from './ports.js'
+import {canvasAccess,canvasMaskAccess} from './accessors.js'
+declare const GDMINI_CANVAS_ACCESS:boolean
+declare const GDMINI_CANVAS_MASK:boolean
+import {paintMethods,textMethods,paragraphMethods} from './custom-draw.js'
+import {smoothRectangle} from './custom-geometry.js'
+import {shapeMethods} from './custom-shapes.js'
+import {recording,replayDraw,setDrawTransform,sliceMethods,type DrawBuffer,type DrawTarget} from './custom-replay.js'
 export {Font,FontFile,fontStringSize} from './custom-text.js'
 export {textureSize} from './custom-draw.js'
 
 export const layerInfo=Symbol('layerInfo')
 export type LayerInfo={matrix:Affine;visible:boolean;layer:number}
-export function layerOf(n:Node|null){
-  if(n&&layerInfo in n)return (n as Node & {[layerInfo]:()=>LayerInfo})[layerInfo]()
+export function layerOf(n:Node|null,drawSize?:Vector2){
+  if(n&&layerInfo in n)return (n as Node & {[layerInfo]:(drawSize?:Vector2)=>LayerInfo})[layerInfo](drawSize)
   return null
 }
 
@@ -67,6 +74,17 @@ abstract class TransformCanvas extends MaterialBase {
   get_global_transform(){return Transform2D.fromAffine(this.globalMatrix())}
   get_canvas_transform(){return Transform2D.fromAffine(this.canvasMatrix())}
   get_global_transform_with_canvas(){return Transform2D.fromAffine(this.screenMatrix())}
+  get_viewport_transform(){
+    if(!this.is_inside_tree())return new Transform2D()
+    return Transform2D.fromAffine(compose(nodeViewport(this)?.display?.matrix??identity,this.canvasMatrix()))
+  }
+  get_screen_transform(){
+    if(!this.is_inside_tree())return new Transform2D()
+    return Transform2D.fromAffine(compose(nodeViewport(this)?.display?.matrix??identity,this.screenMatrix()))
+  }
+  make_input_local(event:InputEvent){
+    return this.is_inside_tree()?event.xformed_by(this.get_global_transform_with_canvas().affine_inverse()):event
+  }
 }
 const AffineBase=(typeof GDMINI_TRANSFORM_2D==='undefined'||GDMINI_TRANSFORM_2D?TransformCanvas:MaterialBase) as typeof TransformCanvas
 const previous=Symbol('previousLocal')
@@ -173,17 +191,21 @@ function makeVisibilityBase():typeof VisibilityProfile{
 const VisibilityBase=((typeof GDMINI_VISIBILITY==='undefined'||GDMINI_VISIBILITY)||
   (typeof GDMINI_GUI_FOCUS==='undefined'||GDMINI_GUI_FOCUS)?makeVisibilityBase():PlainVisibility) as typeof VisibilityProfile
 declare const GDMINI_CUSTOM_DRAW:boolean
+declare const GDMINI_CUSTOM_SLICES:boolean
+declare const GDMINI_CUSTOM_SHAPES:boolean
+declare const GDMINI_CUSTOM_PARAGRAPHS:boolean
 declare const GDMINI_LINES:boolean
 declare const GDMINI_FONTS:boolean
 export const customCommands=Symbol('customCommands')
-type DrawingProfile=DrawTarget & typeof paintMethods & typeof textMethods & {
+type DrawingProfile=DrawTarget & typeof paintMethods & typeof textMethods & typeof paragraphMethods &
+  typeof sliceMethods & typeof shapeMethods & {
   readonly draw:Signal
   _draw():void
   queue_redraw():void
   draw_set_transform(position:Vector2,rotation?:number,scale?:Vector2):void
   draw_set_transform_matrix(xform:Transform2D):void
   draw_rect(rect:Rect2,color:Color,filled?:boolean,width?:number,antialiased?:boolean):void
-  [customCommands](transform:Affine,commands:DrawCommand[]):void
+  [customCommands](transform:Affine,commands:DrawCommand[],time:number,display?:Affine):void
 }
 type DrawingConstructor=abstract new()=>VisibilityProfile&DrawingProfile
 // Keep computed method keys and private storage inside the feature factory.
@@ -193,7 +215,7 @@ function makeDrawingBase():DrawingConstructor{
     readonly draw=new Signal(this)
     #pending=false
     #drawing?:DrawBuffer
-    #commands:DrawCommand[]=[]
+    #cache?:DrawBuffer
     constructor(){
       super()
       // The optional drawing profile requires visible-on-mount events.
@@ -205,9 +227,9 @@ function makeDrawingBase():DrawingConstructor{
       this.#pending=true
       this.get_tree().defer(()=>{
         try{
-          this.#commands=[]
+          this.#cache=undefined
           if(!(this as unknown as CanvasItem).is_visible_in_tree())return
-          this.#drawing={transform:identity,commands:this.#commands}
+          this.#drawing=this.#cache={transform:identity,commands:[]}
           this.draw.emit()
           this._draw()
         }finally{this.#drawing=undefined;this.#pending=false}
@@ -218,10 +240,10 @@ function makeDrawingBase():DrawingConstructor{
       return this.#drawing
     }
     draw_set_transform(position:Vector2,rotation=0,scale=new Vector2(1,1)){
-      this[recording]().transform=realPose(position,rotation,scale,0)
+      setDrawTransform(this[recording](),realPose(position,rotation,scale,0))
     }
     draw_set_transform_matrix(xform:Transform2D){
-      this[recording]().transform=xform.affine
+      setDrawTransform(this[recording](),xform.affine)
     }
     draw_rect(rect:Rect2,color:Color,filled=true,width=-1,antialiased=false){
       const buffer=this[recording]()
@@ -245,19 +267,36 @@ function makeDrawingBase():DrawingConstructor{
       add(x-half,y+half,stroke,h-stroke)
       add(x+w-half,y+half,stroke,h-stroke)
     }
-    [customCommands](transform:Affine,commands:DrawCommand[]){
-      // Renderer applies inherited modulation, sampling and clipping to each
-      // frame's commands. Never let those edits feed back into the local cache.
-      for(const item of this.#commands)commands.push({...item,
-        transform:item.transform===identity?transform:compose(transform,item.transform)})
+    [customCommands](transform:Affine,commands:DrawCommand[],time:number,display?:Affine){
+      if(this.#cache)replayDraw(this.#cache,transform,commands,time,display)
     }
   }
   if(typeof GDMINI_LINES==='undefined'||GDMINI_LINES)Object.assign(RecordedCanvas.prototype,paintMethods)
+  if(typeof GDMINI_CUSTOM_SLICES==='undefined'||GDMINI_CUSTOM_SLICES)Object.assign(RecordedCanvas.prototype,sliceMethods)
+  if(typeof GDMINI_CUSTOM_SHAPES==='undefined'||GDMINI_CUSTOM_SHAPES)Object.assign(RecordedCanvas.prototype,shapeMethods)
   if(typeof GDMINI_FONTS==='undefined'||GDMINI_FONTS)Object.assign(RecordedCanvas.prototype,textMethods)
+  if(typeof GDMINI_CUSTOM_PARAGRAPHS==='undefined'||GDMINI_CUSTOM_PARAGRAPHS)Object.assign(RecordedCanvas.prototype,paragraphMethods)
   return RecordedCanvas as unknown as DrawingConstructor
 }
 const DrawingBase=(typeof GDMINI_CUSTOM_DRAW==='undefined'||GDMINI_CUSTOM_DRAW?makeDrawingBase():VisibilityBase) as DrawingConstructor
 export abstract class CanvasItem extends DrawingBase {
+  light_mask=1
+  #layers=1
+  get visibility_layer(){return this.#layers}
+  set visibility_layer(value:number){this.#layers=value>>>0}
+  move_to_front(){this.get_parent()?.move_child(this,-1)}
+  get_canvas_layer_node(){
+    if(this.is_inside_tree())for(let node=this.get_parent();node;node=node.get_parent()){
+      if(layerInfo in node)return node
+    }
+    return null
+  }
+  get_light_mask(){return this.light_mask}
+  set_light_mask(value:number){this.light_mask=value}
+  get_world_2d(){
+    return (typeof GDMINI_WORLD_2D==='undefined'||GDMINI_WORLD_2D)&&this.is_inside_tree()?
+      sceneWorld2D(this.get_tree()):null
+  }
   modulate=white
   self_modulate=white
   show_behind_parent=false
@@ -432,6 +471,18 @@ class BasicNode2D extends CanvasItem {
   rotate(radians:number){this.rotation+=radians}
 }
 class TransformNode extends BasicNode2D {
+  move_local_x(delta:number,scaled=false){this.position=moveLocal(this.transform,0,delta,scaled)}
+  move_local_y(delta:number,scaled=false){this.position=moveLocal(this.transform,1,delta,scaled)}
+  global_translate(offset:Vector2){this.global_position=this.global_position.plus(offset)}
+  apply_scale(ratio:Vector2){this.scale=new Vector2(this.scale.x*ratio.x,this.scale.y*ratio.y)}
+  get_angle_to(point:Vector2){return angleToPoint(this.global_transform,this.scale,point)}
+  look_at(point:Vector2){this.rotate(this.get_angle_to(point))}
+  get_relative_transform_to_parent(parent:Node):Transform2D{
+    if(parent===this)return new Transform2D()
+    const p=this.get_parent()
+    if(!(p instanceof Node2D))return new Transform2D()
+    return p===parent?this.transform:p.get_relative_transform_to_parent(parent).times(this.transform)
+  }
   #skew=0
   get skew(){return this.#skew}
   set skew(v:number){
@@ -513,6 +564,9 @@ class TransformNode extends BasicNode2D {
   }
 }
 const SpatialBase=(typeof GDMINI_TRANSFORM_2D==='undefined'||GDMINI_TRANSFORM_2D?TransformNode:BasicNode2D) as typeof TransformNode
+if(typeof GDMINI_CANVAS_ACCESS==='undefined'||GDMINI_CANVAS_ACCESS)canvasAccess(CanvasItem)
+if(typeof GDMINI_CANVAS_MASK==='undefined'||GDMINI_CANVAS_MASK)canvasMaskAccess(CanvasItem,'visibility_layer')
+
 export class Node2D extends SpatialBase {}
 
 // Render targets are keyed per instance, including when two instances of

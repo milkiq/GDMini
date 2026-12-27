@@ -1,0 +1,23 @@
+{
+  "id":"variant_hash",
+  "depends":[
+    "collection_types"
+  ],
+  "types":{},
+  "utilities":{
+    "hash":326422594
+  },
+  "builtins":{
+    "NodePath.hash":3173160232,
+    "Array.hash":3173160232,
+    "Dictionary.hash":3173160232
+  },
+  "helpers":{
+    "NodePath.hash":"nodePathHash",
+    "Array.hash":"hash",
+    "Dictionary.hash":"hash"
+  },
+  "limits":[
+    "Non-cryptographic Godot hashes. Object identities are local to this game."
+  ]
+}

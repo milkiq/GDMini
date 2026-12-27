@@ -19,6 +19,8 @@ export class Game extends Simulation {
     this.renderer.advance(seconds)
     this.tree[flushLayoutSort]()
     if(seconds===0)this.viewport.flushTransforms()
-    return this.renderer.collect(this.tree.root)
+    const frame=this.renderer.collect(this.tree.root)
+    this.tree.services.timing?.recordDraw?.()
+    return frame
   }
 }

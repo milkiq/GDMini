@@ -1,0 +1,10 @@
+{
+  "id": "geometry_polygons",
+  "depends": [
+    "geometry_queries"
+  ],
+  "types": {},
+  "limits": [
+    "Boolean operations on simple planar contours. Order and starting vertex are implementation dependent. Offset arcs and very narrow features may differ from Clipper2."
+  ]
+}

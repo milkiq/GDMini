@@ -1,0 +1,39 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="scene"]
+
+[sub_resource type="RectangleShape2D" id="box"]
+size = Vector2(8, 8)
+
+[node name="Room" type="Node2D"]
+script = ExtResource("scene")
+
+[node name="Body" type="StaticBody2D" parent="."]
+
+[node name="Left" type="CollisionShape2D" parent="Body"]
+position = Vector2(-5, 0)
+shape = SubResource("box")
+
+[node name="Right" type="CollisionShape2D" parent="Body"]
+position = Vector2(5, 0)
+shape = SubResource("box")
+
+[node name="Peer" type="Area2D" parent="."]
+
+[node name="Left" type="CollisionShape2D" parent="Peer"]
+position = Vector2(-5, 0)
+shape = SubResource("box")
+
+[node name="Right" type="CollisionShape2D" parent="Peer"]
+position = Vector2(5, 0)
+shape = SubResource("box")
+
+[node name="Zone" type="Area2D" parent="."]
+
+[node name="Left" type="CollisionShape2D" parent="Zone"]
+position = Vector2(-5, 0)
+shape = SubResource("box")
+
+[node name="Right" type="CollisionShape2D" parent="Zone"]
+position = Vector2(5, 0)
+shape = SubResource("box")

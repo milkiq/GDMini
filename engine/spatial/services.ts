@@ -1,21 +1,51 @@
-import {GDObject,Signal,alive,is_instance_valid} from '../object.js'
-import {Vector2i,Rect2i} from '../value.js'
-import {RandomStream,randf_range} from '../random.js'
-import {arrayType,Dictionary,fromJSON} from './containers.js'
-import {geometry} from './geometry.js'
+import {GDObject,Signal,InstanceScope,weakref,is_instance_valid} from '../object.js'
+import {Time} from '../time.js'
+import {linear_to_db,db_to_linear} from '../audio-server.js'
+declare const GDMINI_SPATIAL_AUDIO_LEVELS:boolean
+import {GDJSON} from '../godot-json.js'
+import {is_same,type_convert} from '../variant-utility.js'
+import {hash} from '../variant-hash.js'
+declare const GDMINI_VARIANT_HASH:boolean
+import {str} from '../text-values.js'
+import {Marshalls} from '../marshalls.js'
+import {var_to_bytes,bytes_to_var} from '../variant-binary.js'
+import {var_to_str,str_to_var} from '../variant-text.js'
+import {DirAccess,UserFiles} from '../files.js'
+import {TLSOptions} from '../network.js'
+import {Vector3} from '../value.js'
+import {ResourceIndex} from '../resource-index.js'
+import {ProjectValues} from '../project-values.js'
+declare const GDMINI_SPATIAL_SETTINGS:boolean
+declare const GDMINI_RESOURCE_INDEX:boolean
+import {OS} from '../platform.js'
+import {DisplayServer} from '../viewport.js'
+import {RandomStream,randf_range,randfn,randomize,rand_from_seed} from '../random.js'
+import * as gameMath from '../game-math.js'
+import {arrayType,Dictionary} from './containers.js'
+import {Geometry2D} from '../geometry-queries.js'
 import {BitmapImage,Texture} from './resources.js'
-import {approx,clamp,truth,valueStatic,valueType} from './values.js'
+import {approx,clamp,truth,valueStatic,valueType,interpolateValue} from './values.js'
 import type {World} from './contracts.js'
 
+declare const GDMINI_SPATIAL_GEOMETRY:boolean
+declare const GDMINI_SPATIAL_OS:boolean
+declare const GDMINI_SPATIAL_DISPLAY:boolean
+
+declare const GDMINI_GAME_MATH:boolean
+declare const GDMINI_JSON:boolean
+declare const GDMINI_VALUE_CONVERSION:boolean
+declare const GDMINI_VALUE_TEXT:boolean
+declare const GDMINI_VARIANT_TEXT:boolean
+declare const GDMINI_VARIANT_BINARY:boolean
+declare const GDMINI_FILES:boolean
+declare const GDMINI_COMPRESSED_FILE:boolean
+declare const GDMINI_MARSHALLS:boolean
+declare const GDMINI_TLS_OPTIONS:boolean
+declare const GDMINI_SCRIPT_TIME:boolean
 export function* range(from:number,to?:number,step=1){
   if(to===undefined){to=from;from=0}
   if(!step)throw RangeError('Zero range step')
   for(let i=from;step<0?i>to:i<to;i+=step)yield i
-}
-function dateParts(s:string){
-  const d=new Date(s)
-  return fromJSON({year:d.getUTCFullYear(),month:d.getUTCMonth()+1,day:d.getUTCDate(),
-    weekday:d.getUTCDay(),hour:d.getUTCHours(),minute:d.getUTCMinutes(),second:d.getUTCSeconds()})
 }
 const mod=(x:number,y:number)=>((x%y)+y)%y
 const round=(x:number)=>Math.sign(x)*Math.round(Math.abs(x))
@@ -25,11 +55,12 @@ const kinds=['Nil','bool','int','float','String','Vector2','Vector2i','Rect2','R
   'StringName','NodePath','RID','Object','Callable','Signal','Dictionary','Array','PackedByteArray','PackedInt32Array',
   'PackedInt64Array','PackedFloat32Array','PackedFloat64Array','PackedStringArray','PackedVector2Array','PackedVector3Array',
   'PackedColorArray','PackedVector4Array']
-function kindOf(v:any){
+function kindOf(v:any,tag=''){
   if(v==null)return 0
   switch(typeof v){
     case 'boolean':return 1
-    case 'number':return Number.isInteger(v)?2:3
+    // An explicitly typed float read from a save can be integral in JS.
+    case 'number':return tag==='float'||!Number.isInteger(v)?3:2
     case 'string':return 4
     case 'function':return 25
   }
@@ -40,19 +71,28 @@ function kindOf(v:any){
 }
 export function utilities(world:World,random:RandomStream){
   return Object.assign(Object.create(null),{
+    ...(typeof GDMINI_GAME_MATH==='undefined'||GDMINI_GAME_MATH?gameMath:{}),
+    ...(typeof GDMINI_VARIANT_HASH==='undefined'||GDMINI_VARIANT_HASH?{hash}:{}),
+    ...(typeof GDMINI_VALUE_CONVERSION==='undefined'||GDMINI_VALUE_CONVERSION?
+      {is_same,type_convert:(value:any,type:number,tag:string)=>type_convert(value,type,tag,()=>new Dictionary())}:{}),
+    ...(typeof GDMINI_VARIANT_BINARY==='undefined'||GDMINI_VARIANT_BINARY?
+      {var_to_bytes,bytes_to_var:(s:number[])=>bytes_to_var(s,map=>new Dictionary([...map].flat()))}:{}),
+    ...(typeof GDMINI_VARIANT_TEXT==='undefined'||GDMINI_VARIANT_TEXT?
+      {var_to_str,str_to_var:(s:string)=>str_to_var(s,map=>new Dictionary([...map].flat()))}:{}),
     abs:Math.abs,absf:Math.abs,absi:Math.abs,asin:Math.asin,acos:Math.acos,atan:Math.atan,atan2:Math.atan2,
     cos:Math.cos,sin:Math.sin,tan:Math.tan,pow:Math.pow,sqrt:Math.sqrt,exp:Math.exp,log:Math.log,
     min:Math.min,minf:Math.min,mini:Math.min,max:Math.max,maxf:Math.max,maxi:Math.max,
     floor:Math.floor,floorf:Math.floor,floori:Math.floor,ceil:Math.ceil,ceilf:Math.ceil,ceili:Math.ceil,
     clamp,clampf:clamp,clampi:clamp,round,roundf:round,roundi:round,sign:Math.sign,signi:Math.sign,signf:Math.sign,
     is_finite:Number.isFinite,is_equal_approx:approx,is_zero_approx:(x:number)=>Math.abs(x)<.00001,
-    is_instance_valid,is_instance_id_valid:(id:number)=>world.globals.$ids.get(id)?.[alive]===true,
+    is_instance_valid,weakref,is_instance_id_valid:(id:number)=>world.globals.$ids.is_instance_id_valid(id),
+    instance_from_id:(id:number)=>world.globals.$ids.instance_from_id(id),
     deg_to_rad:(x:number)=>x*Math.PI/180,rad_to_deg:(x:number)=>x*180/Math.PI,
-    fmod:(x:number,y:number)=>x%y,fposmod:mod,posmod:mod,wrapf:(x:number,a:number,b:number)=>a===b?a:a+mod(x-a,b-a),
-    lerpf:(x:number,y:number,t:number)=>x+(y-x)*t,inverse_lerp:(x:number,y:number,t:number)=>(t-x)/(y-x),
+    fmod:(x:number,y:number)=>x%y,fposmod:mod,posmod:mod,wrapf:gameMath.wrapf,
+    lerp:interpolateValue,lerpf:(x:number,y:number,t:number)=>x+(y-x)*t,inverse_lerp:(x:number,y:number,t:number)=>(t-x)/(y-x),
     lerp_angle:(x:number,y:number,t:number)=>x+angle(x,y)*t,angle_difference:angle,
     move_toward:(x:number,y:number,d:number)=>Math.abs(y-x)<=d?y:x+Math.sign(y-x)*d,
-    pingpong:(x:number,len:number)=>len?len-Math.abs(mod(x,2*len)-len):0,
+    pingpong:gameMath.pingpong,
     snappedf:(x:number,k:number)=>k?Math.floor(x/k+.5)*k:x,
     smoothstep:(a:number,b:number,x:number)=>{
       const t=a===b?Number(x>=a):clamp((x-a)/(b-a),0,1)
@@ -61,39 +101,64 @@ export function utilities(world:World,random:RandomStream){
     randf:()=>random.randf(),randi:()=>random.randi(),
     randf_range:(x:number,y:number)=>randf_range(random,x,y),
     randi_range:(x:number,y:number)=>random.randi_range(x,y),
-    randfn:(mean=0,dev=1)=>mean+dev*Math.cos(2*Math.PI*random.randf())*Math.sqrt(-2*Math.log(Math.max(1e-10,random.randf()))),
+    randfn:(mean:number,dev:number)=>randfn(random,mean,dev),
+    seed:(value:number)=>random.seed(value),randomize:()=>randomize(random),rand_from_seed,
     typeof:kindOf,range:(...args:[number,number?,number?])=>[...range(...args)],
-    load:(key:string)=>world.load(key),str:(...args:any[])=>args.map(x=>x==null?'<null>':String(x)).join(''),
+    load:(key:string)=>world.load(key),
+    ...(typeof GDMINI_VALUE_TEXT==='undefined'||GDMINI_VALUE_TEXT?{
+      str:(...args:any[])=>args.map(x=>x instanceof GDObject?String(x):str(x)).join(''),
+      printt:(...args:any[])=>world.host.log?.('log',args.map(x=>str(x)).join('\t')),
+      prints:(...args:any[])=>world.host.log?.('log',args.map(x=>str(x)).join(' ')),
+      printraw:(...args:any[])=>world.host.log?.('log',str(...args)),
+      print_rich:(...args:any[])=>world.host.log?.('log',str(...args))}:{}),
+    print_verbose:()=>{},
+    printerr:(...args:any[])=>world.host.log?.('error',...args),
     print:(...args:any[])=>world.host.log?.('log',...args),
     push_error:(...args:any[])=>world.host.log?.('error',...args),
     push_warning:(...args:any[])=>world.host.log?.('warn',...args),
-    error_string:(err:number)=>String(err)
+    ...(typeof GDMINI_SPATIAL_AUDIO_LEVELS==='undefined'||GDMINI_SPATIAL_AUDIO_LEVELS?{linear_to_db,db_to_linear}:{}),
+    error_string:gameMath.error_string
   })
 }
 
 export class Services {
-  private saved=new Map<string,string>()
+  readonly userFiles?:UserFiles
   private pending=new Map<number,()=>void>()
   private serial=0
-  private started=Date.now()
-  private muted=new Set<string>()
-  private db=new Map<string,number>()
   private files:Set<string>
   readonly globals:Record<string,any>
   constructor(readonly world:World){
     const p=world.project
+    const projectValues=(typeof GDMINI_SPATIAL_SETTINGS==='undefined'||GDMINI_SPATIAL_SETTINGS)&&p.project.public_settings?
+      new ProjectValues(p.project.public_settings,world.host.platformFeatures??[world.host.mobile?'mobile':'web']):null
+    const settings=(key:string,otherwise:any=null)=>{
+      if(projectValues?.has_setting(key))return projectValues.get_setting(key)
+      const cfg=p.project.physics3d
+      switch(key){
+          case 'internationalization/locale/translations':return p.project.translations?.map(t=>t.path)??[]
+          case 'internationalization/locale/fallback':return p.project.locale_fallback??'en'
+          case 'internationalization/locale/test':return p.project.locale_test??''
+        case 'rendering/lights_and_shadows/directional_shadow/size':return 2048
+        case 'physics/common/physics_ticks_per_second':return p.project.fps
+        case 'physics/3d/default_gravity':return cfg?.gravity??9.8
+        case 'physics/3d/physics_engine':return cfg?.engine??'DEFAULT'
+        case 'physics/3d/default_gravity_vector':return cfg?new Vector3(...cfg.direction):new Vector3(0,-1,0)
+        case 'physics/3d/default_linear_damp':return cfg?.linear_damp??.1
+        case 'physics/3d/default_angular_damp':return cfg?.angular_damp??.1
+        default:return otherwise
+      }
+    }
     this.files=new Set([...Object.keys(p.catalog),...Object.keys(p.textures),...Object.keys(p.scenes),...Object.keys(p.dataFiles)])
-    const makeSafeArea=()=>{
-      const s=world.host.safeArea
-      return s?new Rect2i(new Vector2i(s.left,s.top),new Vector2i(s.width,s.height)):new Rect2i(new Vector2i(),world.screen)
+    if(typeof GDMINI_FILES==='undefined'||GDMINI_FILES){
+      const storage=world.host.storage
+      const provider=storage&&('getItem' in storage?storage:{
+        getItem:(key:string)=>storage.read(key),setItem:(key:string,value:string)=>storage.write(key,value),
+        removeItem:(key:string)=>storage.write(key,null),keys:storage.keys?.bind(storage)})
+      this.userFiles=new UserFiles(provider,p.project.name??p.project.entry,p.dataFiles,[...this.files,...(p.fileProbes??[])],true,
+        map=>new Dictionary([...map].flat()))
     }
-    const list=(path:string)=>{
-      const dir=path.endsWith('/')?path:path+'/'
-      return [...new Set([...this.files].filter(f=>f.startsWith(dir)&&!f.includes('::')).map(f=>{
-        const name=f.slice(dir.length),end=name.indexOf('/')
-        return end<0?name:name.slice(0,end+1)
-      }))].sort()
-    }
+    const index=(typeof GDMINI_RESOURCE_INDEX==='undefined'||GDMINI_RESOURCE_INDEX)&&p.resourceIndex?
+      new ResourceIndex(p.resourceIndex):null
     const exists=(path:string,hint='')=>{
       const key=p.aliases[path]??path
       if(!this.files.has(key))return false
@@ -103,30 +168,36 @@ export class Services {
       return !!kind&&(!hint||hint==='Resource'||kind===hint||!!p.lineage[kind]?.includes(hint))
     }
     this.globals=Object.assign(Object.create(null),{
-      $ids:new Map(),Geometry2D:geometry,
-      Projection:{},Engine:{get_main_loop:()=>world.tree,get_process_frames:()=>world.frame,
+      $ids:new InstanceScope(),
+      // Use an object receiver so the spatial VM does not treat this
+      // singleton as a Callable. Dictionaries have a VM-specific wrapper.
+      ...(typeof GDMINI_SPATIAL_GEOMETRY==='undefined'||GDMINI_SPATIAL_GEOMETRY?
+        {Geometry2D:Object.assign(Object.create(Geometry2D),{
+          make_atlas:(sizes:Parameters<typeof Geometry2D.make_atlas>[0])=>new Dictionary([...Geometry2D.make_atlas(sizes)].flat())
+        })}:{}),
+      ...(typeof GDMINI_MARSHALLS==='undefined'||GDMINI_MARSHALLS?
+        {Marshalls:new Marshalls(map=>new Dictionary([...map].flat()))}:{}),
+      Projection:{},Engine:world.tree.services.timing??{get_main_loop:()=>world.tree,get_process_frames:()=>world.frame,
         has_singleton:()=>false,get_singleton:()=>null},
       RenderingServer:{frame_pre_draw:new Signal(),frame_post_draw:new Signal(),
         canvas_item_set_custom_rect:(item:any,enabled:boolean,rect:any)=>{item.$customRect=enabled?rect:null}},
-      AudioServer:{get_bus_index:(name:string)=>name,set_bus_mute:(name:string,v:boolean)=>{
-        if(v)this.muted.add(name);else this.muted.delete(name);world.updateMix()
-      },set_bus_volume_db:(name:string,v:number)=>{this.db.set(name,v);world.updateMix()},
-        add_bus_effect:(name:string,effect:GDObject)=>{this.globals.AudioServer[name]=effect}},
-      DisplayServer:{get_display_safe_area:makeSafeArea,window_get_size:()=>world.screen,
-        accessibility_should_reduce_animation:()=>false},
-      Input:{vibrate_handheld:(ms:number)=>world.host.vibrate?.(ms)},
-      OS:{get_cmdline_user_args:()=>world.host.args?.slice()??[],is_debug_build:()=>false,
-        get_locale_language:()=>world.host.locale?.split(/[-_]/)[0]??'en',
-        has_feature:(key:string)=>key==='web'?!world.host.mobile:key==='mobile'&&!!world.host.mobile},
-      Time:{get_ticks_msec:()=>Date.now()-this.started,get_unix_time_from_system:()=>Date.now()/1000,
-        get_date_string_from_system:(utc=false)=>new Date(Date.now()-(utc?0:new Date().getTimezoneOffset()*60000)).toISOString().slice(0,10),
-        get_unix_time_from_datetime_string:(s:string)=>Date.parse(s)/1000,
-        get_datetime_dict_from_datetime_string:dateParts},
-      TranslationServer:{get_locale:()=>world.locale,set_locale:(locale:string)=>{world.locale=locale},
-        translate:(key:string)=>world.tr(key)},
-      ProjectSettings:{get_setting_with_override:(key:string,otherwise:any=null)=>
-        key==='rendering/lights_and_shadows/directional_shadow/size'?2048:otherwise},
-      ResourceLoader:{exists,list_directory:list,load:(path:string)=>world.load(path),
+      AudioServer:world.tree.services.audioServer,
+      DisplayServer:typeof GDMINI_SPATIAL_DISPLAY==='undefined'||GDMINI_SPATIAL_DISPLAY?
+        new DisplayServer(world.viewport,world.host):undefined,
+      Input:world.tree.input,InputMap:(world.tree.input as {map?:unknown}).map,
+      OS:typeof GDMINI_SPATIAL_OS==='undefined'||GDMINI_SPATIAL_OS?
+        new OS(world.host.platformFeatures??[world.host.mobile?'mobile':'web'],world.host.locale,world.host.args):undefined,
+      Time:typeof GDMINI_SCRIPT_TIME==='undefined'||GDMINI_SCRIPT_TIME?
+        new Time(world.host.now?.bind(world.host),Date.now,map=>new Dictionary([...map].flat())):undefined,
+      TranslationServer:world.translation,
+      ProjectSettings:{get_setting:settings,
+        has_setting:(key:string)=>settings(key,null)!=null,
+        get_setting_with_override:(key:string)=>projectValues?.has_setting(key)?projectValues.get_setting_with_override(key):settings(key),
+        get_setting_with_override_and_custom_features:(key:string,features:string[])=>projectValues?.has_setting(key)?
+          projectValues.get_setting_with_override_and_custom_features(key,features):settings(key)},
+      ResourceLoader:{exists,list_directory:(path:string)=>index!.list(path),load:(path:string)=>world.load(path),
+        get_resource_type:(path:string)=>index!.getType(p.aliases[path]??path),
+        get_dependencies:(path:string)=>index!.getDependencies(p.aliases[path]??path),
         preload:async(path:string)=>world.load(path),release:()=>{},
         load_threaded_request:(path:string,hint='')=>exists(path,hint)?0:7,
         load_threaded_get_status:(path:string,progress?:number[])=>{
@@ -152,48 +223,45 @@ export class Services {
     if(fn){this.pending.delete(id);fn()}
     return 0
   }
-  gain(bus:string,volume:number){
-    return this.muted.has(bus)||this.muted.has('Master')?0:
-      Math.min(1,10**((volume+(this.db.get(bus)??0)+(this.db.get('Master')??0))/20))
-  }
-  private storageKey(path:string){
-    if(!/^user:\/\/[^\\/:\0]+$/.test(path))throw TypeError('Only flat user:// save files are writable')
-    return 'gdmini/'+(this.world.project.project.name??this.world.project.project.entry)+'/'+path.slice(7)
-  }
-  private read(path:string):string|null{
-    if(path.startsWith('res://'))return this.world.project.dataFiles[path]??null
-    const key=this.storageKey(path)
-    return this.world.host.storage?.read(key)??this.saved.get(key)??null
-  }
-  private write(path:string,data:string|null){
-    const key=this.storageKey(path)
-    this.world.host.storage?.write(key,data)
-    if(data==null)this.saved.delete(key)
-    else this.saved.set(key,data)
-  }
   staticCall(type:string,name:string,...args:any[]):any{
     const [a,b,c]=args
+    if(typeof GDMINI_FILES==='undefined'||GDMINI_FILES){
+      const fs=this.userFiles!
+      if((typeof GDMINI_COMPRESSED_FILE==='undefined'||GDMINI_COMPRESSED_FILE)&&
+         type==='FileAccess'&&name==='open_compressed')return fs.openCompressed(a,b,c,args[3])
+      switch(type+'.'+name){
+        case 'FileAccess.get_file_as_string':return fs.get_file_as_string(a)
+        case 'FileAccess.get_file_as_bytes':return fs.get_file_as_bytes(a)
+        case 'FileAccess.get_size':return fs.get_size(a)
+        case 'FileAccess.file_exists':return fs.hasFile(a)
+        case 'FileAccess.get_open_error':return fs.get_open_error()
+        case 'FileAccess.open':return a.startsWith('res://')?b===1?fs.openProject(a,b):null:fs.open(a,b)
+        case 'DirAccess.open':return DirAccess.open(a,fs)
+        case 'DirAccess.get_open_error':return DirAccess.get_open_error(fs)
+        case 'DirAccess.dir_exists_absolute':return DirAccess.dir_exists_absolute(a,fs)
+        case 'DirAccess.make_dir_absolute':return DirAccess.make_dir_absolute(a,fs)
+        case 'DirAccess.make_dir_recursive_absolute':return DirAccess.make_dir_recursive_absolute(a,fs)
+        case 'DirAccess.get_files_at':return DirAccess.get_files_at(a,fs)
+        case 'DirAccess.get_directories_at':return DirAccess.get_directories_at(a,fs)
+        case 'DirAccess.rename_absolute':return DirAccess.rename_absolute(a,b,fs)
+        case 'DirAccess.copy_absolute':return DirAccess.copy_absolute(a,b,c,fs)
+        case 'DirAccess.remove_absolute':return DirAccess.remove_absolute(a,fs)
+      }
+    }
     switch(type+'.'+name){
-      case 'JSON.parse_string':try{return fromJSON(JSON.parse(a))}catch{return null}
-      case 'JSON.stringify':return JSON.stringify(a,null,b)
-      case 'FileAccess.get_file_as_string':return this.read(a)??''
-      case 'FileAccess.file_exists':return this.read(a)!=null
-      case 'FileAccess.get_open_error':return 0
-      case 'FileAccess.open':{
-        if(b===1){const text=this.read(a);return text==null?null:{get_as_text:()=>text,close:()=>{}}}
-        if(b!==2||!a.startsWith('user://'))return null
-        this.storageKey(a)
-        let body=''
-        return {store_string:(text:string)=>{body+=text;return true},close:()=>this.write(a,body)}
-      }
-      case 'DirAccess.rename_absolute':case 'DirAccess.copy_absolute':{
-        this.storageKey(a);this.storageKey(b)
-        const text=this.read(a)
-        if(text==null)return 7
-        this.write(b,text)
-        if(name==='rename_absolute')this.write(a,null)
-        return 0
-      }
+      case 'TLSOptions.client':
+        if(args.length)throw TypeError('Web hosts use the default certificate store')
+        if(typeof GDMINI_TLS_OPTIONS==='undefined'||GDMINI_TLS_OPTIONS)return TLSOptions.client()
+        break
+      case 'JSON.parse_string':case 'JSON.stringify':case 'JSON.from_native':case 'JSON.to_native':
+        if(typeof GDMINI_JSON==='undefined'||GDMINI_JSON){
+          const wrap=(m:Map<unknown,unknown>)=>new Dictionary([...m].flat())
+          if(name==='parse_string')return GDJSON.parse_string(a,wrap)
+          if(name==='from_native')return GDJSON.from_native(a,b,c,wrap)
+          if(name==='to_native')return GDJSON.to_native(a,b,wrap)
+          return GDJSON.stringify(...args as [unknown])
+        }
+        break
       case 'Image.create_empty':case 'Image.create':return new BitmapImage(this.world,'Image').init(a,b)
       case 'ImageTexture.create_from_image':return Texture.fromImage(a)
       default:return valueStatic(type,name,args)

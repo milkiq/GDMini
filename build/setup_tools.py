@@ -160,7 +160,7 @@ def cmd_godot(args: argparse.Namespace) -> int:
     return 0
 
 
-def install_recorder_zip(archive: Path, out_dir: Path, pin: dict) -> int:
+def install_recorder_zip(archive: Path, out_dir: Path, pin: dict, *, select_profile=False) -> int:
     """The local lock, never the archive's own metadata, authorizes the binaries."""
     out_dir.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.gdmini-recorder-', dir=out_dir.parent) as tmp:
@@ -173,7 +173,10 @@ def install_recorder_zip(archive: Path, out_dir: Path, pin: dict) -> int:
                     raise SystemExit(f'Expected exactly one {member} in {archive}')
                 with zf.open(member) as src, (stage / name).open('wb') as dst:
                     shutil.copyfileobj(src, dst)
-        toolchain.verify_recorder(pin, stage)
+        current = toolchain.verify_recorder(pin, stage)
+        if not current and select_profile:
+            out_dir = CACHE / pin['legacy_recorder']['recorder_dir']
+            print('[legacy] This Recorder supports earlier projects. WebSocketPeer requires the Web build.')
         toolchain.publish((stage / name, out_dir / name) for name in pin['binaries'])
     print(f'[ok] Installed pinned Recorder from {archive} in {out_dir}')
     return 0
@@ -186,7 +189,7 @@ def cmd_recorder(args: argparse.Namespace) -> int:
     if archive:
         if args.update_pin:
             raise SystemExit('--update-pin is only valid for source builds')
-        return install_recorder_zip(Path(archive).resolve(strict=True), out_dir, pin)
+        return install_recorder_zip(Path(archive).resolve(strict=True), out_dir, pin, select_profile=not args.out)
     if args.src:
         source = Path(args.src).resolve(strict=True)
         verify_checkout(source, pin)
@@ -195,13 +198,15 @@ def cmd_recorder(args: argparse.Namespace) -> int:
 
     if not args.force and out_dir.is_dir():
         try:
-            toolchain.verify_recorder(pin, out_dir)
+            current = toolchain.verify_recorder(pin, out_dir)
         except toolchain.ToolError as error:
             if args.accept_existing and error.code == 'TOOL_VERSION':
                 raise SystemExit(f'{error}\nUse --recorder-zip with a pinned ZIP or --force to rebuild.') from error
         else:
-            print(f'[ok] Pinned Recorder already verified in {out_dir}')
-            return 0
+            if current or args.accept_existing:
+                profile = 'Web' if current else 'legacy (no WebSocketPeer)'
+                print(f'[ok] Pinned {profile} Recorder verified in {out_dir}')
+                return 0
 
     env = find_mingw_env()
     ensure_recorder_deps(pin, args.install_deps, env)

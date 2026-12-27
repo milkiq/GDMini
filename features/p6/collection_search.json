@@ -1,0 +1,31 @@
+{
+  "id":"collection_search",
+  "depends":[
+    "collections"
+  ],
+  "types":{},
+  "builtins":{
+    "Array.bsearch":3372222236,
+    "Array.bsearch_custom":161317131,
+    "Array.find_custom":2145562546,
+    "Array.rfind":2336346817,
+    "Array.rfind_custom":2145562546,
+    "Array.set":3798478031,
+    "Dictionary.assign":3642266950,
+    "Dictionary.get_or_add":1052551076,
+    "Dictionary.recursive_equal":1404404751,
+    "Dictionary.sort":3218959716
+  },
+  "helpers":{
+    "Array.bsearch":"arrayBSearch",
+    "Array.bsearch_custom":"arrayBSearchCustom",
+    "Array.find_custom":"arrayFindCustom",
+    "Array.rfind":"arrayRFind",
+    "Array.rfind_custom":"arrayRFindCustom",
+    "Array.set":"arrayWrite",
+    "Dictionary.assign":"dictionaryAssign",
+    "Dictionary.get_or_add":"dictionaryGetOrAdd",
+    "Dictionary.recursive_equal":"dictionaryRecursiveEqual",
+    "Dictionary.sort":"dictionarySort"
+  }
+}

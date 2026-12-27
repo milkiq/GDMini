@@ -1,0 +1,15 @@
+{
+  "id": "navigation_agent",
+  "depends": ["navigation_path"],
+  "types": {
+    "NavigationAgent2D": {
+      "constructible": true,
+      "properties": "target_position path_desired_distance target_desired_distance path_max_distance navigation_layers pathfinding_algorithm path_postprocessing path_metadata_flags simplify_path simplify_epsilon path_return_max_length path_return_max_radius path_search_max_polygons path_search_max_distance avoidance_enabled velocity radius max_speed",
+      "methods": "get_rid set_navigation_map get_navigation_map set_target_position get_target_position set_path_desired_distance get_path_desired_distance set_target_desired_distance get_target_desired_distance set_path_max_distance get_path_max_distance set_navigation_layers get_navigation_layers set_navigation_layer_value get_navigation_layer_value set_pathfinding_algorithm get_pathfinding_algorithm set_path_postprocessing get_path_postprocessing set_path_metadata_flags get_path_metadata_flags set_simplify_path get_simplify_path set_simplify_epsilon get_simplify_epsilon set_path_return_max_length get_path_return_max_length set_path_return_max_radius get_path_return_max_radius set_path_search_max_polygons get_path_search_max_polygons set_path_search_max_distance get_path_search_max_distance set_avoidance_enabled get_avoidance_enabled set_velocity get_velocity set_radius get_radius set_max_speed get_max_speed get_path_length get_next_path_position distance_to_target get_current_navigation_result get_current_navigation_path get_current_navigation_path_index is_target_reached is_target_reachable is_navigation_finished get_final_position",
+      "signals": "path_changed target_reached waypoint_reached navigation_finished"
+    }
+  },
+  "limits": [
+    "Node2D parent and world navigation map only. The game moves the parent. Enabling velocity avoidance is unsupported."
+  ]
+}

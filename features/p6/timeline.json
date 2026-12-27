@@ -1,5 +1,28 @@
 {
   "id":"timeline",
   "requires_feature":"timeline_events",
-  "types":{"AnimationMixer":{"properties":"callback_mode_method","methods":"get_callback_mode_method set_callback_mode_method"}}
+  "types":{
+    "AnimationPlayer":{
+      "constructible":true,
+      "properties":"playback_default_blend_time playback_auto_capture playback_auto_capture_duration playback_auto_capture_transition_type playback_auto_capture_ease_type clear_cache_on_stop",
+      "methods":"animation_set_next animation_get_next set_blend_time get_blend_time set_default_blend_time get_default_blend_time set_auto_capture is_auto_capture set_auto_capture_duration get_auto_capture_duration set_auto_capture_transition_type get_auto_capture_transition_type set_auto_capture_ease_type get_auto_capture_ease_type play_section_with_markers play_section play_section_with_markers_backwards play_section_backwards play_with_capture is_animation_active set_clear_cache_on_stop_enabled is_clear_cache_on_stop_enabled set_section_with_markers set_section reset_section get_section_start_time get_section_end_time has_section set_process_callback get_process_callback set_method_call_mode get_method_call_mode set_root get_root"
+    },
+    "AnimationMixer":{
+      "properties":"callback_mode_method callback_mode_discrete deterministic",
+      "methods":"get_callback_mode_method set_callback_mode_method add_animation_library remove_animation_library rename_animation_library find_animation find_animation_library set_deterministic is_deterministic get_callback_mode_discrete set_callback_mode_discrete clear_caches capture",
+      "signals":"animation_list_changed animation_libraries_updated caches_cleared mixer_updated mixer_applied"
+    },
+    "AnimationLibrary":{
+      "constructible":true,
+      "methods":"add_animation remove_animation rename_animation",
+      "signals":"animation_added animation_removed animation_renamed animation_changed"
+    },
+    "Animation":{
+      "constructible":true,
+      "writable":"length loop_mode",
+      "properties":"step",
+      "readonly":"capture_included",
+      "methods":"set_length set_loop_mode set_step get_step clear copy_track is_capture_included add_track remove_track get_track_count track_get_type track_get_path track_set_path find_track track_move_up track_move_down track_move_to track_swap track_set_imported track_is_imported track_set_enabled track_is_enabled track_insert_key track_remove_key track_remove_key_at_time track_set_key_value track_set_key_transition track_set_key_time track_get_key_transition track_get_key_count track_get_key_value track_get_key_time track_find_key track_set_interpolation_type track_get_interpolation_type track_set_interpolation_loop_wrap track_get_interpolation_loop_wrap value_track_set_update_mode value_track_get_update_mode value_track_interpolate method_track_get_name method_track_get_params bezier_track_insert_key bezier_track_set_key_value bezier_track_set_key_in_handle bezier_track_set_key_out_handle bezier_track_get_key_value bezier_track_get_key_in_handle bezier_track_get_key_out_handle bezier_track_interpolate audio_track_insert_key audio_track_set_key_stream audio_track_set_key_start_offset audio_track_set_key_end_offset audio_track_get_key_stream audio_track_get_key_start_offset audio_track_get_key_end_offset animation_track_insert_key animation_track_set_key_animation animation_track_get_key_animation add_marker remove_marker has_marker get_marker_at_time get_next_marker get_prev_marker get_marker_time get_marker_names get_marker_color set_marker_color"
+    }
+  }
 }

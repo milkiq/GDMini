@@ -5,6 +5,23 @@ import type {Affine, DrawCommand} from './ports.js'
 export type Glyph = readonly [id:number, x:number, y:number, clusterEnd?:number, advance?:number]
 type Cell = readonly [page:number, u:number, v:number, width:number, height:number, offsetX:number, offsetY:number]
 export type FontRun = readonly [width:number, advance:number, glyphs:readonly Glyph[]]
+// TextServer can shape several code points into one glyph. Interpolate only
+// within such a cluster. Host glyphs already carry code-point end indices.
+export function textColumns(run:FontRun,count:number){
+  const result=[0],glyphs=run[2]
+  let begin=0
+  for(let i=0;i<glyphs.length&&begin<count;i++){
+    const end=Math.min(count,glyphs[i][3]??i+1)
+    if(end<=begin)continue
+    const edge=glyphs[i+1]?.[1]??run[1]
+    const width=(edge-result[begin])/(end-begin)
+    for(let j=begin+1;j<=end;j++)result.push(result[begin]+width*(j-begin))
+    begin=end
+  }
+  while(result.length<=count)result.push(run[1])
+  return result
+}
+
 export type FontData = {
   readonly units:1|2|4
   readonly size:number
@@ -18,6 +35,9 @@ export type FontData = {
   readonly runs:Readonly<Record<string, FontRun>>
 }
 export type RGBA = readonly [number,number,number,number]
+// Direct module users can instantiate a control without a project. Compiled
+// constructors always supply their own baked / strict font instead.
+export const hostFont:FontData={units:1,size:16,ascent:18,height:23,runs:{},glyphs:{},pages:[],dynamic:true}
 export type TextStyle = {
   font?:FontData
   font_size?:number
@@ -108,6 +128,13 @@ export function shape(font:FontData|undefined, text:string, sizeOverride?:number
   if(!font)throw Error('Text requires a baked project font')
   const effSize=sizeOverride??font.size
   if(font.dynamic&&effSize!==font.size)return shapeDynamic(text,effSize)
+  if(effSize!==font.size){
+    // A strict export cannot ask the host to rasterize another size. Keep
+    // its original glyphs and scale advances and atlas quads together.
+    const original=shape(font,text),scale=effSize/font.size,advance=original[1]*scale
+    return [Math.ceil(advance),advance,original[2].map(([id,x,y,end,step])=>
+      [id,x*scale,y*scale,end,step===undefined?undefined:step*scale])]
+  }
   const hit=font.runs['|'+text]
   if(hit)return hit
   const tokens=index(font),parts=new Array<string>(text.length)
@@ -144,6 +171,7 @@ export function paintRun(commands:DrawCommand[], transform:Affine, font:FontData
   if(!run[2].length)return
   if(!font)throw Error('Missing font')
   const effSize=sizeOverride??font.size
+  const scale=font.dynamic?1:effSize/font.size
   const baseTint=new Color(...color)
   let glyphIndex=0
   for(const [id,x,y,end,adv] of run[2]){
@@ -174,10 +202,10 @@ export function paintRun(commands:DrawCommand[], transform:Affine, font:FontData
       const cell=table[id][Math.floor(actual*phases)-phases*origin]
       if(!cell.length)continue // whitespace
       const [page,u,v,width,height,dx,dy]=cell
-      gw=width;gh=height
+      gw=width*scale;gh=height*scale
       texture={asset:font.pages[page],width,height,source:[u,v,width,height] as const}
-      ox=origin+dx
-      oy=Math.floor(top+font.ascent+y)+dy
+      ox=origin+dx*scale
+      oy=Math.floor(top+font.ascent*scale+y)+dy*scale
     }
     if(charFx){
       const cx=ox+gw*0.5,cy=oy+gh*0.5
@@ -191,9 +219,9 @@ export function paintRun(commands:DrawCommand[], transform:Affine, font:FontData
         cmdTransform=compose(transform,localM)
         offset=new Vector2(ox,oy)
       }
-      commands.push({kind:'image',texture,transform:cmdTransform,offset,tint})
+      commands.push({kind:'image',texture,transform:cmdTransform,offset,tint,size:scale!==1?new Vector2(gw,gh):undefined})
     }else{
-      commands.push({kind:'image',texture,transform,offset:new Vector2(ox,oy),tint:baseTint})
+      commands.push({kind:'image',texture,transform,offset:new Vector2(ox,oy),tint:baseTint,size:scale!==1?new Vector2(gw,gh):undefined})
     }
   }
 }

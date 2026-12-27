@@ -1,0 +1,11 @@
+{
+  "id":"area_shape_signals",
+  "depends":["areas"],
+  "types":{},
+  "members":{
+    "Area2D.area_shape_entered":"area_shape_signals",
+    "Area2D.area_shape_exited":"area_shape_signals",
+    "Area2D.body_shape_entered":"area_shape_signals",
+    "Area2D.body_shape_exited":"area_shape_signals"
+  }
+}

@@ -25,6 +25,12 @@ func encode(reader,v,loc):
                 spec.points.append([v.get_offset(i),color.r,color.g,color.b,color.a])
         else:
             spec.settings=[v.get_baked_length(),v.bake_interval,v.point_count]
+            spec.knots=[]
+            for i in v.point_count:
+                var p=v.get_point_position(i)
+                var a=v.get_point_in(i)
+                var b=v.get_point_out(i)
+                spec.knots.append([p.x,p.y,a.x,a.y,b.x,b.y])
             for p in v.get_baked_points():
                 spec.points.append([p.x,p.y])
         reader.catalog[path] = spec

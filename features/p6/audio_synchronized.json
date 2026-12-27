@@ -1,0 +1,10 @@
+{
+  "id":"audio_synchronized",
+  "depends":["audio_playback"],
+  "types":{
+    "AudioStreamSynchronized":{"constructible":true,"properties":"stream_count",
+      "methods":"set_stream_count get_stream_count set_sync_stream get_sync_stream set_sync_stream_volume get_sync_stream_volume"},
+    "AudioStreamPlaybackSynchronized":{"abstract":true}
+  },
+  "limits":["Up to 32 stereo layers. Web Audio clip voices start on a shared timestamp."]
+}

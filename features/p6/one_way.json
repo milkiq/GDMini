@@ -1,0 +1,28 @@
+{
+  "id": "one_way",
+  "depends": [
+    "areas",
+    "transform_2d"
+  ],
+  "types": {},
+  "members": {
+    "CollisionShape2D.one_way_collision": "one_way",
+    "CollisionShape2D.one_way_collision_margin": "one_way",
+    "CollisionShape2D.one_way_collision_direction": "one_way",
+    "CollisionShape2D.set_one_way_collision": "one_way",
+    "CollisionShape2D.is_one_way_collision_enabled": "one_way",
+    "CollisionShape2D.set_one_way_collision_margin": "one_way",
+    "CollisionShape2D.get_one_way_collision_margin": "one_way",
+    "CollisionShape2D.set_one_way_collision_direction": "one_way",
+    "CollisionShape2D.get_one_way_collision_direction": "one_way",
+    "CollisionPolygon2D.one_way_collision": "one_way",
+    "CollisionPolygon2D.one_way_collision_margin": "one_way",
+    "CollisionPolygon2D.one_way_collision_direction": "one_way",
+    "CollisionPolygon2D.set_one_way_collision": "one_way",
+    "CollisionPolygon2D.is_one_way_collision_enabled": "one_way",
+    "CollisionPolygon2D.set_one_way_collision_margin": "one_way",
+    "CollisionPolygon2D.get_one_way_collision_margin": "one_way",
+    "CollisionPolygon2D.set_one_way_collision_direction": "one_way",
+    "CollisionPolygon2D.get_one_way_collision_direction": "one_way"
+  }
+}

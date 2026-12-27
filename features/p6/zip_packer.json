@@ -1,0 +1,10 @@
+{
+  "id":"zip_packer",
+  "depends":["user_storage"],
+  "types":{
+    "ZIPPacker":{"constructible":true,"properties":"compression_level","methods":"open close set_compression_level get_compression_level add_directory start_file write_file close_file"}
+  },
+  "limits":[
+    "Create or add files to a ZIP32 archive in user://. No executable prefix, duplicate names, encryption or ZIP64. Up to 1024 entries, 8 MiB per entry, 16 MiB expanded total and 9 MiB archive size."
+  ]
+}

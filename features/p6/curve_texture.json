@@ -1,0 +1,21 @@
+{
+  "id": "curve_texture",
+  "depends": [
+    "curves"
+  ],
+  "types": {
+    "CurveTexture": {
+      "constructible": true,
+      "properties": "width texture_mode curve",
+      "methods": "set_width set_curve get_curve set_texture_mode get_texture_mode"
+    },
+    "CurveXYZTexture": {
+      "constructible": true,
+      "properties": "width curve_x curve_y curve_z",
+      "methods": "set_width set_curve_x get_curve_x set_curve_y get_curve_y set_curve_z get_curve_z"
+    }
+  },
+  "limits": [
+    "Curves retain floating point values for particle sampling. Ordinary canvas use displays their clamped RGBA8 preview."
+  ]
+}

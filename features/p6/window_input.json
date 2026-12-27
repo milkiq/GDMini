@@ -1,0 +1,5 @@
+{
+  "id":"window_input",
+  "types":{},
+  "depends":["event_actions"]
+}

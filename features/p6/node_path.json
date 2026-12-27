@@ -1,0 +1,29 @@
+{
+  "id":"node_path",
+  "depends":[
+    "core"
+  ],
+  "types":{},
+  "builtins":{
+    "NodePath.get_as_property_path":1598598043,
+    "NodePath.get_concatenated_names":1825232092,
+    "NodePath.get_concatenated_subnames":1825232092,
+    "NodePath.get_name":2948586938,
+    "NodePath.get_name_count":3173160232,
+    "NodePath.get_subname":2948586938,
+    "NodePath.get_subname_count":3173160232,
+    "NodePath.is_absolute":3918633141,
+    "NodePath.slice":421628484
+  },
+  "helpers":{
+    "NodePath.get_as_property_path":"pathProperty",
+    "NodePath.get_concatenated_names":"pathNames",
+    "NodePath.get_concatenated_subnames":"pathSubnames",
+    "NodePath.get_name":"pathName",
+    "NodePath.get_name_count":"pathNameCount",
+    "NodePath.get_subname":"pathSubname",
+    "NodePath.get_subname_count":"pathSubCount",
+    "NodePath.is_absolute":"pathAbsolute",
+    "NodePath.slice":"pathSlice"
+  }
+}

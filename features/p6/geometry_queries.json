@@ -1,0 +1,25 @@
+{
+  "id": "geometry_queries",
+  "depends": [
+    "collections"
+  ],
+  "types": {
+    "Geometry2D": {
+      "abstract": true,
+      "methods": "is_point_in_circle segment_intersects_circle segment_intersects_segment line_intersects_line get_closest_points_between_segments get_closest_point_to_segment get_closest_point_to_segment_uncapped point_is_inside_triangle is_polygon_clockwise is_point_in_polygon triangulate_polygon triangulate_delaunay convex_hull decompose_polygon_in_convex merge_polygons clip_polygons intersect_polygons exclude_polygons clip_polyline_with_polygon intersect_polyline_with_polygon offset_polygon offset_polyline make_atlas bresenham_line"
+    }
+  },
+  "members": {
+    "Geometry2D.merge_polygons": "geometry_polygons",
+    "Geometry2D.clip_polygons": "geometry_polygons",
+    "Geometry2D.intersect_polygons": "geometry_polygons",
+    "Geometry2D.exclude_polygons": "geometry_polygons",
+    "Geometry2D.clip_polyline_with_polygon": "geometry_polygons",
+    "Geometry2D.intersect_polyline_with_polygon": "geometry_polygons",
+    "Geometry2D.offset_polygon": "geometry_polygons",
+    "Geometry2D.offset_polyline": "geometry_polygons"
+  },
+  "limits": [
+    "Use finite 2D coordinates and simple contours. Equivalent triangulations and convex decompositions may use a different order."
+  ]
+}

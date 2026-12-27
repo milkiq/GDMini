@@ -1,0 +1,56 @@
+"""Exercise packaging diagnostics, including the retained Recorder compatibility path."""
+import os
+import shutil
+import tempfile
+
+from p5_shared import HOME, TESTS, Path
+from cli import project_build
+import source
+from variant_bindings import FLAGS, check_data_call
+
+
+def rejected(project, dest, renderer, code):
+    report = project_build(project, dest, 'module', renderer=renderer, single_package=True, only_check=True)
+    assert any(issue['code'] == code for issue in report['issues']), report.get('issues')
+    assert not (dest / 'payload/game.mjs').exists()
+    print('PASS', renderer, code)
+
+
+def main(work):
+    for owner, methods in FLAGS.items():
+        for key, index in methods.items():
+            args = [None] * index
+            check_data_call(owner, key, args, 'fixture')
+            for allowed in ('false', dict(kind='literal', value=False)):
+                check_data_call(owner, key, [*args, allowed], 'fixture')
+            for bad in ('true', 'v0', dict(kind='arg', name='flag'), dict(kind='literal', value=True)):
+                try:
+                    check_data_call(owner, key, [*args, bad], 'fixture')
+                except source.Unsupported as error:
+                    assert error.issue['code'] == 'VARIANT_OBJECTS'
+                else:
+                    raise AssertionError((owner, key, bad))
+    project = work / 'project'
+    shutil.copytree(TESTS / 'web_services', project)
+    script = project / 'main.gd'
+    script.write_text('extends Node\nfunc unpack(value: PackedByteArray):\n    return value.decode_var(0, true)\n', 'utf8')
+    for renderer in ['webgl2', 'webgl3d']:
+        rejected(project, work / renderer, renderer, 'VARIANT_OBJECTS')
+    legacy = source.CACHE / source.PIN['legacy_recorder']['recorder_dir']
+    if not legacy.is_dir():
+        print('SKIP optional old Recorder diagnostic, previous toolchain absent')
+        return
+    script.write_text('extends Node\nvar peer := WebSocketPeer.new()\n', 'utf8')
+    source.configure_tools(recorder=legacy)
+    source.toolcheck()
+    rejected(project, work / 'old', 'webgl2', 'RECORDER_WEBSOCKET')
+    script.write_text('extends Node\nvar archive := ZIPReader.new()\n', 'utf8')
+    rejected(project, work / 'old-zip', 'webgl2', 'RECORDER_MODULE')
+
+
+if __name__ == '__main__':
+    source.toolcheck()
+    (HOME / '.work').mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='web-guards-', dir=HOME / '.work') as folder:
+        os.environ['GDMINI_TEMP'] = folder
+        main(Path(folder))

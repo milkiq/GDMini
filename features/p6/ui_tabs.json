@@ -1,0 +1,19 @@
+{
+  "id":"ui_tabs",
+  "depends":["ui_box","fonts","gui_focus"],
+  "types":{
+    "TabBar":{
+      "constructible":true,
+      "properties":"current_tab tab_alignment tab_sizing clip_tabs close_with_middle_mouse tab_close_display_policy max_tab_width scrolling_enabled scroll_to_selected select_with_rmb deselect_enabled tab_count",
+      "methods":"set_current_tab get_current_tab get_tab_count get_previous_tab select_previous_available select_next_available set_tab_title get_tab_title set_tab_tooltip get_tab_tooltip set_tab_icon get_tab_icon set_tab_icon_max_width get_tab_icon_max_width set_tab_button_icon get_tab_button_icon set_tab_disabled is_tab_disabled set_tab_hidden is_tab_hidden set_tab_metadata get_tab_metadata get_tab_idx_at_point set_tab_alignment get_tab_alignment set_tab_sizing get_tab_sizing set_clip_tabs get_clip_tabs set_deselect_enabled get_deselect_enabled set_tab_count remove_tab add_tab get_tab_offset get_offset_buttons_visible ensure_tab_visible get_tab_rect move_tab set_close_with_middle_mouse get_close_with_middle_mouse set_tab_close_display_policy get_tab_close_display_policy set_max_tab_width get_max_tab_width set_scrolling_enabled get_scrolling_enabled set_scroll_to_selected get_scroll_to_selected set_select_with_rmb get_select_with_rmb clear_tabs",
+      "signals":"tab_selected tab_changed tab_clicked tab_rmb_clicked tab_close_pressed tab_button_pressed tab_hovered"
+    },
+    "TabContainer":{
+      "constructible":true,
+      "properties":"tab_alignment tab_sizing current_tab tabs_position clip_tabs tabs_visible use_hidden_tabs_for_min_size tab_focus_mode deselect_enabled",
+      "methods":"set_current_tab get_current_tab get_tab_count get_previous_tab select_previous_available select_next_available set_tab_title get_tab_title set_tab_tooltip get_tab_tooltip set_tab_icon get_tab_icon set_tab_icon_max_width get_tab_icon_max_width set_tab_button_icon get_tab_button_icon set_tab_disabled is_tab_disabled set_tab_hidden is_tab_hidden set_tab_metadata get_tab_metadata get_tab_idx_at_point set_tab_alignment get_tab_alignment set_tab_sizing get_tab_sizing set_clip_tabs get_clip_tabs set_deselect_enabled get_deselect_enabled get_current_tab_control get_tab_bar get_tab_control get_tab_idx_from_control set_tabs_position get_tabs_position set_tabs_visible are_tabs_visible set_use_hidden_tabs_for_min_size get_use_hidden_tabs_for_min_size set_tab_focus_mode get_tab_focus_mode",
+      "signals":"tab_changed tab_clicked tab_hovered tab_selected tab_button_pressed"
+    }
+  },
+  "limits":["Left-to-right tab strips and panels with pointer and keyboard selection. No cross-container drag, popup menus or localized text directions."]
+}

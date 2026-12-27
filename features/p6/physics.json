@@ -1,0 +1,13 @@
+{
+  "id":"physics",
+  "types":{
+    "PhysicsBody2D":{"methods":"test_move get_gravity add_collision_exception_with remove_collision_exception_with get_collision_exceptions"},
+    "StaticBody2D":{
+      "constructible":true,
+      "properties":"physics_material_override constant_linear_velocity constant_angular_velocity",
+      "methods":"set_constant_linear_velocity set_constant_angular_velocity get_constant_linear_velocity get_constant_angular_velocity set_physics_material_override get_physics_material_override"
+    },
+    "CircleShape2D":{"constructible":true},
+    "KinematicCollision2D":{"constructible":true,"methods":"get_collider_id get_collider_rid"}
+  }
+}

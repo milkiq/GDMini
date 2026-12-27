@@ -114,6 +114,8 @@ def spatial_links(raw, rows):
             bound = _candidates(events, i, keys) if literal is None else None
             if bound and bound[0] == 'literal':
                 literal = next(iter(bound[1]))
+            if usage == 'load' and isinstance(literal, str) and literal.startswith('user://') and literal.endswith('.tres'):
+                continue
             if usage == 'exists':
                 if literal is not None:
                     probes.add(literal)

@@ -2,8 +2,9 @@
 import math
 from source import check
 
-KINDS = ('CircleShape2D', 'CapsuleShape2D', 'SegmentShape2D')
-BODIES = ('StaticBody2D', 'CharacterBody2D')
+KINDS = ('CircleShape2D','CapsuleShape2D','SegmentShape2D','ConvexPolygonShape2D','ConcavePolygonShape2D',
+         'WorldBoundaryShape2D','SeparationRayShape2D')
+BODIES = ('StaticBody2D', 'AnimatableBody2D', 'CharacterBody2D', 'RigidBody2D')
 
 
 def _number(v):
@@ -62,6 +63,42 @@ def _contour(data, loc, raw):
 def validate(path, spec, raw, reg):
     kind = spec['kind']
     check(spec.get('dependencies') == [], 'SHAPE_DEPENDENCIES', path, kind)
+    if kind == 'PhysicsMaterial':
+        check(all(_number(spec.get(k)) and 0 <= spec[k] <= 1 for k in ('friction', 'bounce')) and
+              all(type(spec.get(k)) is bool for k in ('rough', 'absorbent')),
+              'PHYSICS_MATERIAL', path, 'expected bounded coefficients and boolean flags')
+        return
+    if kind == 'SeparationRayShape2D':
+        check(_number(spec.get('length')) and type(spec.get('slide_on_slope')) is bool,
+              'SHAPE_SIZE',path,'expected a finite separation ray length and boolean slide flag')
+        return
+    if kind == 'WorldBoundaryShape2D':
+        axis = spec.get('normal')
+        check(isinstance(axis,list) and len(axis)==2 and all(map(_number,axis))
+              and sum(x*x for x in axis)>=1e-10 and _number(spec.get('distance')),
+              'SHAPE_SIZE',path,'expected a nonzero boundary normal and finite distance')
+        return
+    if kind == 'ConcavePolygonShape2D':
+        segments=spec.get('segments')
+        check(isinstance(segments,list) and len(segments)%2==0 and
+              all(isinstance(p,list) and len(p)==2 and all(map(_number,p)) for p in segments) and
+              all(a!=b for a,b in zip(segments[::2],segments[1::2])),
+              'SHAPE_SIZE',path,'pairs of distinct segment endpoints required')
+        return
+    if kind == 'ConvexPolygonShape2D':
+        points=spec.get('points')
+        check(type(points) is list and len(points)>=3 and
+              all(type(p) is list and len(p)==2 and all(map(_number,p)) for p in points)
+              and len({tuple(p) for p in points})==len(points),
+              'SHAPE_SIZE',path,'expected at least three distinct vertices')
+        signs=set()
+        for a,b in zip(points,points[1:]+points[:1]):
+            for p in points:
+                side=(b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0])
+                if side:signs.add(side>0)
+            check(len(signs)<=1,'SHAPE_SIZE',path,'nonconvex contour')
+        check(signs,'SHAPE_SIZE',path,'degenerate contour')
+        return
     if kind == 'SegmentShape2D':
         a, b = spec.get('a'), spec.get('b')
         check(all(type(p) is list and len(p) == 2 and all(map(_number, p)) for p in (a,b)) and a != b,
@@ -75,7 +112,17 @@ def validate(path, spec, raw, reg):
 
 def factory(path, spec, imp, q):
     kind = spec['kind']
-    if kind == 'SegmentShape2D':
+    if kind == 'PhysicsMaterial':
+        args = [q(spec[k]) for k in ('friction','bounce','rough','absorbent')]
+    elif kind in ('ConvexPolygonShape2D','ConcavePolygonShape2D'):
+        points=spec['segments' if kind=='ConcavePolygonShape2D' else 'points']
+        vectors=['new '+imp('Vector2')+'('+','.join(map(q,p))+')' for p in points]
+        args=['['+','.join(vectors)+']']
+    elif kind == 'SeparationRayShape2D':
+        args = [q(spec['length']),q(spec['slide_on_slope'])]
+    elif kind == 'WorldBoundaryShape2D':
+        args = ['new ' + imp('Vector2') + '(' + ','.join(map(q,spec['normal'])) + ')',q(spec['distance'])]
+    elif kind == 'SegmentShape2D':
         args = ['new ' + imp('Vector2') + '(' + ','.join(map(q, spec[k])) + ')' for k in ('a','b')]
     else:
         args = [q(spec['radius'])]
@@ -86,19 +133,33 @@ def factory(path, spec, imp, q):
 
 def validate_node(node, raw, parent, reg):
     kind, loc, props = node['type'], node['source'], dict(node['props'])
+    if kind in ('CollisionShape2D','CollisionPolygon2D'):
+        direction=props.get('one_way_collision_direction',{'k':'Vector2','v':[0,1]})
+        margin=props.get('one_way_collision_margin',1)
+        check(type(props.get('one_way_collision',False)) is bool and _number(margin) and margin>=0 and
+              isinstance(direction,dict) and direction.get('k')=='Vector2' and type(direction.get('v')) is list and
+              len(direction['v'])==2 and all(map(_number,direction['v'])) and any(direction['v']),
+              'SHAPE_ONE_WAY',loc,'expected a non-negative margin and non-zero direction')
     if kind == 'CollisionPolygon2D':
         check(parent and parent['type'] in (*BODIES, 'Area2D'), 'SHAPE_OWNER', loc, kind,
-              'direct Area2D, CharacterBody2D or StaticBody2D child required')
-        check(type(props.get('build_mode', 0)) is int and props.get('build_mode', 0) == 0,
-              'POLYGON_MODE', loc, 'only BUILD_SOLIDS is supported')
-        check(not props.get('one_way_collision'), 'SHAPE_ONE_WAY', loc, 'one_way_collision')
-        _contour(props.get('polygon'), loc, raw)
+              'direct Area2D or PhysicsBody2D child required')
+        mode=props.get('build_mode',0)
+        check(type(mode) is int and mode in (0,1),'POLYGON_MODE',loc,'invalid collision polygon build mode')
+        if mode:
+            reg.feature('concave_segments',loc)
+            data=props.get('polygon')
+            check(isinstance(data,dict) and data.get('k')=='Data' and isinstance(data.get('v'),dict),
+                  'POLYGON_DATA',loc,'expected segment contour')
+            points=data['v'].get('points')
+            check(isinstance(points,list) and len(points)>=2 and
+                  all(isinstance(p,list) and len(p)==2 and all(map(_number,p)) for p in points)
+                  and all(a!=b for a,b in zip(points,points[1:])),'POLYGON_POINTS',loc,'invalid segment chain')
+        else:_contour(props.get('polygon'), loc, raw)
     elif kind == 'CollisionShape2D':
         check(parent and parent['type'] in (*BODIES, 'Area2D'), 'SHAPE_OWNER', loc, kind,
-              'direct Area2D, CharacterBody2D or StaticBody2D child required')
+              'direct Area2D or PhysicsBody2D child required')
         if parent['type'] in BODIES:
             reg.feature('physics', loc)
-        check(not props.get('one_way_collision'), 'SHAPE_ONE_WAY', loc, 'one_way_collision')
         shape = props.get('shape')
         if isinstance(shape, dict) and shape.get('k') in ('CircleShape2D','CapsuleShape2D'):
             path = shape.get('path')
@@ -128,9 +189,36 @@ def validate_node(node, raw, parent, reg):
             v = props['up_direction']
             check(isinstance(v, dict) and v.get('k') == 'Vector2' and
                   all(_number(n) for n in v['v']) and any(v['v']), 'MOTION_PARAMETER', loc, 'up_direction')
+    if kind == 'Area2D':
+        for key in ('gravity_space_override','linear_damp_space_override','angular_damp_space_override'):
+            value = props.get(key,0)
+            check(type(value) is int and 0 <= value <= 4,'AREA_OVERRIDE',loc,key)
+        for key in ('gravity','gravity_point_unit_distance','priority','linear_damp','angular_damp'):
+            if key in props:
+                check(_number(props[key]),'AREA_PARAMETER',loc,key)
+    if kind in BODIES or kind == 'Area2D':
+        priority = props.get('collision_priority', 1.0)
+        check(_number(priority) and priority > 0, 'COLLISION_PRIORITY', loc, 'expected a positive collision priority')
+        disable = props.get('disable_mode', 0)
+        check(type(disable) is int and 0 <= disable <= 2,'COLLISION_DISABLE_MODE',loc,'invalid collision disable mode')
     if kind in BODIES:
-        check(props.get('collision_priority', 1.0) == 1.0, 'COLLISION_PRIORITY', loc, 'collision_priority')
-        if kind == 'StaticBody2D':
-            velocity = props.get('constant_linear_velocity', {})
-            check(not props.get('constant_angular_velocity') and not any(velocity.get('v', [])),
-                  'MOVING_PLATFORM', loc, 'nonzero static surface velocity')
+        if kind in ('StaticBody2D','AnimatableBody2D'):
+            velocity = props.get('constant_linear_velocity', {'k':'Vector2','v':[0,0]})
+            check(isinstance(velocity,dict) and velocity.get('k')=='Vector2' and
+                  type(velocity.get('v')) is list and len(velocity['v'])==2 and all(map(_number,velocity['v'])) and
+                  _number(props.get('constant_angular_velocity',0)), 'MOVING_PLATFORM', loc, 'finite surface velocity required')
+        if kind == 'RigidBody2D':
+            for key in ('mass','inertia','linear_damp','angular_damp','max_contacts_reported'):
+                if key in props:
+                    check(_number(props[key]) and (props[key]>0 if key=='mass' else props[key]>=0),
+                          'RIGID_PARAMETER',loc,key)
+            for key,limit in (('continuous_cd',2),('freeze_mode',1),('linear_damp_mode',1),
+                              ('angular_damp_mode',1),('center_of_mass_mode',1)):
+                if key in props:
+                    check(type(props[key]) is int and 0<=props[key]<=limit,'RIGID_PARAMETER',loc,key)
+        material=props.get('physics_material_override')
+        if material is not None:
+            check(isinstance(material,dict) and material.get('k')=='PhysicsMaterial' and
+                  raw.get('catalog',{}).get(material.get('path'),{}).get('kind')=='PhysicsMaterial',
+                  'PHYSICS_MATERIAL',loc,'invalid material resource')
+            reg.use('PhysicsMaterial',loc)

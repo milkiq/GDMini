@@ -1,0 +1,17 @@
+{
+  "id":"webrtc",
+  "depends":["packet_peer","signals"],
+  "types":{
+    "WebRTCPeerConnection":{
+      "constructible":true,
+      "methods":"initialize create_data_channel create_offer set_local_description set_remote_description add_ice_candidate poll close get_connection_state get_gathering_state get_signaling_state",
+      "signals":"session_description_created ice_candidate_created data_channel_received"
+    },
+    "WebRTCDataChannel":{
+      "abstract":true,
+      "properties":"write_mode",
+      "methods":"poll close was_string_packet set_write_mode get_write_mode get_ready_state get_label is_ordered get_id get_max_packet_life_time get_max_retransmits get_protocol is_negotiated get_buffered_amount"
+    }
+  },
+  "limits":["Data channels only. Requires RTCPeerConnection on the host. Applications exchange SDP and ICE candidates. No built-in signaling service or access to media devices."]
+}

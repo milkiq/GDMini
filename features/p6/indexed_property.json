@@ -1,0 +1,12 @@
+{
+  "id":"indexed_property",
+  "depends":["group_actions","scripts","resource_info"],
+  "types":{},
+  "members":{
+    "Object.get_indexed":"indexed_property",
+    "Object.set_indexed":"indexed_property",
+    "Node.has_node_and_resource":"indexed_property",
+    "Node.get_node_and_resource":"indexed_property"
+  },
+  "limits":["Properties in the game property allowlist, linked script fields, dictionary keys, vectors, rectangles and color components. No arbitrary runtime reflection."]
+}

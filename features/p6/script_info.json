@@ -1,0 +1,14 @@
+{
+  "id":"script_info",
+  "depends":["scripts"],
+  "types":{},
+  "members":{
+    "Script.get_base_script":"script_info",
+    "Script.is_tool":"script_info",
+    "Script.is_abstract":"script_info",
+    "Script.can_instantiate":"script_info",
+    "Script.instance_has":"script_info",
+    "Script.has_script_method":"script_info",
+    "Script.has_script_signal":"script_info"
+  }
+}

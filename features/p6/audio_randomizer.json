@@ -1,0 +1,10 @@
+{
+  "id":"audio_randomizer",
+  "depends":["audio_playback","random"],
+  "types":{
+    "AudioStreamRandomizer":{"constructible":true,
+      "properties":"playback_mode random_pitch random_pitch_semitones random_volume_offset_db streams_count",
+      "methods":"add_stream move_stream remove_stream set_stream get_stream set_stream_probability_weight get_stream_probability_weight set_streams_count get_streams_count set_random_pitch get_random_pitch set_random_pitch_semitones get_random_pitch_semitones set_random_volume_offset_db get_random_volume_offset_db set_playback_mode get_playback_mode"}
+  },
+  "limits":["Weighted and sequential selection share history per resource. Audio streams cannot contain cycles."]
+}

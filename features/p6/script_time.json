@@ -1,6 +1,22 @@
 {
   "id":"script_time",
-  "depends":["script_services"],
-  "types":{"Time":{"abstract":true,"methods":"get_ticks_msec get_date_dict_from_system"}},
-  "members":{"Time.get_date_dict_from_system":"collections"}
+  "depends":[
+    "script_services"
+  ],
+  "types":{
+    "Time":{
+      "abstract":true,
+      "methods":"get_datetime_dict_from_unix_time get_date_dict_from_unix_time get_time_dict_from_unix_time get_datetime_string_from_unix_time get_date_string_from_unix_time get_time_string_from_unix_time get_datetime_dict_from_datetime_string get_datetime_string_from_datetime_dict get_unix_time_from_datetime_dict get_unix_time_from_datetime_string get_offset_string_from_offset_minutes get_datetime_dict_from_system get_date_dict_from_system get_time_dict_from_system get_datetime_string_from_system get_date_string_from_system get_time_string_from_system get_time_zone_from_system get_unix_time_from_system get_ticks_msec get_ticks_usec"
+    }
+  },
+  "members":{
+    "Time.get_datetime_dict_from_unix_time":"collections",
+    "Time.get_date_dict_from_unix_time":"collections",
+    "Time.get_time_dict_from_unix_time":"collections",
+    "Time.get_datetime_dict_from_datetime_string":"collections",
+    "Time.get_datetime_dict_from_system":"collections",
+    "Time.get_date_dict_from_system":"collections",
+    "Time.get_time_dict_from_system":"collections",
+    "Time.get_time_zone_from_system":"collections"
+  }
 }

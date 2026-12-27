@@ -1,0 +1,12 @@
+{
+  "id":"collision_priority",
+  "depends":["areas"],
+  "types":{},
+  "members":{
+    "CollisionObject2D.collision_priority":"collision_priority",
+    "CollisionObject2D.set_collision_priority":"collision_priority",
+    "CollisionObject2D.get_collision_priority":"collision_priority",
+    "PhysicsServer2D.body_set_collision_priority":"collision_priority",
+    "PhysicsServer2D.body_get_collision_priority":"collision_priority"
+  }
+}

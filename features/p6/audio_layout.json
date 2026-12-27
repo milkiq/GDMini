@@ -1,0 +1,6 @@
+{
+  "id":"audio_layout",
+  "depends":["resources"],
+  "types":{"AudioBusLayout":{"constructible":true}},
+  "limits":["Shared project resources and in-memory snapshots. Effect resources retain identity across snapshots."]
+}

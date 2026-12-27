@@ -1,0 +1,38 @@
+{
+  "id": "tile_metadata",
+  "depends": [
+    "tiles"
+  ],
+  "types": {},
+  "members": {
+    "TileData.y_sort_origin": "tile_metadata",
+    "TileData.probability": "tile_metadata",
+    "TileData.terrain_set": "tile_metadata",
+    "TileData.terrain": "tile_metadata",
+    "TileData.get_y_sort_origin": "tile_metadata",
+    "TileData.get_probability": "tile_metadata",
+    "TileData.get_terrain_set": "tile_metadata",
+    "TileData.get_terrain": "tile_metadata",
+    "TileData.get_terrain_peering_bit": "tile_metadata",
+    "TileData.is_valid_terrain_peering_bit": "tile_metadata",
+    "TileData.get_custom_data": "tile_metadata",
+    "TileData.has_custom_data": "tile_metadata",
+    "TileData.get_custom_data_by_layer_id": "tile_metadata",
+    "TileData.get_collision_polygons_count": "tile_metadata",
+    "TileData.get_collision_polygon_points": "tile_metadata",
+    "TileData.is_collision_polygon_one_way": "tile_metadata",
+    "TileData.get_collision_polygon_one_way_margin": "tile_metadata",
+    "TileData.get_constant_linear_velocity": "tile_metadata",
+    "TileData.get_constant_angular_velocity": "tile_metadata",
+    "TileSet.get_custom_data_layers_count": "tile_metadata",
+    "TileSet.get_custom_data_layer_name": "tile_metadata",
+    "TileSet.get_custom_data_layer_type": "tile_metadata",
+    "TileSet.has_custom_data_layer_by_name": "tile_metadata",
+    "TileSet.get_custom_data_layer_by_name": "tile_metadata",
+    "TileSet.get_terrain_sets_count": "tile_metadata",
+    "TileSet.get_terrain_set_mode": "tile_metadata",
+    "TileSet.get_terrains_count": "tile_metadata",
+    "TileSet.get_terrain_name": "tile_metadata",
+    "TileSet.get_terrain_color": "tile_metadata"
+  }
+}

@@ -31,7 +31,7 @@ export class WholeSprite2D extends Node2D {
   anchorRect(){return this.get_rect()}
   drawCommands(transform:Affine,out:DrawCommand[]){
     const t=this.texture
-    if(t)out.push({kind:'image',transform,texture:t,offset:this[wholeOrigin](t.width,t.height),
+    if(t&&t.width&&t.height)out.push({kind:'image',transform,texture:t,offset:this[wholeOrigin](t.width,t.height),
                    flipH:this.flip_h,flipV:this.flip_v})
   }
 }
@@ -42,7 +42,7 @@ export class Sprite2D extends WholeSprite2D {
   #columns=1
   #rows=1
   #frame=0
-  #sheetCache?:{t:Texture;cols:number;rows:number;frame:number;reg:boolean;rect:Rect2;clip:boolean;
+  #sheetCache?:{t:Texture;w:number;h:number;src:Texture['source'];cols:number;rows:number;frame:number;reg:boolean;rect:Rect2;clip:boolean;
     offset:Vector2;centered:boolean;snap:boolean;texture:Texture;drawOffset:Vector2}
   region_enabled=false
   region_rect=new Rect2()
@@ -93,7 +93,7 @@ export class Sprite2D extends WholeSprite2D {
   }
   override drawCommands(transform:Affine,out:DrawCommand[]){
     const t=this.texture
-    if(!t)return
+    if(!t||!t.width||!t.height)return
     if(!this.region_enabled&&this.#columns===1&&this.#rows===1){
       out.push({kind:'image',transform,texture:t,offset:this[wholeOrigin](Math.trunc(t.width),Math.trunc(t.height)),
                 flipH:this.flip_h,flipV:this.flip_v})
@@ -102,7 +102,8 @@ export class Sprite2D extends WholeSprite2D {
     const snap=!!(this.is_inside_tree()&&this.get_tree().viewport?.snap)
     const clip=this.region_enabled&&this.region_filter_clip_enabled
     const c=this.#sheetCache
-    if(c&&c.t===t&&c.cols===this.#columns&&c.rows===this.#rows&&c.frame===this.#frame&&
+    if(c&&c.t===t&&c.texture.asset===t.asset&&c.w===t.width&&c.h===t.height&&c.src===t.source&&
+       c.cols===this.#columns&&c.rows===this.#rows&&c.frame===this.#frame&&
        c.reg===this.region_enabled&&(!this.region_enabled||c.rect===this.region_rect)&&c.clip===clip&&
        c.offset===this.offset&&c.centered===this.centered&&c.snap===snap){
       out.push({kind:'image',transform,texture:c.texture,offset:c.drawOffset,flipH:this.flip_h,flipV:this.flip_v})
@@ -114,11 +115,23 @@ export class Sprite2D extends WholeSprite2D {
     const y=(box?.position.y??0)+Math.floor(this.#frame/this.#columns)*height
     const texture=cropSprite(t,x,y,width,height,clip)
     const drawOffset=spriteOrigin(this.offset,new Vector2(width,height),this.centered,snap)
-    this.#sheetCache={t,cols:this.#columns,rows:this.#rows,frame:this.#frame,reg:this.region_enabled,
+    this.#sheetCache={t,w:t.width,h:t.height,src:t.source,cols:this.#columns,rows:this.#rows,frame:this.#frame,reg:this.region_enabled,
       rect:this.region_rect,clip,offset:this.offset,centered:this.centered,snap,texture,drawOffset}
     out.push({kind:'image',transform,texture,offset:drawOffset,flipH:this.flip_h,flipV:this.flip_v})
   }
   set_texture(t:Texture|null){this.texture=t}
+  is_pixel_opaque(point:Vector2){
+    const t=this.texture
+    if(!t||!t.width||!t.height)return false
+    const box=this.region_enabled?this.region_rect:null
+    const width=(box?.size.x??t.width)/this.#columns,height=(box?.size.y??t.height)/this.#rows
+    if(width<=0||height<=0)return false
+    const origin=this[wholeOrigin](width,height),u=point.x-origin.x,v=point.y-origin.y
+    if(u<0||v<0||u>=width||v>=height)return false
+    const x=(box?.position.x??0)+(this.#frame%this.#columns)*width+(this.flip_h?width-u:u)
+    const y=(box?.position.y??0)+Math.floor(this.#frame/this.#columns)*height+(this.flip_v?height-v:v)
+    return t.opaqueAt?.(Math.min(t.width-1,Math.floor(x)),Math.min(t.height-1,Math.floor(y)))??true
+  }
   get_texture(){return this.texture}
   set_frame(i:number){this.frame=i}
   get_frame(){return this.frame}

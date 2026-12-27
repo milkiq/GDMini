@@ -1,0 +1,6 @@
+{
+  "id":"tween_values",
+  "depends":["tween"],
+  "types":{},
+  "limits":["Only linked value types and validated component paths are interpolated."]
+}

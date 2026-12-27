@@ -1,0 +1,13 @@
+{
+  "id":"json",
+  "depends":["resources"],
+  "types":{
+    "JSON":{
+      "constructible":true,
+      "statics":"parse_string stringify from_native to_native",
+      "methods":"parse get_data set_data get_error_line get_error_message get_parsed_text",
+      "properties":"data"
+    }
+  },
+  "members":{"JSON.from_native":"json_native","JSON.to_native":"json_native"}
+}

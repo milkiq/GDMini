@@ -1,0 +1,21 @@
+[gd_scene format=3]
+
+[ext_resource type="TileSet" path="res://tiles.tres" id="1"]
+[ext_resource type="Script" path="res://layer.gd" id="2"]
+
+[sub_resource type="RectangleShape2D" id="foot"]
+size = Vector2(2, 2)
+
+[node name="Board" type="TileMapLayer"]
+texture_filter = 1
+tile_set = ExtResource("1")
+physics_quadrant_size = 1
+script = ExtResource("2")
+
+[node name="Actor" type="CharacterBody2D" parent="."]
+position = Vector2(6, 62)
+collision_layer = 2
+collision_mask = 8
+
+[node name="Foot" type="CollisionShape2D" parent="Actor"]
+shape = SubResource("foot")

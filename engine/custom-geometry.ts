@@ -1,8 +1,7 @@
 import {Color,Vector2,vectorDot} from './value.js'
-import type {DrawCommand,Affine} from './ports.js'
+import type {DrawBuffer} from './custom-replay.js'
 import {lineMesh} from './line-mesh.js'
 
-export type DrawBuffer={transform:Affine;commands:DrawCommand[]}
 const solid=/* @__PURE__ */new Color(1,1,1)
 const clear=/* @__PURE__ */new Color(1,1,1,0)
 const fullTurn=Math.PI*2

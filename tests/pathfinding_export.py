@@ -31,7 +31,7 @@ def reject(raw, trace):
         'float-index': 'ARRAY_INDEX',
         'wrong-element': 'ARRAY_INDEX',
         'method-signature': 'SIGNATURE',
-        'jumping': 'MISSING_PROPERTY',
+        'graph-filter': 'MISSING_PROPERTY',
         'pathfinding': 'MODULE_DISABLED',
         'variants': 'MODULE_DISABLED',
     }
@@ -44,9 +44,8 @@ def reject(raw, trace):
         access = next(e for e in ready if e['op'] == 'write_get')
         disabled = ()
         if case == 'not-allowlisted':
-            # Node2D.new() is now a supported script constructor. Use a real
-            # linked Node subclass whose construction is still scene-only.
-            identity['native_type'] = constructor['target']['t'] = 'Camera2D'
+            # A top-level native Window must be created by the host.
+            identity['native_type'] = constructor['target']['t'] = 'Window'
         elif case == 'wrong-result':
             constructor['target']['t'] = 'Node2D'
         elif case == 'with-argument':
@@ -62,9 +61,11 @@ def reject(raw, trace):
             method = next(e['method'] for e in ready if isinstance(e.get('method'), dict)
                           and e['method']['name'] == 'get_id_path')
             method['signature'] += 1
-        elif case == 'jumping':
+        elif case == 'graph-filter':
+            # The former jumping_enabled negative is a positive route suite
+            # now. Neighbor filtering belongs to AStar2D, not AStarGrid2D.
             prop = next(e for e in ready if e['op'] == 'write_set_named' and e['name'] == 'diagonal_mode')
-            prop['name'] = 'jumping_enabled'
+            prop['name'] = 'neighbor_filter_enabled'
         else:
             disabled = (case,)
         try:

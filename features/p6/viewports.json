@@ -2,13 +2,18 @@
   "id":"viewports",
   "depends":["project","canvas"],
   "types":{
-    "Viewport":{"abstract":true,
-      "properties":"disable_3d transparent_bg handle_input_locally msaa_2d physics_object_picking physics_object_picking_sort physics_object_picking_first_only",
+    "Viewport":{"abstract":true,"readonly":"world_2d",
+      "properties":"canvas_cull_mask disable_3d transparent_bg handle_input_locally msaa_2d physics_object_picking physics_object_picking_sort physics_object_picking_first_only",
       "signals":"size_changed gui_focus_changed",
-      "methods":"get_visible_rect get_final_transform get_canvas_transform get_mouse_position get_camera_2d set_input_as_handled is_input_handled gui_get_focus_owner gui_release_focus"},
-    "Window":{"readonly":"size","properties":"position","methods":"get_size get_position set_position"}
+      "methods":"get_canvas_cull_mask set_canvas_cull_mask get_canvas_cull_mask_bit set_canvas_cull_mask_bit get_world_2d find_world_2d get_visible_rect get_final_transform get_canvas_transform get_mouse_position get_camera_2d set_input_as_handled is_input_handled gui_get_focus_owner gui_release_focus"},
+    "Window":{
+      "readonly":"size mode current_screen","properties":"position",
+      "methods":"get_size get_position set_position get_window_id get_current_screen get_mode has_focus can_draw is_maximize_allowed is_embedded get_position_with_decorations get_size_with_decorations",
+      "signals":"window_input focus_entered focus_exited mouse_entered mouse_exited dpi_changed"
+    }
   },
   "members":{
+    "Window.window_input":"window_input",
     "Node.get_viewport":"viewports","Node.get_window":"viewports","SceneTree.root":"viewports","SceneTree.get_root":"viewports"
   }
 }

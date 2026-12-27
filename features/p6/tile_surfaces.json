@@ -1,0 +1,6 @@
+{
+  "id":"tile_surfaces",
+  "depends":["tile_metadata","tile_bodies"],
+  "types":{},
+  "limits":["Per-polygon one-way flags and per-layer constant surface velocities for orthogonal tilemaps."]
+}

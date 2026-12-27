@@ -1,0 +1,15 @@
+{
+  "id":"group_actions",
+  "depends":[
+    "node_groups",
+    "script_services"
+  ],
+  "types":{},
+  "members":{
+    "Node.propagate_call":"group_actions",
+    "SceneTree.call_group":"group_actions",
+    "SceneTree.call_group_flags":"group_actions",
+    "SceneTree.set_group":"group_actions",
+    "SceneTree.set_group_flags":"group_actions"
+  }
+}

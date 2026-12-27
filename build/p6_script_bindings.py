@@ -3,13 +3,11 @@ from source import check
 from registry import symbol,DANGEROUS
 from p6_script_calls import metadata,check_arguments
 
-SETTINGS={'display/window/size/viewport_width':'int','display/window/size/viewport_height':'int',
-          'physics/common/physics_ticks_per_second':'int','physics/common/physics_jitter_fix':'float',
-          'physics/common/physics_interpolation':'bool',
-          'internationalization/locale/translations':'PackedStringArray'}
+from project_values import SETTINGS
 
 def singleton_call(reg,path,owner,method,args,where,extra):
-    if owner=='ProjectSettings' and method in ('get_setting','has_setting'):
+    if owner=='ProjectSettings' and method in ('get_setting','has_setting','get_setting_with_override',
+                                                'get_setting_with_override_and_custom_features'):
         key=args[0]
         check(key['kind']=='literal' and key['type'] in ('String','StringName') and (
                 key['value'] in SETTINGS or key['value'] in reg.resource_settings),
@@ -132,9 +130,13 @@ def service(reg,path,base,method,args,where,extra):
         arity=reg.signal(owner,name,where)
         if method=='emit_signal':
             check(len(args)==arity+1,'SIGNAL_ARGS',where,name)
+        elif method in ('has_connections','get_signal_connection_list'):
+            check(len(args)==1,'SIGNAL_ARGS',where,name)
+        elif method in ('disconnect','is_connected'):
+            check(len(args)==2 and args[1]['type']=='Callable','CONNECTION_METHOD',where,name)
         else:
             check(len(args)==2 or len(args)==3 and args[2]['kind']=='literal' and
-                  args[2]['type']=='int' and 0<=args[2]['value']<=7,'CONNECTION_FLAGS',where,name)
+                  args[2]['type']=='int' and 0<=args[2]['value']<=15,'CONNECTION_FLAGS',where,name)
             meta=metadata(args[1],reg,path)
             check(meta and len(meta['callable_params'])==arity,'CONNECTION_METHOD',where,name)
             extra['signal_target']=meta['callable_name']

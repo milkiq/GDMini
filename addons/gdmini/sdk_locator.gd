@@ -71,7 +71,7 @@ static func _find_recorder_in(path: String) -> String:
 # 1. Embedded <sdk>/bin/
 # 2. EditorSettings gdmini/paths/recorder_dir
 # 3. GDMINI_RECORDER environment variable
-# 4. <sdk>/.local/recorders/4.8-p6-v6-spatial (dev repo fallback)
+# 4. Locked Web Recorder, then the previous spatial build (dev repo fallback)
 static func resolve_recorder() -> Dictionary:
     var root := resolve_sdk_root()
     if not root.is_empty():
@@ -87,9 +87,10 @@ static func resolve_recorder() -> Dictionary:
     if not env_bin.is_empty():
         return {"path": env_bin, "source": "环境变量 GDMINI_RECORDER"}
     if not root.is_empty():
-        var dev_bin := _find_recorder_in(root.path_join(".local/recorders/4.8-p6-v6-spatial"))
-        if not dev_bin.is_empty():
-            return {"path": dev_bin, "source": "开发仓库 (.local)"}
+        for folder in ["4.8-p6-v6-web-projection", "4.8-p6-v6-spatial"]:
+            var dev_bin := _find_recorder_in(root.path_join(".local/recorders").path_join(folder))
+            if not dev_bin.is_empty():
+                return {"path": dev_bin, "source": "开发仓库 (.local)"}
     return {"path": "", "source": "未找到"}
 
 static func godot_exe() -> String:

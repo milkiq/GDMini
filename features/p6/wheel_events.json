@@ -1,0 +1,11 @@
+{
+  "types":{},
+  "id":"wheel_events",
+  "depends":["mouse_input"],
+  "members":{
+    "InputEventMouseButton.button_index":"wheel_events",
+    "InputEventMouseButton.get_button_index":"wheel_events",
+    "InputEventMouseButton.factor":"wheel_events",
+    "InputEventMouseButton.get_factor":"wheel_events"
+  }
+}

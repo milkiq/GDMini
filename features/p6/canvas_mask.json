@@ -1,0 +1,19 @@
+{
+  "id": "canvas_mask",
+  "depends": [
+    "canvas"
+  ],
+  "types": {},
+  "members": {
+    "CanvasItem.get_visibility_layer": "canvas_mask",
+    "CanvasItem.set_visibility_layer": "canvas_mask",
+    "CanvasItem.get_visibility_layer_bit": "canvas_mask",
+    "CanvasItem.set_visibility_layer_bit": "canvas_mask",
+    "CanvasItem.visibility_layer": "canvas_mask",
+    "Viewport.get_canvas_cull_mask": "canvas_mask",
+    "Viewport.set_canvas_cull_mask": "canvas_mask",
+    "Viewport.get_canvas_cull_mask_bit": "canvas_mask",
+    "Viewport.set_canvas_cull_mask_bit": "canvas_mask",
+    "Viewport.canvas_cull_mask": "canvas_mask"
+  }
+}

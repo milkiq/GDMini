@@ -1,0 +1,13 @@
+{
+  "id":"multiplayer_peer",
+  "depends":["packet_peer","signals"],
+  "types":{
+    "MultiplayerPeer":{
+      "abstract":true,
+      "properties":"refuse_new_connections transfer_mode transfer_channel",
+      "methods":"set_transfer_channel get_transfer_channel set_transfer_mode get_transfer_mode set_target_peer get_packet_peer get_packet_channel get_packet_mode poll close disconnect_peer get_connection_status get_unique_id generate_unique_id set_refuse_new_connections is_refusing_new_connections is_server_relay_supported",
+      "signals":"peer_connected peer_disconnected"
+    },
+    "OfflineMultiplayerPeer":{"constructible":true}
+  }
+}

@@ -1,7 +1,10 @@
 import {Color,Vector2,Rect2} from '../value.js'
+import {canvasAccess,canvasMaskAccess} from '../accessors.js'
+declare const GDMINI_CANVAS_ACCESS:boolean
+declare const GDMINI_CANVAS_MASK:boolean
 import {Node,childrenOf,entered,reparentPose} from '../tree.js'
 import {Signal} from '../object.js'
-import {Transform2D,local,compose,transformPoint,inverse,identity,bounds} from '../affine.js'
+import {Transform2D,local,compose,transformPoint,inverse,identity,bounds,moveLocal,angleToPoint,realPose,compose32} from '../affine.js'
 import type {Affine,PointerEvent2D} from '../ports.js'
 import type {Style,Theme} from './resources.js'
 import {SpatialNode,SpatialWindow} from './nodes.js'
@@ -35,6 +38,27 @@ export class CanvasNode extends SpatialNode {
   mouse_behavior_recursive=0
   z_index=0
   z_as_relative=true
+  show_behind_parent=false
+  texture_filter=0
+  #layers=1
+  get visibility_layer(){return this.#layers}
+  set visibility_layer(value:number){this.#layers=value>>>0}
+  move_to_front(){this.get_parent()?.move_child(this,-1)}
+  get_canvas_layer_node(){
+    if(this.is_inside_tree())for(let p=this.get_parent();p&&!(p instanceof SpatialWindow);p=p.get_parent()){
+      if(p instanceof SpatialNode&&p.$kind==='CanvasLayer')return p
+    }
+    return null
+  }
+  get_canvas_transform(){return Transform2D.fromAffine(this.$world.viewport.canvasTransform)}
+  get_global_transform_with_canvas(){return this.get_canvas_transform().times(this.get_global_transform())}
+  get_viewport_transform(){
+    const view=this.get_viewport()
+    if(!view)return new Transform2D()
+    const final=view===this.$world.tree.root?this.$world.viewport.display?.matrix:undefined
+    return Transform2D.fromAffine(final??identity).times(this.get_canvas_transform())
+  }
+  get_screen_transform(){return this.is_inside_tree()?this.get_viewport_transform().times(this.get_global_transform()):new Transform2D()}
   scale=unit
   pivot_offset=zero
   pivot_offset_ratio=zero
@@ -127,15 +151,36 @@ export class CanvasNode extends SpatialNode {
   }
   get rotation_degrees(){return this.rotation/rad}
   set rotation_degrees(v:number){this.rotation=v*rad}
+  skew=0
+  top_level=false
+  get global_transform(){return this.get_global_transform()}
+  set global_transform(t:Transform2D){this.transform=Transform2D.fromAffine(this.$parentMatrix()).affine_inverse().times(t)}
+  to_global(point:Vector2){return this.global_transform.times(point)}
+  to_local(point:Vector2){return this.global_transform.affine_inverse().times(point)}
+  rotate(delta:number){this.rotation=Math.fround(this.rotation+Math.fround(delta))}
+  translate(offset:Vector2){this.position=this.position.plus(offset)}
+  move_local_x(delta:number,scaled=false){this.position=moveLocal(this.transform,0,delta,scaled)}
+  move_local_y(delta:number,scaled=false){this.position=moveLocal(this.transform,1,delta,scaled)}
+  global_translate(offset:Vector2){this.global_position=this.global_position.plus(offset)}
+  apply_scale(ratio:Vector2){this.scale=new Vector2(this.scale.x*ratio.x,this.scale.y*ratio.y)}
+  get_angle_to(point:Vector2){return angleToPoint(this.global_transform,this.scale,point)}
+  look_at(point:Vector2){this.rotate(this.get_angle_to(point))}
+  get_relative_transform_to_parent(parent:Node):Transform2D{
+    if(parent===this)return new Transform2D()
+    const p=this.get_parent()
+    if(!(p instanceof CanvasNode))return new Transform2D()
+    return p===parent?this.transform:p.get_relative_transform_to_parent(parent).times(this.transform)
+  }
   get global_position(){return this.get_global_transform().origin}
   set global_position(v:Vector2){this.position=transformPoint(inverse(this.$parentMatrix()),v)}
   get transform(){return this.get_transform()}
-  set transform(v:Transform2D){this.position=v.origin;this.rotation=v.get_rotation();this.scale=v.get_scale()}
+  set transform(v:Transform2D){this.position=v.origin;this.rotation=v.get_rotation();this.scale=v.get_scale();this.skew=v.get_skew()}
   $parentMatrix():Affine{
     const p=this.get_parent()
-    return p instanceof CanvasNode&&p.$kind!=='CanvasLayer'?p.get_global_transform().affine:identity
+    return !this.top_level&&p instanceof CanvasNode&&p.$kind!=='CanvasLayer'?p.get_global_transform().affine:identity
   }
   $local():Affine{
+    if(this.skew!==0)return realPose(this.position,this.rotation,this.scale,this.skew)
     const ratio=this.pivot_offset_ratio,sz=this.size
     const pivot=this.pivot_offset.plus(new Vector2(sz.x*ratio.x,sz.y*ratio.y))
     const base=local(this.position,this.rotation,this.scale,pivot)
@@ -145,7 +190,7 @@ export class CanvasNode extends SpatialNode {
       new Vector2(sz.x*anchor.x,sz.y*anchor.y)))
   }
   get_transform(){return Transform2D.fromAffine(this.$local())}
-  get_global_transform():Transform2D{return Transform2D.fromAffine(compose(this.$parentMatrix(),this.$local()))}
+  get_global_transform():Transform2D{return Transform2D.fromAffine(compose32(this.$parentMatrix(),this.$local()))}
   [reparentPose](){const origin=this.global_position;return ()=>{this.global_position=origin}}
   get_global_rect(){
     const [x,y,w,h]=bounds(this.get_global_transform().affine,this.size)
@@ -196,7 +241,7 @@ export class CanvasNode extends SpatialNode {
   $minimum(measured=false):Vector2{
     let size=this.custom_minimum_size
     if(this.$kind==='Label'||this.$kind==='Button'){
-      const fs=this.$constants.font_size??this.maximum_font_size??16, lines=this.text.split('\n')
+      const fs=this.$constants.font_size??this.maximum_font_size??16, lines=this.$displayText(this.text).split('\n')
       const w=Math.max(0,...lines.map(t=>this.$world.host.measure?.(t,fs)??t.length*fs*.63))
       size=max(size,new Vector2(this.resize_font_to_fit||this.autowrap_mode||this.clip_text?0:w,fs*1.2*lines.length))
     }else if(this.$kind==='TextureRect'&&!this.expand_mode&&this.texture)size=max(size,this.texture.get_size())
@@ -267,4 +312,9 @@ function arrange(root:Node){
 export function layout(root:Node){
   measure(root)
   arrange(root)
+}
+if(typeof GDMINI_CANVAS_ACCESS==='undefined'||GDMINI_CANVAS_ACCESS)canvasAccess(CanvasNode)
+if(typeof GDMINI_CANVAS_MASK==='undefined'||GDMINI_CANVAS_MASK){
+  canvasMaskAccess(CanvasNode,'visibility_layer')
+  canvasMaskAccess(SpatialWindow,'canvas_cull_mask')
 }

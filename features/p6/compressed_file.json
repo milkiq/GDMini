@@ -1,0 +1,9 @@
+{
+  "id":"compressed_file",
+  "depends":["user_storage"],
+  "types":{},
+  "members":{"FileAccess.open_compressed":"compressed_file"},
+  "limits":[
+    "GCPF with 4096-byte blocks in FastLZ, DEFLATE or GZIP mode. Read linked data or user saves. Writing is restricted to user:// and commits on close. Maximum 8 MiB uncompressed."
+  ]
+}

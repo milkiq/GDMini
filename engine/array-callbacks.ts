@@ -10,6 +10,27 @@ function invoke(items:List,fn:Fn,...values:unknown[]){
   if(items.length!==size)throw TypeError('Array size changed during callback')
   return result
 }
+export function arrayFindCustom(items:List,fn:Fn,from=0){
+  if(from<0)return -1
+  for(let i=from;i<items.length;i++)if(variantTruth(invoke(items,fn,items[i])))return i
+  return -1
+}
+export function arrayRFindCustom(items:List,fn:Fn,from=-1){
+  if(from< -items.length)from=-1
+  for(let i=Math.min(items.length-1,from<0?items.length+from:from);i>=0;i--)
+    if(variantTruth(invoke(items,fn,items[i])))return i
+  return -1
+}
+export function arrayBSearchCustom(items:List,value:unknown,fn:Fn,before=true){
+  let low=0,high=items.length
+  while(low<high){
+    const mid=low+Math.floor((high-low)/2)
+    const test=before?invoke(items,fn,items[mid],value):invoke(items,fn,value,items[mid])
+    if(variantTruth(test)===before)low=mid+1
+    else high=mid
+  }
+  return low
+}
 export function arrayAny(items:List,fn:Fn){
   for(const item of collectionArray(items))if(variantTruth(invoke(items,fn,item)))return true
   return false

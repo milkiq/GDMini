@@ -1,0 +1,15 @@
+{
+  "id":"shape_owners",
+  "depends":["areas","transform_2d"],
+  "types":{},
+  "members":{
+    "CollisionObject2D.get_shape_owners":"shape_owners",
+    "CollisionObject2D.shape_find_owner":"shape_owners",
+    "CollisionObject2D.shape_owner_get_transform":"shape_owners",
+    "CollisionObject2D.shape_owner_get_owner":"shape_owners",
+    "CollisionObject2D.is_shape_owner_disabled":"shape_owners",
+    "CollisionObject2D.shape_owner_get_shape_count":"shape_owners",
+    "CollisionObject2D.shape_owner_get_shape":"shape_owners",
+    "CollisionObject2D.shape_owner_get_shape_index":"shape_owners"
+  }
+}

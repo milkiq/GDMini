@@ -1,0 +1,10 @@
+{
+  "id":"audio_polyphonic",
+  "depends":["audio_playback"],
+  "types":{
+    "AudioStreamPolyphonic":{"constructible":true,"properties":"polyphony","methods":"set_polyphony get_polyphony"},
+    "AudioStreamPlaybackPolyphonic":{"abstract":true,
+      "methods":"play_stream set_stream_volume set_stream_pitch_scale is_stream_playing stop_stream"}
+  },
+  "limits":["Up to 128 voices per playback. Stop requests free slots at the next mix or player step."]
+}

@@ -1,0 +1,4 @@
+{
+  "id":"color_rect",
+  "types":{"ColorRect":{"constructible":true,"methods":"set_color get_color"}}
+}

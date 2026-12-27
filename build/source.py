@@ -74,11 +74,17 @@ def uses_focus(scene,compiled):
     # from the same member manifest as linking, never from game source text.
     focus=read(HOME/'features/p6/gui_focus.json')
     names={k.split('.',1)[1] for k in focus['members']}
+    # Some controls consume default actions even when the project never
+    # references focus properties or ui_* action names in a script.
+    automatic={kind for feature in ('ui_slider','ui_check','ui_line_edit','ui_text_edit','ui_scroll','ui_tabs','ui_option','ui_item_list')
+               for kind in read(HOME/'features/p6'/(feature+'.json'))['types']}
     for part in scene['scenes'].values():
+        if any(node.get('type') in automatic for node in part['nodes']):return True
         if any(k in names for node in part['nodes'] for k,_ in node['props']):return True
         if any(c.get('signal') in names for c in part.get('connections',())):return True
     for row in compiled:
         for op in row['events']:
+            if op['op']=='write_call' and op.get('function_name')=='new' and op.get('target',{}).get('t') in automatic:return True
             for value in (op.get('name'),op.get('method'),op.get('property'),op.get('constant')):
                 if isinstance(value,dict):value=value.get('name',value.get('v'))
                 if isinstance(value,str) and value in names:return True
@@ -175,6 +181,13 @@ def invoke(exe,project,user,args,env=None,*,plugin_shutdown=False,enabled_plugin
             detail+=' | '+' '.join(diagnostic.splitlines()[:3])
     if result.returncode:
         detail=f'exit={result.returncode} '+detail
+    if exe==TRACE and errors and not toolchain.verify_recorder(PIN,RECORDER):
+        for klass in ('WebSocketPeer','ZIPPacker','ZIPReader','JSONRPC','GridMap','CSGBox3D','CSGShape3D',
+                      'NavigationAgent3D','NavigationRegion3D','WebRTCPeerConnection','SceneMultiplayer'):
+            if any(klass in error for error in errors):
+                code='RECORDER_WEBSOCKET' if klass=='WebSocketPeer' else 'RECORDER_MODULE'
+                raise Unsupported(code,str(RECORDER),klass,
+                                  f'The legacy Recorder lacks {klass}. Install the pinned Web Recorder or full plugin.')
     check(result.returncode==0 and not errors,'FRONTEND',exe.name,'Godot',detail[:950])
     expected=PIN['editor_version'] if exe==STOCK else PIN['version']
     check('Godot Engine v'+expected in text,'VERSION',exe.name,expected)
@@ -244,8 +257,9 @@ def stage(project,dst,trusted_plugins=False):
         remember(dst,enabled)
 def import_assets(src,profile,import_settings=None):
     # On a fresh checkout Godot initializes ThemeDB before the editor has
-    # built .godot/imported/*.fontdata. Defer only the project font setting
-    # in the disposable copy. Both subsequent engine runs see the exact file.
+    # built .godot/imported/*.fontdata. CSV-generated translations and the
+    # cursor image can also be missing. Defer these settings in the disposable
+    # import copy. Both subsequent engine runs see the exact file.
     config=src/'project.godot'
     original=config.read_bytes()
     overrides=b''
@@ -269,6 +283,7 @@ def import_assets(src,profile,import_settings=None):
         if stripped.startswith(b'['):
             section=stripped.split(b']',1)[0]
         if (section==b'[gui' and re.match(rb'theme/custom_font\s*=',stripped) or
+            section==b'[internationalization' and re.match(rb'locale/translations(?:\.[^=]+)?\s*=',stripped) or
             section==b'[display' and re.match(rb'mouse_cursor/custom_image\s*=',stripped)):
             continue
         kept.append(line)
@@ -345,7 +360,11 @@ def extract(project, trusted_plugins=False, script_roots=(), resource_scope=None
                           for f in files(project) if f.name.endswith('.import'))
         extra=set()
         ui_defaults=set()
+        from project_values import SETTINGS
+        from p6_script_resources import requested_settings
+        requested_metadata=set()
         requested_resources=set()
+        input_all=False
         requested_properties=set()
         explicit_scope=resource_scope is not None
         auto_res=set()
@@ -356,8 +375,10 @@ def extract(project, trusted_plugins=False, script_roots=(), resource_scope=None
         while True:
             save(src/'.godot/gdmini-request.json',dict(persistent=persistent,extra=sorted(extra),codecs=codecs,
                                                        discover_classes=discovery is not None,
-                                                       runtime_tools=trusted_plugins,input_defaults=sorted(ui_defaults),
+                                                       runtime_tools=trusted_plugins,input_defaults=sorted(ui_defaults),input_all=input_all,
                                                        resource_settings=sorted(requested_resources),
+                                                       setting_probes=sorted(requested_metadata),
+                                                       public_settings={k:SETTINGS[k] for k in sorted(requested_metadata) if k in SETTINGS},
                                                        property_types=sorted(requested_properties),
                                                        metadata_fields=(resource_scope or {}).get('dynamicProperties',[]),
                                                        class_paths=(resource_scope or {}).get('dynamicClasses',[]),
@@ -419,10 +440,11 @@ def extract(project, trusted_plugins=False, script_roots=(), resource_scope=None
                 scene['resourceScope']=resource_scope
             if discovery is None and (trusted_plugins or resource_scope and 'dynamicMethods' in resource_scope):
                 from p6_script_profile import profile_program
-                from p6_script_resources import requested_settings,bind_loads
+                from p6_script_resources import bind_loads
                 from registry import Registry
                 scene,compiled=profile_program(scene,compiled,Registry(),script_roots)
                 requested=requested_settings(compiled)
+                requested_metadata.update(requested)
                 # A class not yet captured can itself define a static setting
                 # accessor. Discover the complete script surface first, then
                 # require a finite resource proof for every dynamic load.
@@ -437,6 +459,12 @@ def extract(project, trusted_plugins=False, script_roots=(), resource_scope=None
                     requested_resources.update(requested)
                     continue
                 compiled=bind_loads(scene,compiled)
+            # Public typed settings are available to ordinary exports too.
+            # They grant no authority to load resources or access other data.
+            metadata=requested_settings(compiled)
+            if not metadata<=requested_metadata:
+                requested_metadata.update(metadata)
+                continue
             from p6_script_introspection import requested as requested_native
             properties=requested_native(compiled)
             loaded=set(scene['scenes'])|set(scene['textures'])|set(scene['rectangles'])|set(scene.get('catalog',{}))|set(scene['scripts'])
@@ -456,7 +484,13 @@ def extract(project, trusted_plugins=False, script_roots=(), resource_scope=None
                        and c['v'].startswith('ui_') and c['v'] not in scene['actions']}
             if uses_focus(scene,compiled):
                 mentioned.update(FOCUS_ACTIONS-scene['actions'].keys())
-            if not added and mentioned<=ui_defaults and properties<=requested_properties:break
+            mentioned.update(v for data in scene['scenes'].values() for n in data['nodes']
+                             if n.get('type')=='TouchScreenButton' for k,v in n['props']
+                             if k=='action' and isinstance(v,str) and v.startswith('ui_') and v not in scene['actions'])
+            enumerate_actions=any(isinstance(op.get('method'),dict) and op['method'].get('class')=='InputMap'
+                                  and op['method'].get('name')=='get_actions' for row in compiled for op in row['events'])
+            if not added and mentioned<=ui_defaults and properties<=requested_properties and (input_all or not enumerate_actions):break
+            input_all|=enumerate_actions
             requested_properties.update(properties)
             ui_defaults.update(mentioned)
             extra.update(added)

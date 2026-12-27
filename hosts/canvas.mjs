@@ -19,11 +19,11 @@ function createCanvas2D(canvas,lookup,clear,createSurface){
       const {id,width,height,data}=pixels
       let state=dynamic.get(id)
       if(state?.pixels!==pixels){
-        if(!createSurface)throw Error('A dynamic gradient requires an offscreen surface')
+        if(!createSurface)throw Error('A runtime texture requires an offscreen surface')
         const image=state?.image??createSurface()
         image.width=width;image.height=height
         const ctx=image.getContext('2d')
-        if(!ctx?.putImageData)throw Error('A dynamic gradient requires Canvas2D pixel access')
+        if(!ctx?.putImageData)throw Error('A runtime texture requires Canvas2D pixel access')
         const frame=ctx.createImageData?.(width,height)??ctx.getImageData(0,0,width,height)
         frame.data.set(data)
         ctx.putImageData(frame,0,0)
@@ -32,6 +32,7 @@ function createCanvas2D(canvas,lookup,clear,createSurface){
         shade?.release?.(id)
         filter?.clear?.()
       }
+      if(pixels.transient)state.used=true
       return shade&&color?shade(id,state.image,color):state.image
     }
     const image=offscreen&&surfaces.has(key)?surfaces.get(key).canvas:lookup(key)
@@ -65,6 +66,18 @@ function createCanvas2D(canvas,lookup,clear,createSurface){
         surfaces.delete(key)
       }
       return draw(view,items)
+    }
+  }
+  if((typeof GDMINI_IMAGE_TEXTURE==='undefined'||GDMINI_IMAGE_TEXTURE)&&dynamic){
+    const draw=renderer.present.bind(renderer)
+    renderer.present=(view,items)=>{
+      draw(view,items)
+      for(const [id,entry] of dynamic)if(entry.pixels.transient){
+        if(entry.used){entry.used=false;continue}
+        dynamic.delete(id)
+        shade?.release?.(id)
+        filter?.clear?.()
+      }
     }
   }
   if(typeof GDMINI_PACKAGES==='undefined'||GDMINI_PACKAGES){
@@ -153,15 +166,31 @@ export function canvasTarget(canvas,createImage,config,createSurface,images,loca
     if(!entry)throw Error('Texture not loaded: '+key)
     return entry.image
   }
-  let current
+  let current,readback
   function mapping(){
     if(!current||current.pixelWidth!==canvas.width||current.pixelHeight!==canvas.height){
       current=new ViewportMapping(config.width,config.height,canvas.width,canvas.height,config.aspect,config.stretch_rounding==='integer')
-      if(typeof GDMINI_TRANSLATION!=='undefined'&&GDMINI_TRANSLATION)current.locale=locale
+      if((typeof GDMINI_IMAGE_TEXTURE==='undefined'||GDMINI_IMAGE_TEXTURE)&&createSurface)
+        current.readPixels=key=>{
+          const source=cache.get(key)?.image
+          if(!source)return undefined
+          const surface=readback??=createSurface()
+          surface.width=source.width;surface.height=source.height
+          const ctx=surface.getContext('2d')
+          if(!ctx?.getImageData)return undefined
+          ctx.drawImage(source,0,0)
+          return ctx.getImageData(0,0,surface.width,surface.height)
+        }
+      if(typeof GDMINI_PLATFORM_LOCALE==='undefined'||GDMINI_PLATFORM_LOCALE)current.locale=locale
       if(platform){
+        if(typeof GDMINI_WINDOW_EVENTS==='undefined'||GDMINI_WINDOW_EVENTS)current.windowState=platform.windowState
         current.touchscreen=!!platform.touchscreen
+        if(typeof GDMINI_TEXT_INPUT==='undefined'||GDMINI_TEXT_INPUT)current.textInput=platform.textInput
         current.platformFeatures=platform.features
+        if((typeof GDMINI_SCRIPT_TIME==='undefined'||GDMINI_SCRIPT_TIME)&&typeof performance!=='undefined'&&performance.now)
+          current.now=()=>performance.now()
         if(typeof GDMINI_USER_STORAGE==='undefined'||GDMINI_USER_STORAGE)current.storage=platform.storage
+        if(typeof GDMINI_NETWORK==='undefined'||GDMINI_NETWORK)current.network=platform.network
         if(typeof GDMINI_HANDHELD==='undefined'||GDMINI_HANDHELD)current.vibrate=platform.vibrate
       }
     }
@@ -220,7 +249,7 @@ export function clock(schedule,frame){
   function step(now){
     if(!paused){
       const t=Number.isFinite(now)?now:Date.now()
-      frame(intervalSeconds(prev,t))
+      if(frame(intervalSeconds(prev,t))===false)return
       prev=t
     }
     schedule(step)

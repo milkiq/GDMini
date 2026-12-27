@@ -1,0 +1,10 @@
+{
+  "id":"custom_paragraphs",
+  "depends":["custom_text"],
+  "types":{},
+  "members":{
+    "CanvasItem.draw_multiline_string":"custom_paragraphs",
+    "CanvasItem.draw_multiline_string_outline":"custom_paragraphs"
+  },
+  "limits":["Horizontal LTR paragraphs with mandatory, word, grapheme or adaptive breaks and edge trimming. No justification, indent trimming, custom oversampling or full Unicode line breaking."]
+}

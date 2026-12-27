@@ -1,0 +1,11 @@
+{
+  "id":"bitmap",
+  "depends":["resources"],
+  "types":{
+    "BitMap":{
+      "constructible":true,
+      "methods":"create create_from_image_alpha set_bitv set_bit get_bitv get_bit set_bit_rect get_true_bit_count get_size"
+    }
+  },
+  "limits":["Shared native BitMap resources and mutable runtime masks in row-major bit order."]
+}

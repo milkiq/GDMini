@@ -1,0 +1,6 @@
+{
+  "id":"config_file",
+  "depends":["user_storage","variant_text"],
+  "types":{"ConfigFile":{"constructible":true,"methods":"set_value get_value has_section has_section_key get_sections get_section_keys erase_section erase_section_key load parse save encode_to_text clear"}},
+  "limits":["Only linked project data and project-scoped user saves. Object and resource constructors and encrypted formats are unavailable."]
+}

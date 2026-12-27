@@ -1,0 +1,16 @@
+{
+  "id":"input_text",
+  "depends":[],
+  "types":{},
+  "members":{
+    "OS.get_keycode_string":"input_text",
+    "OS.find_keycode_from_string":"input_text",
+    "OS.is_keycode_unicode":"input_text",
+    "InputMap.get_action_description":"input_text",
+    "InputEvent.as_text":"input_text",
+    "InputEventKey.as_text_keycode":"input_text",
+    "InputEventKey.as_text_key_label":"input_text",
+    "InputEventKey.as_text_physical_keycode":"input_text"
+  },
+  "limits":["English keyboard names and input descriptions. Editor translation catalogs are not included."]
+}

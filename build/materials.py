@@ -7,8 +7,8 @@ def validate(path, spec, raw, reg):
           'MATERIAL_PROFILE', path, 'CanvasItemMaterial')
     mode = spec['blend_mode']
     check(type(mode) is int and mode in (0, 1), 'MATERIAL_MODE', path, 'expected MIX or ADD')
-    check(type(spec.get('light_mode',0)) is int and spec.get('light_mode',0) in (0,1),
-          'MATERIAL_MODE',path,'expected NORMAL or UNSHADED without scene lights')
+    check(type(spec.get('light_mode',0)) is int and spec.get('light_mode',0) in (0,1,2),
+          'MATERIAL_MODE',path,'expected NORMAL, UNSHADED or LIGHT_ONLY')
     if 'sheet' in spec:
         sheet=spec['sheet']
         check(isinstance(sheet,list) and len(sheet)==3 and type(sheet[2]) is bool and

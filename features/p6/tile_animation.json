@@ -1,0 +1,16 @@
+{
+  "id": "tile_animation",
+  "depends": [
+    "tiles"
+  ],
+  "types": {},
+  "members": {
+    "TileSetAtlasSource.get_tile_animation_columns": "tile_animation",
+    "TileSetAtlasSource.get_tile_animation_separation": "tile_animation",
+    "TileSetAtlasSource.get_tile_animation_frames_count": "tile_animation",
+    "TileSetAtlasSource.get_tile_animation_frame_duration": "tile_animation",
+    "TileSetAtlasSource.get_tile_animation_total_duration": "tile_animation",
+    "TileSetAtlasSource.get_tile_animation_speed": "tile_animation",
+    "TileSetAtlasSource.get_tile_animation_mode": "tile_animation"
+  }
+}

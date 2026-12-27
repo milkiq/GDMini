@@ -230,7 +230,7 @@ def controls(tmp, out, raw, trace):
     src.mkdir()
     shutil.copyfile(FIXTURE / 'project.godot', src / 'project.godot')
     cases = [('CanvasItemMaterial', 'blend_mode = 2', 'blend_mode'),
-             ('CanvasItemMaterial', 'light_mode = 2', 'default lighting'),
+             ('CanvasItemMaterial', 'render_priority = 2', 'no next pass or priority'),
              ('CanvasItemMaterial', 'particles_animation = true\nparticles_anim_h_frames = 0', 'positive particle frame counts'),
              ('CanvasItemMaterial', 'resource_local_to_scene = true', 'shared'),
              ('ShaderMaterial', '', 'ShaderMaterial')]
@@ -261,7 +261,8 @@ def controls(tmp, out, raw, trace):
         build_payload(dest, 'browser', ir, files, backend)
         modules = read(dest / 'report/modules.json')
         code = (dest / 'payload/game.js').read_text('utf8')
-        require('dist/material.js' not in modules and not any(key in code for key in
+        require(not set(modules).intersection({'dist/material.js','dist/lights.js','dist/canvas-lighting.js',
+                                               'dist/light-shadows.js'}) and not any(key in code for key in
                 ('use_parent_material', 'blend_mode', 'lighter', 'additive', 'Canvas ADD unavailable')),
                 backend, 'unused material code present')
     return failures

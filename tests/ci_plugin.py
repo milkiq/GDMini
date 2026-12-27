@@ -11,6 +11,7 @@ from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'build'))
 from source import HOME, PIN, RECORDER, STOCK, save, sha, toolcheck
+from toolchain import recorder_hashes
 from dual import cases, dual
 
 SDK = 'addons/gdmini/sdk/'
@@ -25,18 +26,25 @@ def checked_member(archive, name, digest):
     return data
 
 
+def checked_recorder(archive, prefix):
+    for hashes in recorder_hashes(PIN):
+        try:
+            return {name: checked_member(archive, prefix + name, digest) for name, digest in hashes.items()}
+        except ValueError as exc:
+            error = exc
+    raise error
+
+
 def recorder_files(path):
     with ZipFile(path) as archive:
-        return {name: checked_member(archive, 'gdmini-recorder-4.8/' + name, digest)
-                for name, digest in PIN['binaries'].items()}
+        return checked_recorder(archive, 'gdmini-recorder-4.8/')
 
 
 def check_plugin(archive, full):
     checked_member(archive, SDK + 'tools/extension_api.json', PIN['api_sha256'])
     checked_member(archive, SDK + 'build/toolchain.json', sha((HOME / 'build/toolchain.json').read_bytes()))
     if full:
-        for name, digest in PIN['binaries'].items():
-            checked_member(archive, SDK + 'bin/' + name, digest)
+        checked_recorder(archive, SDK + 'bin/')
     elif any(name.startswith(SDK + 'bin/') for name in archive.namelist()):
         raise ValueError('Expected the slim plugin without an embedded Recorder')
 

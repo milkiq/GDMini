@@ -1,0 +1,11 @@
+{
+  "id":"audio_generator",
+  "depends":["audio_playback"],
+  "types":{
+    "AudioStreamGenerator":{"constructible":true,"properties":"mix_rate_mode mix_rate buffer_length",
+      "methods":"set_mix_rate get_mix_rate set_mix_rate_mode get_mix_rate_mode set_buffer_length get_buffer_length"},
+    "AudioStreamGeneratorPlayback":{"abstract":true,
+      "methods":"push_frame can_push_buffer push_buffer get_frames_available get_skips clear_buffer"}
+  },
+  "limits":["Stereo PCM. The rate and capacity are fixed at playback instantiation. Input rate uses the shared device rate when the host has no dedicated input clock."]
+}

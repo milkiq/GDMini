@@ -207,7 +207,9 @@ export async function spatialAssets(data,sdk,sound,onPackages){
     async function loadFonts(){
       for(const file of fonts)setFont(file,await loadFont(file,fonts.indexOf(file),sdk))
     }
-    await Promise.all([loadFonts(),...Array.from({length:Math.min(sdk?3:6,files.length)},worker)])
+    const clips=(typeof GDMINI_AUDIO==='undefined'||GDMINI_AUDIO)&&sound?
+      [...new Set(catalog.filter(item=>item.file&&item.kind.startsWith('AudioStream')).map(item=>item.file))]:[]
+    await Promise.all([loadFonts(),...clips.map(file=>sound.load(file)),...Array.from({length:Math.min(sdk?3:6,files.length)},worker)])
     reset()
   }
   function surface(width,height){

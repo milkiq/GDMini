@@ -3,12 +3,13 @@
   "depends": ["physics"],
   "types": {
     "CollisionPolygon2D": {
-      "properties": "polygon disabled build_mode",
-      "methods": "get_polygon get_build_mode set_disabled is_disabled"
+      "constructible": true,
+      "properties": "polygon disabled build_mode one_way_collision one_way_collision_margin one_way_collision_direction",
+      "methods": "get_polygon set_polygon get_build_mode set_build_mode set_disabled is_disabled set_one_way_collision is_one_way_collision_enabled set_one_way_collision_margin get_one_way_collision_margin set_one_way_collision_direction get_one_way_collision_direction"
     }
   },
   "limits": [
-    "Solid contours partitioned by Godot on export. Crossings require matching native server primitives. Convex replacements may be assigned at runtime.",
-    "Direct StaticBody2D, CharacterBody2D or Area2D child. No segment chains or one-way surfaces."
+    "Solid contours partitioned by Godot on export. Crossings require matching native server primitives. Simple concave contours can be replaced at runtime.",
+    "Direct PhysicsBody2D or Area2D child. BUILD_SEGMENTS is a closed chain without a filled interior."
   ]
 }

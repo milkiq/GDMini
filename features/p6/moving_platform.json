@@ -1,0 +1,26 @@
+{
+  "id": "moving_platform",
+  "depends": [
+    "physics",
+    "transform_2d"
+  ],
+  "types": {},
+  "members": {
+    "StaticBody2D.constant_linear_velocity": "moving_platform",
+    "StaticBody2D.constant_angular_velocity": "moving_platform",
+    "StaticBody2D.set_constant_linear_velocity": "moving_platform",
+    "StaticBody2D.set_constant_angular_velocity": "moving_platform",
+    "StaticBody2D.get_constant_linear_velocity": "moving_platform",
+    "StaticBody2D.get_constant_angular_velocity": "moving_platform",
+    "CharacterBody2D.platform_on_leave": "moving_platform",
+    "CharacterBody2D.platform_floor_layers": "moving_platform",
+    "CharacterBody2D.platform_wall_layers": "moving_platform",
+    "CharacterBody2D.set_platform_floor_layers": "moving_platform",
+    "CharacterBody2D.get_platform_floor_layers": "moving_platform",
+    "CharacterBody2D.set_platform_wall_layers": "moving_platform",
+    "CharacterBody2D.get_platform_wall_layers": "moving_platform",
+    "CharacterBody2D.set_platform_on_leave": "moving_platform",
+    "CharacterBody2D.get_platform_on_leave": "moving_platform",
+    "CharacterBody2D.get_platform_velocity": "moving_platform"
+  }
+}

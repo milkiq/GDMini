@@ -1,10 +1,14 @@
-import {CollisionObject2D} from './collision.js'
+import {CollisionObject2D,ShapeSlot,activateShape,ownerShapes,pendingShape,shapeChildren} from './collision.js'
+import {Vector2} from './value.js'
 import {Node2D} from './canvas.js'
-import {childrenOf,entered,leaving,physicsSystems,treeColliders,type PhysicsSystem,type SceneTree} from './tree.js'
-import {CapsuleShape2D,CircleShape2D,RectangleShape2D,SegmentShape2D} from './rectangle.js'
+import {ContactShape,type OneWayOptions} from './one-way.js'
+import {entered,leaving,physicsSystems,treeColliders,type PhysicsSystem,type SceneTree} from './tree.js'
+import {CapsuleShape2D,CircleShape2D,ConcavePolygonShape2D,ConvexPolygonShape2D,RectangleShape2D,
+  SegmentShape2D,SeparationRayShape2D,WorldBoundaryShape2D,convexShapes,shapeBoundaries,shapeBoundary} from './rectangle.js'
 import {Signal} from './object.js'
+import {ShapePairs} from './shape-pairs.js'
 import {
-  circle,rectangle,capsule,segment,overlap,polygonContacts,segmentShapes,
+  boundaryIndex,overlap,polygonContacts,segmentShapes,
   ensurePlanck,isRapierRuntime,type Boundary2D,type Convex2D
 } from './overlap.js'
 import type {Affine} from './ports.js'
@@ -12,20 +16,27 @@ import * as P from 'planck'
 import * as RAPIER from '@dimforge/rapier2d'
 
 declare const GDMINI_RAPIER:boolean
+declare const GDMINI_AREA_SHAPE_SIGNALS:boolean
+declare const GDMINI_COLLISION_DISABLE_MODE:boolean
+
+declare const GDMINI_MUTABLE_OWNERS:boolean
+declare const GDMINI_CONCAVE_SEGMENTS:boolean
+declare const GDMINI_WORLD_BOUNDARY:boolean
+declare const GDMINI_SEPARATION_RAY:boolean
 
 const spaces=new WeakMap<SceneTree,AreaSpace>()
 export function editable(n:Node2D){
   if(n.is_inside_tree()&&spaces.get(n.get_tree())?.flushing)
     throw Error('Cannot change monitoring or shapes during area signal delivery. Defer the operation.')
 }
-type Primitive=RectangleShape2D|CircleShape2D|CapsuleShape2D|SegmentShape2D
+type Primitive=RectangleShape2D|CircleShape2D|CapsuleShape2D|SegmentShape2D|ConvexPolygonShape2D|ConcavePolygonShape2D|WorldBoundaryShape2D|SeparationRayShape2D
 type ShapeCache={matrix:Affine;shape:Primitive;rev:number;box:Boundary2D}
 const cacheSlot1=Symbol('shapeCache1')
 const cacheSlot2=Symbol('shapeCache2')
 function sameAffine(a:Affine,b:Affine){
   return a===b||(a[0]===b[0]&&a[1]===b[1]&&a[2]===b[2]&&a[3]===b[3]&&a[4]===b[4]&&a[5]===b[5])
 }
-export class CollisionShape2D extends Node2D {
+export class CollisionShape2D extends ContactShape {
   #shape:Primitive|null=null
   #disabled=false;
   [cacheSlot1]?:ShapeCache;
@@ -34,15 +45,20 @@ export class CollisionShape2D extends Node2D {
   set shape(v:Primitive|null){
     editable(this)
     if(v!==null&&!(v instanceof RectangleShape2D)&&!(v instanceof CircleShape2D)&&
+      !((typeof GDMINI_SEPARATION_RAY==='undefined'||GDMINI_SEPARATION_RAY)&&v instanceof SeparationRayShape2D)&&
+      !((typeof GDMINI_WORLD_BOUNDARY==='undefined'||GDMINI_WORLD_BOUNDARY)&&v instanceof WorldBoundaryShape2D)&&
+      !(convexShapes&&v instanceof ConvexPolygonShape2D)&&!((typeof GDMINI_CONCAVE_SEGMENTS==='undefined'||GDMINI_CONCAVE_SEGMENTS)&&v instanceof ConcavePolygonShape2D)&&
       !(segmentShapes&&(v instanceof SegmentShape2D||v instanceof CapsuleShape2D)))throw TypeError('Unsupported Shape2D')
+    if(!this.#shape&&v)activateShape(this)
     this.#shape=v
   }
   get disabled(){return this.#disabled}
-  set disabled(v:boolean){editable(this);this.#disabled=v}
+  set disabled(v:boolean){editable(this);if(this.#disabled&&!v)activateShape(this);this.#disabled=v}
   set_disabled(value:boolean){this.disabled=value}
   is_disabled(){return this.disabled}
   get_shape(){return this.shape}
   set_shape(value:Primitive|null){this.shape=value}
+  [ownerShapes](){return this.shape?[this.shape]:[]}
 }
 export function worldShape(child:CollisionShape2D,matrix=child.globalMatrix(),remember=true):Boundary2D{
   const shape=child.shape
@@ -52,10 +68,7 @@ export function worldShape(child:CollisionShape2D,matrix=child.globalMatrix(),re
   if(c1&&c1.shape===shape&&c1.rev===rev&&sameAffine(c1.matrix,matrix))return c1.box
   const c2=child[cacheSlot2]
   if(c2&&c2.shape===shape&&c2.rev===rev&&sameAffine(c2.matrix,matrix))return c2.box
-  const box=segmentShapes&&shape instanceof CapsuleShape2D?capsule(matrix,shape.radius,shape.mid_height):
-    segmentShapes&&shape instanceof SegmentShape2D?segment(matrix,shape.a,shape.b):
-    shape instanceof CircleShape2D?circle(matrix,shape.radius):
-    rectangle(matrix,(shape as RectangleShape2D).size)
+  const box=shapeBoundary(shape,matrix)
   if(remember){
     child[cacheSlot2]=c1
     child[cacheSlot1]={matrix,shape,rev,box}
@@ -63,27 +76,43 @@ export function worldShape(child:CollisionShape2D,matrix=child.globalMatrix(),re
   return box
 }
 export const convexPieces=Symbol('convexPieces')
-type CompoundShape=Node2D&{disabled:boolean;[convexPieces](matrix?:Affine):readonly Convex2D[]}
-export type ShapeOwner=CollisionShape2D|CompoundShape
+type CompoundShape=OneWayOptions&{disabled:boolean;build_mode:number;[convexPieces](matrix?:Affine):readonly Convex2D[]}
+export type ShapeOwner=CollisionShape2D|CompoundShape|ShapeSlot
 export function isShapeOwner(child:unknown):child is ShapeOwner{
-  return child instanceof CollisionShape2D||(polygonContacts&&child instanceof Node2D&&convexPieces in child)
+  return child instanceof CollisionShape2D||((typeof GDMINI_MUTABLE_OWNERS==='undefined'||GDMINI_MUTABLE_OWNERS)&&child instanceof ShapeSlot)||
+    (polygonContacts&&child instanceof Node2D&&convexPieces in child)
 }
 export function visitShapes(node:Node2D,visit:(shape:ShapeOwner,box:Boundary2D,index:number)=>void,
                             committed?:WeakMap<ShapeOwner,Affine>){
+  if((typeof GDMINI_COLLISION_DISABLE_MODE==='undefined'||GDMINI_COLLISION_DISABLE_MODE)&&
+     node instanceof CollisionObject2D&&node.$physicsMode===0)return
   let index=0
-  const children=childrenOf(node)
+  const children=shapeChildren(node)
   for(let i=0;i<children.length;i++){
     const child=children[i]
     if(!isShapeOwner(child))continue
     if(child instanceof CollisionShape2D){
       if(!child.shape)continue
-      if(!child.disabled)visit(child,worldShape(child,committed?.get(child)),index)
-      index++
-    }else if(polygonContacts){
-      for(const box of child[convexPieces](committed?.get(child))){
-        if(!child.disabled)visit(child,box,index)
-        index++
+      if(!child.disabled&&!pendingShape(child)){
+        if((typeof GDMINI_CONCAVE_SEGMENTS==='undefined'||GDMINI_CONCAVE_SEGMENTS)&&child.shape instanceof ConcavePolygonShape2D){
+          for(const box of shapeBoundaries(child.shape,committed?.get(child)??child.globalMatrix()))visit(child,box,index)
+        }else visit(child,worldShape(child,committed?.get(child)),index)
       }
+      index++
+    }else if((typeof GDMINI_MUTABLE_OWNERS==='undefined'||GDMINI_MUTABLE_OWNERS)&&child instanceof ShapeSlot){
+      if(child.disabled||child.source&&pendingShape(child.source))continue
+      const matrix=committed?.get(child)??child.globalMatrix(),resources=child[ownerShapes]()
+      for(let i=0;i<resources.length;i++){
+        if(pendingShape(child,child.order[i]))continue
+        for(const box of shapeBoundaries(resources[i],matrix))visit(child,box,child.indices[i])
+      }
+    }else if(polygonContacts&&convexPieces in child){
+      const chain=(typeof GDMINI_CONCAVE_SEGMENTS==='undefined'||GDMINI_CONCAVE_SEGMENTS)&&child.build_mode===1,boxes=child[convexPieces](committed?.get(child))
+      for(const box of boxes){
+        if(!child.disabled&&!pendingShape(child))visit(child,box,index)
+        if(!chain)index++
+      }
+      if(chain&&boxes.length)index++
     }
   }
 }
@@ -91,12 +120,92 @@ const report=Symbol('contacts')
 const reportBodies=Symbol('bodyContacts')
 const currentBodyCount=Symbol('currentBodyCount')
 const currentAreaCount=Symbol('currentAreaCount')
-export class Area2D extends CollisionObject2D {
+declare const GDMINI_AREA_GRAVITY:boolean
+declare const GDMINI_AREA_DAMPING:boolean
+class GravityZone extends CollisionObject2D {
+  static readonly SPACE_OVERRIDE_DISABLED=0
+  static readonly SPACE_OVERRIDE_COMBINE=1
+  static readonly SPACE_OVERRIDE_COMBINE_REPLACE=2
+  static readonly SPACE_OVERRIDE_REPLACE=3
+  static readonly SPACE_OVERRIDE_REPLACE_COMBINE=4
+  priority=0
+  // GodotPhysics2D rebuilds a field when an override is enabled or disabled.
+  // The node still reflects the most recent value when switching active modes.
+  $fieldVersion=0
+  $gravityMode=0
+  private gravityOverride=0
+  get gravity_space_override(){return this.gravityOverride}
+  set gravity_space_override(mode:number){
+    this.gravityOverride=mode
+    if(!!mode!==!!this.$gravityMode){this.$gravityMode=mode;this.$fieldVersion++}
+  }
+  gravity_point=false
+  gravity_point_unit_distance=0
+  gravity=980
+  gravity_direction=new Vector2(0,1)
+  get gravity_point_center(){return this.gravity_direction}
+  set gravity_point_center(value:Vector2){this.gravity_direction=value}
+  get_gravity(){return this.gravity}
+  set_gravity(value:number){this.gravity=value}
+  get_priority(){return this.priority}
+  set_priority(value:number){this.priority=value}
+  set_gravity_space_override_mode(mode:number){this.gravity_space_override=mode}
+  get_gravity_space_override_mode(){return this.gravity_space_override}
+  set_gravity_is_point(value:boolean){this.gravity_point=value}
+  is_gravity_a_point(){return this.gravity_point}
+  set_gravity_point_unit_distance(value:number){this.gravity_point_unit_distance=value}
+  get_gravity_point_unit_distance(){return this.gravity_point_unit_distance}
+  set_gravity_point_center(value:Vector2){this.gravity_point_center=value}
+  get_gravity_point_center(){return this.gravity_point_center}
+  set_gravity_direction(value:Vector2){this.gravity_direction=value}
+  get_gravity_direction(){return this.gravity_direction}
+}
+const GravityBase=(typeof GDMINI_AREA_GRAVITY==='undefined'||GDMINI_AREA_GRAVITY?
+  GravityZone:CollisionObject2D) as typeof GravityZone
+class DampingZone extends GravityBase {
+  linear_damp=Math.fround(.1)
+  angular_damp=1
+  $linearMode=0
+  $angularMode=0
+  private linearOverride=0
+  private angularOverride=0
+  get linear_damp_space_override(){return this.linearOverride}
+  set linear_damp_space_override(mode:number){
+    this.linearOverride=mode
+    if(!!mode!==!!this.$linearMode){this.$linearMode=mode;this.$fieldVersion++}
+  }
+  get angular_damp_space_override(){return this.angularOverride}
+  set angular_damp_space_override(mode:number){
+    this.angularOverride=mode
+    if(!!mode!==!!this.$angularMode){this.$angularMode=mode;this.$fieldVersion++}
+  }
+  get_linear_damp(){return this.linear_damp}
+  set_linear_damp(value:number){this.linear_damp=Math.fround(value)}
+  get_angular_damp(){return this.angular_damp}
+  set_angular_damp(value:number){this.angular_damp=Math.fround(value)}
+  get_linear_damp_space_override_mode(){return this.linear_damp_space_override}
+  set_linear_damp_space_override_mode(mode:number){this.linear_damp_space_override=mode}
+  get_angular_damp_space_override_mode(){return this.angular_damp_space_override}
+  set_angular_damp_space_override_mode(mode:number){this.angular_damp_space_override=mode}
+}
+const DampingBase=(typeof GDMINI_AREA_DAMPING==='undefined'||GDMINI_AREA_DAMPING?
+  DampingZone:GravityBase) as typeof DampingZone
+class ShapeMonitor extends DampingBase {
+  readonly $areaPairs=new ShapePairs<Area2D>(this)
+  readonly $bodyPairs=new ShapePairs<Node2D>(this)
+  readonly area_shape_entered=this.$areaPairs.entered
+  readonly area_shape_exited=this.$areaPairs.exited
+  readonly body_shape_entered=this.$bodyPairs.entered
+  readonly body_shape_exited=this.$bodyPairs.exited
+}
+const MonitorBase=(typeof GDMINI_AREA_SHAPE_SIGNALS==='undefined'||GDMINI_AREA_SHAPE_SIGNALS?
+  ShapeMonitor:DampingBase) as typeof ShapeMonitor
+export class Area2D extends MonitorBase {
   readonly area_entered=new Signal<[Area2D]>(this)
   readonly area_exited=new Signal<[Area2D]>(this)
   readonly body_entered=new Signal<[Node2D]>(this)
   readonly body_exited=new Signal<[Node2D]>(this)
-  #bodies=new Map<Node2D,()=>void>()
+  #bodies=new Map<Node2D,(flush?:boolean)=>void>()
   #seen=new Set<Area2D>()
   #monitoring=true
   #monitorable=true
@@ -107,8 +216,8 @@ export class Area2D extends CollisionObject2D {
     this.#monitoring=v
     if(!v){
       if(this.is_inside_tree())spaces.get(this.get_tree())?.cancel(this)
-      this[report](new Set())
       this[reportBodies](new Set())
+      this[report](new Set())
     }
   }
   get monitorable(){return this.#monitorable}
@@ -125,6 +234,9 @@ export class Area2D extends CollisionObject2D {
   overlaps_body(body:Node2D){return this.#bodies.has(body)};
   [currentBodyCount](){return this.#bodies.size};
   [currentAreaCount](){return this.#seen.size}
+  protected override $physicsChanged(mode:number){
+    if(mode===0)spaces.get(this.get_tree())?.inactivate(this)
+  }
   override [entered](){
     super[entered]()
     const tree=this.get_tree()
@@ -138,33 +250,44 @@ export class Area2D extends CollisionObject2D {
     if(!space.size){space.dispose();tree[physicsSystems].delete(space);spaces.delete(tree)}
     super[leaving]()
   }
-  [report](next:Set<Area2D>,reentered?:Set<Area2D>){
+  [report](next:Set<Area2D>,reentered?:Set<Area2D>,flush=false){
     for(const peer of [...this.#seen]){
       if(next.has(peer)&&!reentered?.has(peer))continue
-      if(this.#seen.delete(peer))this.area_exited.emit(peer)
+      if(!this.#seen.delete(peer))continue
+      if((typeof GDMINI_AREA_SHAPE_SIGNALS==='undefined'||GDMINI_AREA_SHAPE_SIGNALS))this.$areaPairs.leave(peer,()=>this.area_exited.emit(peer),flush?'flush':this.monitoring?'tree':'clear')
+      else this.area_exited.emit(peer)
     }
     for(const peer of next){
-      if(this.#seen.has(peer))continue
-      this.#seen.add(peer);this.area_entered.emit(peer)
+      if(!this.#seen.has(peer)){
+        this.#seen.add(peer);this.area_entered.emit(peer)
+      }
+      if((typeof GDMINI_AREA_SHAPE_SIGNALS==='undefined'||GDMINI_AREA_SHAPE_SIGNALS)&&flush)this.$areaPairs.sync(peer)
     }
   }
-  [reportBodies](next:Set<Node2D>){
-    for(const [body,leave] of [...this.#bodies])if(!next.has(body))leave()
+  [reportBodies](next:Set<Node2D>,flush=false){
+    for(const [body,leave] of [...this.#bodies]){
+      if(!next.has(body)||(typeof GDMINI_AREA_SHAPE_SIGNALS==='undefined'||GDMINI_AREA_SHAPE_SIGNALS)&&flush&&this.$bodyPairs.replaced(body))leave(flush)
+    }
     for(const body of next){
-      if(this.#bodies.has(body)||!body.is_inside_tree())continue
-      const leave=()=>{
-        if(!this.#bodies.delete(body))return
-        body.tree_exiting.disconnect(leave)
-        this.body_exited.emit(body)
+      if(!body.is_inside_tree())continue
+      if(!this.#bodies.has(body)){
+        const leave=(natural=false)=>{
+          if(!this.#bodies.delete(body))return
+          body.tree_exiting.disconnect(leave)
+          if((typeof GDMINI_AREA_SHAPE_SIGNALS==='undefined'||GDMINI_AREA_SHAPE_SIGNALS))this.$bodyPairs.leave(body,()=>this.body_exited.emit(body),natural?'flush':this.monitoring?'tree':'clear')
+          else this.body_exited.emit(body)
+        }
+        this.#bodies.set(body,leave)
+        body.tree_exiting.connect(leave)
+        this.body_entered.emit(body)
       }
-      this.#bodies.set(body,leave)
-      body.tree_exiting.connect(leave)
-      this.body_entered.emit(body)
+      if((typeof GDMINI_AREA_SHAPE_SIGNALS==='undefined'||GDMINI_AREA_SHAPE_SIGNALS)&&flush)this.$bodyPairs.sync(body)
     }
   }
 }
 
 type SplitBodyQuery=((box:Boundary2D,mask:number)=>Iterable<Node2D>)&{
+  queryShapes?:(box:Boundary2D,mask:number,visit:(body:Node2D,rid:object,index:number)=>void)=>void
   staticVersion?:number
   dynamicVersion?:number
   queryStatic?:(box:Boundary2D,mask:number,out:Set<Node2D>)=>void
@@ -174,7 +297,7 @@ type BodyQueries={bodyQuery?(tree:SceneTree):SplitBodyQuery}
 
 type ShapeKey={resource:Primitive|null;nextPiece?:ShapeKey;detached?:boolean}
 type AreaProxy={
-  uid:number;treeId:number;node:Area2D;owner:ShapeOwner;shape:ShapeKey;box:Boundary2D
+  uid:number;treeId:number;node:Area2D;owner:ShapeOwner;shape:ShapeKey;box:Boundary2D;shapeIndex:number
   contacts?:ShapeKey|Set<ShapeKey>
 }
 type PairState={peer:Area2D;enabled:boolean;touching:boolean}
@@ -328,6 +451,8 @@ class AreaSpace implements PhysicsSystem {
     if(!this.#index||this.#rapier!==useRapier){
       this.#index?.dispose()
       this.#index=(typeof GDMINI_RAPIER!=='undefined'?GDMINI_RAPIER:isRapierRuntime())?new RapierAreaIndex():new PlanckAreaIndex()
+      if(typeof GDMINI_WORLD_BOUNDARY==='undefined'||GDMINI_WORLD_BOUNDARY)
+        this.#index=boundaryIndex<AreaProxy,Boundary2D>(this.#index)
       this.#rapier=useRapier
       this.#records.clear()
       this.#pairs.clear()
@@ -384,6 +509,7 @@ class AreaSpace implements PhysicsSystem {
   }
 
   cancel(area:Area2D){
+    if((typeof GDMINI_AREA_SHAPE_SIGNALS==='undefined'||GDMINI_AREA_SHAPE_SIGNALS)){area.$areaPairs.begin();area.$bodyPairs.begin()}
     this.#pending.delete(area)
     this.#bodyPairs.delete(area)
     const rec=this.#records.get(area)
@@ -399,20 +525,24 @@ class AreaSpace implements PhysicsSystem {
     area.child_exiting_tree.disconnect(this.#shapeLeaving)
     this.#affectedAreas.delete(area)
     this.#collidersRef=undefined
+    this.inactivate(area)
+  }
+
+  inactivate(area:Area2D){
     this.cancel(area)
     for(const {hits} of this.#pending.values())hits.delete(area)
     for(const peer of this.#nodes){
       if(peer.overlaps_area(area))peer[report](new Set(peer.get_overlapping_areas().filter(n=>n!==area)))
     }
-    area[report](new Set())
     area[reportBodies](new Set())
+    area[report](new Set())
   }
 
   flushQueries(){
     this.flushing=true
     try{
-      for(const [area,next] of this.#bodyPairs)area[reportBodies](next)
-      for(const [area,{hits,reentered}] of this.#pending)area[report](hits,reentered)
+      for(const [area,next] of this.#bodyPairs)area[reportBodies](next,true)
+      for(const [area,{hits,reentered}] of this.#pending)area[report](hits,reentered,true)
     }finally{
       this.#pending.clear()
       this.#bodyPairs.clear()
@@ -453,11 +583,12 @@ class AreaSpace implements PhysicsSystem {
     const affectedAreas=this.#affectedAreas
     const tmpShapes:ShapeOwner[]=[]
     const tmpBoxes:Boundary2D[]=[]
+    const tmpIndices:number[]=[]
 
     for(let ai=0;ai<areas.length;ai++){
       const node=areas[ai]
-      tmpShapes.length=0;tmpBoxes.length=0
-      visitShapes(node,(shape,box)=>{tmpShapes.push(shape);tmpBoxes.push(box)})
+      tmpShapes.length=0;tmpBoxes.length=0;tmpIndices.length=0
+      visitShapes(node,(shape,box,i)=>{tmpShapes.push(shape);tmpBoxes.push(box);if((typeof GDMINI_AREA_SHAPE_SIGNALS==='undefined'||GDMINI_AREA_SHAPE_SIGNALS))tmpIndices.push(i)})
       let rec=this.#records.get(node)
       let geomChanged=!rec
       if(!rec){
@@ -470,7 +601,8 @@ class AreaSpace implements PhysicsSystem {
       for(let k=0;k<tmpBoxes.length;k++){
         const owner=tmpShapes[k],box=tmpBoxes[k]
         const current=proxies[k]
-        if(current&&current.box===box&&current.owner===owner&&!current.shape.detached)continue
+        const shapeIndex=(typeof GDMINI_AREA_SHAPE_SIGNALS==='undefined'||GDMINI_AREA_SHAPE_SIGNALS)?tmpIndices[k]:0
+        if(current&&current.box===box&&current.owner===owner&&current.shapeIndex===shapeIndex&&!current.shape.detached)continue
         const shape=this.#shapeKey(owner,k?proxies[k-1]:undefined)
         // Disabling a shape compacts the active list. Match only the displaced
         // suffix by owner so existing pairs keep their monitorable flags.
@@ -483,7 +615,7 @@ class AreaSpace implements PhysicsSystem {
         let p=proxies[k]??displaced?.get(shape)
         displaced?.delete(shape)
         if(!p){
-          p={uid:this.#nextUid++,treeId:0,node,owner,shape,box}
+          p={uid:this.#nextUid++,treeId:0,node,owner,shape,box,shapeIndex}
           p.treeId=index.insert(p)
           changedProxies.add(p)
           geomChanged=true
@@ -494,6 +626,7 @@ class AreaSpace implements PhysicsSystem {
           changedProxies.add(p)
           geomChanged=true
         }
+        if(p.shapeIndex!==shapeIndex){p.shapeIndex=shapeIndex;changedProxies.add(p);geomChanged=true}
         proxies[k]=p
       }
       if(displaced)for(const p of displaced.values())this.#detachProxy(p,index)
@@ -537,6 +670,17 @@ class AreaSpace implements PhysicsSystem {
         const areaMoved=movedAreas.has(node)
         const maskChanged=rec.mask!==node.collision_mask||!rec.monitoring
         const proxies=rec.proxies
+        if((typeof GDMINI_AREA_SHAPE_SIGNALS==='undefined'||GDMINI_AREA_SHAPE_SIGNALS)&&query.queryShapes){
+          if(staticChanged||dynamicChanged||areaMoved||maskChanged||propDirtyAreas.has(node)){
+            const hits=node.$bodyPairs
+            hits.begin()
+            if(node.collision_mask)for(const proxy of proxies){
+              query.queryShapes(proxy.box,node.collision_mask,(body,rid,remote)=>hits.add(body,rid,remote,proxy.shapeIndex))
+            }
+            this.#bodyPairs.set(node,hits.nodes())
+          }
+          continue
+        }
         if(hasSplit){
           const needStatic=staticChanged||areaMoved||maskChanged||!rec.staticBodies
           if(needStatic){
@@ -634,6 +778,7 @@ class AreaSpace implements PhysicsSystem {
       if(!rec)continue
       const mask=area.collision_mask
       let hits:Set<Area2D>|undefined,reentered:Set<Area2D>|undefined
+      if((typeof GDMINI_AREA_SHAPE_SIGNALS==='undefined'||GDMINI_AREA_SHAPE_SIGNALS))area.$areaPairs.begin()
       for(let k=0;k<rec.proxies.length;k++){
         const proxy=rec.proxies[k],previous=proxy.contacts
         proxy.contacts=undefined
@@ -649,6 +794,7 @@ class AreaSpace implements PhysicsSystem {
             (reentered??=new Set()).add(st.peer)
           }
           hits.add(st.peer)
+          if((typeof GDMINI_AREA_SHAPE_SIGNALS==='undefined'||GDMINI_AREA_SHAPE_SIGNALS))area.$areaPairs.add(st.peer,st.peer.get_rid(),other.shapeIndex,proxy.shapeIndex)
           if(!proxy.contacts)proxy.contacts=other.shape
           else if(proxy.contacts instanceof Set)proxy.contacts.add(other.shape)
           else proxy.contacts=new Set([proxy.contacts,other.shape])

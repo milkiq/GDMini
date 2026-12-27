@@ -1,0 +1,104 @@
+[gd_resource type="TileSet" format=3]
+
+[ext_resource type="Texture2D" path="res://atlas.png" id="1_atlas"]
+
+[sub_resource type="TileMapPattern" id="stamp"]
+tile_data = PackedInt32Array(0, 65543, 1, 1, 7, 1, 65537, -1, -1)
+
+[sub_resource type="TileSetAtlasSource" id="two_frames"]
+texture = ExtResource("1_atlas")
+margins = Vector2i(1, 1)
+separation = Vector2i(2, 2)
+texture_region_size = Vector2i(8, 6)
+0:0/animation_frame_0/duration = 1.0
+0:0/animation_frame_1/duration = 1.0
+0:0/0 = 0
+
+[sub_resource type="TileSetAtlasSource" id="columns"]
+texture = ExtResource("1_atlas")
+margins = Vector2i(1, 1)
+separation = Vector2i(2, 2)
+texture_region_size = Vector2i(8, 6)
+0:0/animation_columns = 2
+0:0/animation_speed = 2.0
+0:0/animation_frame_0/duration = 1.0
+0:0/animation_frame_1/duration = 3.0
+0:0/animation_frame_2/duration = 1.0
+0:0/animation_frame_3/duration = 1.0
+0:0/0 = 0
+
+[sub_resource type="TileSetAtlasSource" id="tiles"]
+texture = ExtResource("1_atlas")
+margins = Vector2i(1, 1)
+separation = Vector2i(2, 2)
+texture_region_size = Vector2i(8, 6)
+0:0/next_alternative_id = 2
+0:0/0 = 0
+0:0/1 = 1
+0:0/1/flip_h = true
+0:0/1/transpose = true
+0:0/1/texture_origin = Vector2i(1, -1)
+1:0/size_in_atlas = Vector2i(2, 1)
+1:0/0 = 0
+3:0/0 = 0
+0:1/0 = 0
+0:1/0/modulate = Color(0, 1, 1, 1)
+0:1/0/physics_layer_0/polygon_0/points = PackedVector2Array(-5, -5, 0, -5, 0, 0, 5, 0, 5, 5, -5, 5)
+1:1/0 = 0
+1:1/0/y_sort_origin = 2
+1:1/0/terrain_set = 0
+1:1/0/terrain = 0
+1:1/0/probability = 0.25
+1:1/0/physics_layer_0/polygon_0/points = PackedVector2Array(-2, 0, 0, 1, 2, 0)
+1:1/0/terrains_peering_bit/right_side = 0
+1:1/0/custom_data_0 = "coral"
+1:1/0/custom_data_1 = 4
+1:1/0/custom_data_2 = Vector2(5.5, -2.25)
+1:1/0/custom_data_3 = {
+"count": 2,
+"name": "star"
+}
+2:1/size_in_atlas = Vector2i(2, 1)
+2:1/0 = 0
+2:1/0/z_index = 1
+
+[sub_resource type="TileSetAtlasSource" id="platforms"]
+texture = ExtResource("1_atlas")
+margins = Vector2i(1, 1)
+separation = Vector2i(2, 2)
+texture_region_size = Vector2i(8, 6)
+0:0/0 = 0
+0:0/0/physics_layer_0/polygon_0/points = PackedVector2Array(-4, -2, 4, -2, 4, 2, -4, 2)
+0:0/0/physics_layer_0/polygon_0/one_way = true
+0:0/0/physics_layer_0/polygon_0/one_way_margin = 1.5
+1:0/0 = 0
+1:0/0/physics_layer_0/linear_velocity = Vector2(60, 0)
+1:0/0/physics_layer_0/polygon_0/points = PackedVector2Array(-6, -2, 6, -2, 6, 2, -6, 2)
+2:0/0 = 0
+2:0/0/physics_layer_0/angular_velocity = 2.0
+2:0/0/physics_layer_0/polygon_0/points = PackedVector2Array(-4, -2, 4, -2, 4, 2, -4, 2)
+3:0/0 = 0
+3:0/0/physics_layer_0/polygon_0/points = PackedVector2Array(-4, -2, 4, 0, 4, 2, -4, 2)
+3:0/0/physics_layer_0/polygon_0/one_way = true
+
+[resource]
+tile_size = Vector2i(12, 12)
+physics_layer_0/collision_layer = 8
+physics_layer_0/collision_mask = 3
+physics_layer_0/collision_priority = 3.0
+terrain_set_0/mode = 2
+terrain_set_0/terrain_0/name = "Reef"
+terrain_set_0/terrain_0/color = Color(0.5, 0.75, 1, 1)
+custom_data_layer_0/name = "kind"
+custom_data_layer_0/type = 4
+custom_data_layer_1/name = "damage"
+custom_data_layer_1/type = 2
+custom_data_layer_2/name = "current"
+custom_data_layer_2/type = 5
+custom_data_layer_3/name = "drop"
+custom_data_layer_3/type = 27
+sources/7 = SubResource("tiles")
+sources/11 = SubResource("two_frames")
+sources/12 = SubResource("columns")
+sources/13 = SubResource("platforms")
+pattern_0 = SubResource("stamp")

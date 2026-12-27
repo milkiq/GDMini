@@ -107,6 +107,8 @@ def arrange(ir, source_files, rules, target):
             _resource_table(path,spec,owners[path],table)
         if spec['kind'] in ('Curve','Curve2D','Gradient') and len(spec['points'])>16:
             spec['points_asset']=table(spec.pop('points'),[path],'curve')
+        if spec['kind']=='Curve2D' and len(spec['knots'])>16:
+            spec['knots_asset']=table(spec.pop('knots'),[path],'curve')
     fonts=linked.get('ui',{}).get('fonts',[])
     font_keys=[table(font,users.get(i,[]),'font') for i,font in enumerate(fonts)]
     for spec in linked.get('catalog',{}).values():

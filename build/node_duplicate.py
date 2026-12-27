@@ -7,32 +7,63 @@ part of a duplicate's serialized state.
 """
 
 _NATIVE={
-    'Node':'unique_name_in_owner process_mode process_priority process_physics_priority physics_interpolation_mode',
+    'Node':'unique_name_in_owner process_mode process_priority process_physics_priority physics_interpolation_mode auto_translate_mode',
     'Node2D':'position rotation scale skew',
+    'TouchScreenButton':'texture_normal texture_pressed bitmask shape shape_centered shape_visible passby_press action visibility_mode',
     'CanvasItem':('visible modulate self_modulate show_behind_parent top_level clip_children '
-                  'z_index z_as_relative y_sort_enabled texture_filter material use_parent_material'),
-    'Control':('custom_minimum_size clip_contents layout_mode anchors_preset '
+                  'light_mask visibility_layer z_index z_as_relative y_sort_enabled texture_filter material use_parent_material'),
+    'Control':('custom_minimum_size custom_maximum_size clip_contents layout_mode anchors_preset '
                'anchor_left anchor_top anchor_right anchor_bottom offset_left offset_top offset_right offset_bottom '
-               'grow_horizontal grow_vertical rotation scale pivot_offset size_flags_horizontal size_flags_vertical '
+               'grow_horizontal grow_vertical rotation scale pivot_offset pivot_offset_ratio size_flags_horizontal size_flags_vertical '
                'size_flags_stretch_ratio focus_neighbor_left focus_neighbor_top focus_neighbor_right focus_neighbor_bottom '
-               'focus_next focus_previous focus_mode mouse_filter'),
-    'BaseButton':'disabled toggle_mode button_pressed action_mode',
-    'Button':'text flat alignment',
-    'TextureButton':'texture_normal texture_pressed texture_hover texture_disabled ignore_texture_size stretch_mode flip_h flip_v',
+               'focus_next focus_previous focus_mode focus_behavior_recursive mouse_filter mouse_behavior_recursive '
+               'mouse_force_pass_scroll_events theme theme_type_variation'),
+    'BaseButton':'disabled toggle_mode button_pressed action_mode button_mask keep_pressed_outside button_group',
+    'Button':'text icon flat alignment icon_alignment vertical_icon_alignment expand_icon',
+    'CheckButton':'','CheckBox':'',
+    'OptionButton':'selected fit_to_longest_item allow_reselect item_count',
+    'ItemList':'select_mode allow_reselect allow_rmb_select allow_search auto_width auto_height wraparound_items item_count max_columns same_column_width fixed_column_width icon_mode icon_scale fixed_icon_size',
+    'TabContainer':'tab_alignment tab_sizing current_tab tabs_position clip_tabs tabs_visible use_hidden_tabs_for_min_size tab_focus_mode deselect_enabled',
+    'TabBar':'current_tab tab_alignment tab_sizing clip_tabs close_with_middle_mouse tab_close_display_policy max_tab_width scrolling_enabled scroll_to_selected select_with_rmb deselect_enabled tab_count',
+    'LineEdit':('text placeholder_text alignment max_length editable keep_editing_on_text_submit '
+                'expand_to_text_length clear_button_enabled shortcut_keys_enabled selecting_enabled '
+                'deselect_on_focus_loss_enabled flat select_all_on_focus virtual_keyboard_enabled '
+                'virtual_keyboard_show_on_focus virtual_keyboard_type caret_blink caret_blink_interval '
+                'caret_force_displayed secret secret_character'),
+    'TextEdit':('text placeholder_text editable shortcut_keys_enabled selecting_enabled deselect_on_focus_loss_enabled '
+                'wrap_mode autowrap_mode tab_input_mode virtual_keyboard_enabled virtual_keyboard_show_on_focus '
+                'scroll_past_end_of_file scroll_vertical scroll_horizontal scroll_fit_content_height scroll_fit_content_width '
+                'caret_type caret_blink caret_blink_interval caret_draw_when_editable_disabled caret_move_on_right_click '
+                'highlight_current_line'),
+    'Range':'min_value max_value step page value exp_edit rounded allow_greater allow_lesser',
+    'ProgressBar':'fill_mode show_percentage indeterminate editor_preview_indeterminate',
+    'Slider':'editable scrollable tick_count ticks_on_borders ticks_position',
+    'HSlider':'','VSlider':'',
+    'ScrollBar':'custom_step','HScrollBar':'','VScrollBar':'',
+    'ScrollContainer':'follow_focus draw_focus_border scroll_horizontal scroll_vertical scroll_horizontal_custom_step scroll_vertical_custom_step horizontal_scroll_mode vertical_scroll_mode scroll_horizontal_by_default scroll_deadzone',
+    'TextureButton':'texture_normal texture_pressed texture_hover texture_disabled texture_focused texture_click_mask ignore_texture_size stretch_mode flip_h flip_v',
     'TextureRect':'texture expand_mode stretch_mode flip_h flip_v',
     'ColorRect':'color',
-    'Label':'text horizontal_alignment vertical_alignment',
+    'Label':('text label_settings horizontal_alignment vertical_alignment autowrap_mode autowrap_trim_flags '
+             'clip_text text_overrun_behavior ellipsis_char uppercase lines_skipped max_lines_visible '
+             'visible_characters visible_characters_behavior visible_ratio'),
     'RichTextLabel':('bbcode_enabled text fit_content scroll_active autowrap_mode shortcut_keys_enabled '
                      'horizontal_alignment vertical_alignment meta_underlined hint_underlined '
                      'deselect_on_focus_loss_enabled visible_characters visible_characters_behavior visible_ratio'),
     'BoxContainer':'alignment reverse_sort',
+    'GridContainer':'columns',
+    'CenterContainer':'use_top_left',
+    'AspectRatioContainer':'ratio stretch_mode alignment_horizontal alignment_vertical',
+    'FlowContainer':'alignment last_wrap_alignment vertical reverse_fill',
+    'HFlowContainer':'','VFlowContainer':'','HSeparator':'','VSeparator':'',
     'Sprite2D':'texture centered offset flip_h flip_v hframes vframes frame region_enabled region_rect region_filter_clip_enabled',
     'Marker2D':'gizmo_extents',
-    'Timer':'process_callback wait_time one_shot autostart',
+    'Timer':'process_callback wait_time one_shot autostart ignore_time_scale',
     'Panel':'','Container':'','PanelContainer':'','MarginContainer':'','HBoxContainer':'','VBoxContainer':''
 }
 # Offline equivalents of fonts, style overrides, texture styles and masks.
-_BAKED={'Control':['gdmini_ui'],'TextureButton':['gdmini_mask'],
+_BAKED={'Control':['gdmini_ui','gdmini_styleboxes'],
+        'TabBar':['gdmini_items'],'TabContainer':['gdmini_items'],'OptionButton':['gdmini_items'],'ItemList':['gdmini_items'],
         'Panel':['gdmini_panel_texture'],'PanelContainer':['gdmini_panel_texture']}
 
 
@@ -49,6 +80,14 @@ def storage(reg,raw,scenes):
             keys.extend(k for k in _NATIVE.get(owner,'').split() if k in reg.attributes[owner]
                         and (not (module:=reg.member_modules.get(owner+'.'+k)) or module in reg.needed))
             keys.extend(_BAKED.get(owner,()))
+        # Each indexed property table is expanded in Godot's duplicate path.
+        # Assign the selected item after restoring its row and count, as for
+        # authored scene properties in ui_items.collect_items.
+        if native in ('OptionButton','TabBar','TabContainer'):
+            selection='selected' if native=='OptionButton' else 'current_tab'
+            if selection in keys:
+                keys.remove(selection)
+                keys.append(selection)
         types[native]=keys
     scripts={};node_arrays={}
     for path in sorted({n['script'] for n in nodes if n.get('script')}):

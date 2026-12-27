@@ -1,4 +1,5 @@
-import {Vector2} from './value.js'
+import {Vector2,vectorDot} from './value.js'
+import {nearReal} from './vector-math.js'
 import type {Affine} from './ports.js'
 
 // [xx, xy, yx, yy, ox, oy]. Column vectors; compose(a,b) applies b first.
@@ -100,7 +101,25 @@ export class Transform2D {
   get_rotation(){return Math.fround(Math.atan2(this.x.y,this.x.x))}
   get_scale(){return new Vector2(this.x.length(),Math.sign(this.determinant())*this.y.length())}
   get_skew(){return Math.fround(skewOf(this.affine))}
-  determinant(){return Math.fround(determinant(this.affine))}
+  determinant(){return Math.fround(Math.fround(this.x.x*this.y.y)-Math.fround(this.x.y*this.y.x))}
+  is_finite(){return this.affine.every(Number.isFinite)}
+  is_equal_approx(b:Transform2D){
+    const other=b.affine
+    return this.affine.every((n,i)=>nearReal(n,other[i]))
+  }
+  is_conformal(){
+    return nearReal(this.x.x,this.y.y)&&nearReal(this.x.y,-this.y.x)||
+      nearReal(this.x.x,-this.y.y)&&nearReal(this.x.y,this.y.x)
+  }
+  orthonormalized(){
+    const x=this.x.normalized(),y=this.y.minus(x.times(vectorDot(x,this.y))).normalized()
+    return new Transform2D(x,y,this.origin)
+  }
+  looking_at(target=new Vector2()){
+    const local=this.affine_inverse().times(target),scale=this.get_scale()
+    const theta=Math.atan2(local.y*scale.y,local.x*scale.x)
+    return new Transform2D(this.get_rotation()+theta,this.origin)
+  }
   equals(v:Transform2D){return this.x.equals(v.x)&&this.y.equals(v.y)&&this.origin.equals(v.origin)}
   withX(value:Vector2){return new Transform2D(value,this.y,this.origin)}
   withY(value:Vector2){return new Transform2D(this.x,value,this.origin)}
@@ -142,4 +161,13 @@ export function intersect(a:Bounds|undefined,b:Bounds):Bounds{
   if(!a)return b
   const x=Math.max(a[0],b[0]),y=Math.max(a[1],b[1])
   return [x,y,Math.max(0,Math.min(a[0]+a[2],b[0]+b[2])-x),Math.max(0,Math.min(a[1]+a[3],b[1]+b[3])-y)]
+}
+
+export function moveLocal(t:Transform2D,axis:0|1,delta:number,scaled:boolean){
+  const v=axis?t.y:t.x
+  return t.origin.plus((scaled?v:v.normalized()).times(delta))
+}
+export function angleToPoint(t:Transform2D,scale:Vector2,target:Vector2){
+  const p=t.affine_inverse().times(target)
+  return Math.fround(Math.atan2(Math.fround(p.y*scale.y),Math.fround(p.x*scale.x)))
 }

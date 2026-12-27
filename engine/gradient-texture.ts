@@ -1,102 +1,98 @@
-import {Gradient} from './curve.js'
+import {Gradient,gradientPixels,type GradientLayout as Layout} from './curve.js'
+import {Vector2} from './value.js'
 import {Texture2D} from './resources.js'
 import type {RuntimePixels} from './ports.js'
 
-type Layout=readonly [fill:number,repeat:number,x0:number,y0:number,x1:number,y1:number]
-const f=Math.fround
-function byte(x:number){return Math.max(0,Math.min(255,Math.round(f(x*255))))}
-function offset(shape:Layout,x:number,y:number){
-  const [fill,repeat,x0,y0,x1,y1]=shape
-  const u=f(x-f(x0)),v=f(y-f(y0)),dx=f(f(x1)-f(x0)),dy=f(f(y1)-f(y0))
-  if(!dx&&!dy)return 0
-  let t:number
-  if(fill===3){
-    const a=f(Math.atan2(f(f(dx*v)-f(dy*u)),f(f(dx*u)+f(dy*v))))
-    t=f((a<0?2*Math.PI+a:a)/(2*Math.PI))
-  }else if(fill===2){
-    t=f(Math.max(Math.abs(u),Math.abs(v))/Math.max(Math.abs(dx),Math.abs(dy)))
-  }else{
-    const d=f(f(dx*dx)+f(dy*dy))
-    if(fill===1)t=f(f(Math.sqrt(f(f(u*u)+f(v*v))))/f(Math.sqrt(d)))
-    else{
-      const projection=f(f(f(dx*u)+f(dy*v))/d)
-      const a=f(f(f(x0)+f(dx*projection))-f(x0)),b=f(f(f(y0)+f(dy*projection))-f(y0))
-      t=f(f(Math.sqrt(f(f(a*a)+f(b*b))))/f(Math.sqrt(d)))
-      if(a*dx+b*dy<0)t=-t
-    }
-  }
-  if(repeat===1)return t<0?f(1+t%1)%1:t%1
-  if(repeat===2){
-    const v=Math.abs(t)%2
-    return v>1?2-v:v
-  }
-  return Math.max(0,Math.min(1,t))
+let sequence=0
+function dimension(n:number){
+  if(!Number.isInteger(n)||n<1||n>16384)throw RangeError('Invalid gradient texture dimension')
+  return n
 }
 
-/** The original .png remains shared by hash. A mutation materializes an
- * instance-specific RGBA buffer lazily. A shared Gradient can drive multiple
- * texture layouts, so each texture tracks its own last sampled revision. */
-export class GradientTexture2D extends Texture2D {
-  #ramp:Gradient
-  #version=0
+/** Static imports keep using the shared raster. Each mutable texture has a
+ * separate upload key and tracks the last sampled revision of its Gradient. */
+abstract class GradientTexture extends Texture2D {
+  declare width:number
+  #ramp:Gradient|null
+  #version:number
   #image?:RuntimePixels
-  constructor(path='',asset='',width=64,height=64,gradient=new Gradient(),
-              private readonly layout:Layout=[0,0,0,0,1,0]){
-    super(path,asset,width,height)
-    this.#ramp=gradient
+  #width:number
+  #height:number
+  #repeat:number
+  readonly #id:string
+  constructor(path:string,asset:string,w:number,h:number,gradient:Gradient|null,repeat=0){
+    const id='@gradient/'+(++sequence)
+    super(path,asset||id,w,h,repeat)
+    this.#id=id
+    this.#ramp=gradient;this.#version=asset?0:-1
+    this.#width=w;this.#height=h;this.#repeat=repeat
   }
   get gradient(){return this.#ramp}
-  set gradient(value:Gradient){
-    if(!(value instanceof Gradient))throw TypeError('GradientTexture2D needs a Gradient')
-    if(value!==this.#ramp){this.#ramp=value;this.#version=-1}
+  set gradient(value:Gradient|null){
+    if(value!==null&&!(value instanceof Gradient))throw TypeError('Expected a Gradient')
+    if(value!==this.#ramp){this.#ramp=value;this.invalidate()}
   }
   get_gradient(){return this.gradient}
-  set_gradient(v:Gradient){this.gradient=v}
+  set_gradient(v:Gradient|null){this.gradient=v}
+  set_width(w:number){this.width=dimension(w);this.invalidate()}
+  protected invalidate(){this.#version=-1;this.emit_changed?.()}
+  protected abstract shape():Layout|null
+  override get_image(){
+    if(!this.#image)this.#version=-1
+    return super.get_image()
+  }
   runtimePixels():RuntimePixels|undefined{
-    const ramp=this.#ramp
-    if(ramp.colorRevision===this.#version)return this.#image
-    const {width,height}=this,data=new Uint8Array(width*height*4)
-    const single=ramp.get_point_count()<=1?ramp.sample(0):undefined
-    let i=0
-    for(let y=0;y<height;y++){
-      const v=height===1?0:f(y/(height-1))
-      for(let x=0;x<width;x++){
-        const c=single??ramp.sample(offset(this.layout,width===1?0:f(x/(width-1)),v))
-        data[i++]=byte(c.r);data[i++]=byte(c.g);data[i++]=byte(c.b);data[i++]=byte(c.a)
-      }
-    }
-    this.#version=ramp.colorRevision
-    return this.#image={id:'@gradient/'+this.resource_path,width,height,data}
+    const ramp=this.#ramp,ver=ramp?.colorRevision??0,{width,height,repeat}=this
+    if(this.#version===ver&&this.#width===width&&this.#height===height&&this.#repeat===repeat)return this.#image
+    dimension(width);dimension(height)
+    const data=gradientPixels(ramp,width,height,this.shape())
+    this.#width=width;this.#height=height;this.#repeat=repeat;this.#version=ver
+    return this.#image={id:this.#id,width,height,data,transient:!this.resource_path}
   }
 }
 
-export class GradientTexture1D extends Texture2D {
-  #ramp:Gradient
-  #version=0
-  #image?:RuntimePixels
-  constructor(path='',asset='',width=256,gradient=new Gradient()){
-    super(path,asset,width,1)
-    this.#ramp=gradient
+export class GradientTexture2D extends GradientTexture {
+  declare height:number
+  // Gradient repeat controls stop sampling, independently of canvas UV wrap.
+  readonly texture_repeat=0
+  declare repeat:number
+  #fill:number
+  #from:Vector2
+  #to:Vector2
+  constructor(path='',asset='',width=64,height=64,gradient:Gradient|null=null,layout:Layout=[0,0,0,0,1,0]){
+    super(path,asset,width,height,gradient,layout[1])
+    this.#fill=layout[0]
+    this.#from=new Vector2(layout[2],layout[3])
+    this.#to=new Vector2(layout[4],layout[5])
   }
-  get gradient(){return this.#ramp}
-  set gradient(value:Gradient){
-    if(!(value instanceof Gradient))throw TypeError('GradientTexture1D needs a Gradient')
-    if(value!==this.#ramp){this.#ramp=value;this.#version=-1}
+  protected shape():Layout{return [this.fill,this.repeat,this.fill_from.x,this.fill_from.y,this.fill_to.x,this.fill_to.y]}
+  set_height(h:number){this.height=dimension(h);this.invalidate()}
+  get fill(){return this.#fill}
+  set fill(n:number){
+    if(!Number.isInteger(n)||n<0||n>3)throw RangeError('Invalid gradient fill')
+    this.#fill=n;this.invalidate()
   }
-  get_gradient(){return this.gradient}
-  set_gradient(v:Gradient){this.gradient=v}
-  runtimePixels():RuntimePixels|undefined{
-    const ramp=this.#ramp
-    if(ramp.colorRevision===this.#version)return this.#image
-    const w=this.width,data=new Uint8Array(w*4)
-    const single=ramp.get_point_count()<=1?ramp.sample(0):undefined
-    let i=0
-    for(let x=0;x<w;x++){
-      const t=w<=1?0:f(x/(w-1))
-      const c=single??ramp.sample(t)
-      data[i++]=byte(c.r);data[i++]=byte(c.g);data[i++]=byte(c.b);data[i++]=byte(c.a)
-    }
-    this.#version=ramp.colorRevision
-    return this.#image={id:'@gradient1d/'+this.resource_path,width:w,height:1,data}
+  get fill_from(){return this.#from}
+  set fill_from(v:Vector2){this.#from=v;this.invalidate()}
+  get fill_to(){return this.#to}
+  set fill_to(v:Vector2){this.#to=v;this.invalidate()}
+  set_fill(n:number){this.fill=n}
+  get_fill(){return this.fill}
+  get_repeat(){return this.repeat}
+  set_repeat(v:number){this.repeat=v;this.invalidate()}
+  get_fill_from(){return this.fill_from}
+  get_fill_to(){return this.fill_to}
+  set_fill_from(v:Vector2){this.fill_from=v}
+  set_fill_to(v:Vector2){this.fill_to=v}
+  override duplicate(deep=false):GradientTexture2D{
+    return new GradientTexture2D('','',this.width,this.height,deep?this.gradient?.duplicate()??null:this.gradient,this.shape())
+  }
+}
+
+export class GradientTexture1D extends GradientTexture {
+  constructor(path='',asset='',width=256,gradient:Gradient|null=null){super(path,asset,width,1,gradient)}
+  protected shape(){return null}
+  override duplicate(deep=false):GradientTexture1D{
+    return new GradientTexture1D('','',this.width,deep?this.gradient?.duplicate()??null:this.gradient)
   }
 }

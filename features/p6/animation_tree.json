@@ -3,6 +3,7 @@
   "depends": ["timeline_events"],
   "types": {
     "AnimationTree": {
+      "constructible": true,
       "methods": "get_tree_root set_tree_root get_animation_player set_animation_player",
       "properties": "tree_root anim_player"
     },

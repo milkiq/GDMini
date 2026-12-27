@@ -1,8 +1,11 @@
 // Godot Array and Dictionary use reference semantics. Keep array identity
 // observable by the rest of the runtime; never encode Dictionary as a JS object.
-import {Color,Rect2,Rect2i,Vector2,Vector2i,Vector3,Vector3i,safeInteger,markPacked,packedType,stringFind} from './value.js'
-import {arrayAt} from './variants.js'
-import {GDObject,Signal,alive,dispose,methodCallable} from './object.js'
+import {Color,Rect2,Rect2i,Vector2,Vector2i,Vector3,Vector3i,Vector4,Vector4i,Quaternion,safeInteger,markPacked,packedType,stringFind} from './value.js'
+import {spaceDefault,spaceEqual,spaceKey,spaceTruth} from './space-data.js'
+declare const GDMINI_SPACE_VALUES:boolean
+import {arrayAt,checkedRID} from './variants.js'
+import {copyDeclaration,elementName,typedArray,typeNames,collectionTag} from './collection-tags.js'
+import {GDObject,Signal,alive,dispose,methodCallable,emptySignal,emptyCallable} from './object.js'
 
 type List=unknown[]
 type Dict=Map<unknown,unknown>
@@ -36,7 +39,7 @@ export function scriptValueIs(value:unknown,tag:string){
 // Mirrors Variant::is_zero for the value families linked by this profile.
 // JS would treat [] and a zero vector as true and keep a disposed node truthy.
 export function variantTruth(value:unknown):boolean {
-  if(value==null)return false
+  if(value==null||value===emptySignal||value===emptyCallable)return false
   if(typeof value==='number')return value!==0
   if(value instanceof GDObject)return value[alive]
   if(Array.isArray(value))return value.length!==0
@@ -45,6 +48,8 @@ export function variantTruth(value:unknown):boolean {
   if(value instanceof Vector3||value instanceof Vector3i)return value.x!==0||value.y!==0||value.z!==0
   if(value instanceof Rect2||value instanceof Rect2i)return variantTruth(value.position)||variantTruth(value.size)
   if(value instanceof Color)return value.r!==0||value.g!==0||value.b!==0||value.a!==1
+  if(value instanceof Quaternion)return !value.equals(new Quaternion())
+  if(typeof GDMINI_SPACE_VALUES==='undefined'||GDMINI_SPACE_VALUES)return spaceTruth(value)??!!value
   return !!value
 }
 
@@ -82,6 +87,12 @@ export function checkedObjects(value:unknown,owner:new(...args:any[])=>GDObject)
 export function checkedValue<T>(value:unknown,ctor:new(...args:any[])=>T):T{
   if(!(value instanceof ctor))throw TypeError('Incompatible GDScript value')
   return value
+}
+// A Variant holding a typed collection retains its declaration. Never tag
+// an arbitrary untyped list or dictionary as a verified spatial collection.
+export function checkedTypedValues(value:unknown,expected:string){
+  if((Array.isArray(value)||value instanceof Map)&&collectionTag(value)===expected)return value
+  throw TypeError('Expected '+expected)
 }
 export function packedInts(value:unknown){return markPacked(collectionArray(value).map(v=>checkedInteger(v)|0),30)}
 export function packedIntAppend(items:number[],value:unknown){
@@ -133,6 +144,7 @@ function fieldValue(value:unknown,guard:string|Class[]){
     if(value===null||value instanceof GDObject&&value[alive]&&guard.some(ctor=>value instanceof ctor))return value
   }else switch(guard){
     case 'Variant':return value
+    case 'RID':return checkedRID(value)
     case 'bool':return checkedBool(value)
     case 'float':return collectionNumber(value)
     case 'int':return checkedInteger(value)
@@ -209,7 +221,12 @@ export function variantWrite(target:unknown,key:unknown,value:unknown){
   if(Array.isArray(target)){
     const index=checkedInteger(key)
     switch(packedType(target)){
+      case 29:return arrayWrite(target,index,checkedInteger(value)&255)
       case 30:return packedIntWrite(target,index,value)
+      case 31:return arrayWrite(target,index,checkedInteger(value))
+      case 33:return arrayWrite(target,index,collectionNumber(value))
+      case 36:return arrayWrite(target,index,checkedValue(value,Vector3))
+      case 38:return arrayWrite(target,index,checkedValue(value,Vector4))
       case 32:return packedFloatWrite(target,index,value)
       case 34:return packedStringWrite(target,index,value)
       case 35:return packedVectorWrite(target,index,value)
@@ -261,7 +278,12 @@ export function variantClear(target:unknown){
 export function variantPushBack(target:unknown,value:unknown){
   if(Array.isArray(target)){
     switch(packedType(target)){
+      case 29:target.push(checkedInteger(value)&255);return true
       case 30:return packedIntAppend(target,value)
+      case 31:target.push(checkedInteger(value));return true
+      case 33:target.push(collectionNumber(value));return true
+      case 36:target.push(checkedValue(value,Vector3));return true
+      case 38:target.push(checkedValue(value,Vector4));return true
       case 32:return packedFloatAppend(target,value)
       case 34:target.push(checkedString(value));return true
       case 35:return packedVectorAppend(target,value)
@@ -357,7 +379,7 @@ export function collectionDictionary(value:unknown):Dict{
 }
 export function arrayJoinCopy(a:List,b:List){
   const result=collectionArray(a).concat(collectionArray(b))
-  return arrayElements?.get(a)===arrayElements?.get(b)?copyArrayType(a,result):result
+  return elementName(a)===elementName(b)?copyArrayType(a,result):result
 }
 export function arrayEquals(a:List,b:List){
   return a===b||a.length===b.length&&a.every((v,i)=>equal(v,b[i]))
@@ -478,7 +500,7 @@ function deepCopy(value:unknown,depth=0):unknown{
   if(depth>100)throw RangeError('Cannot copy a cyclic or deeply nested collection')
   if(Array.isArray(value))return copyArrayType(value,value.map(item=>deepCopy(item,depth+1)))
   if(value instanceof Map){
-    const copy=new Map()
+    const copy=copyDeclaration(value,new Map())
     for(const [key,item] of value)copy.set(checkedKey(deepCopy(key,depth+1)),deepCopy(item,depth+1))
     return copy
   }
@@ -503,6 +525,13 @@ function equal(a:unknown,b:unknown,depth=0):boolean{
   if(a instanceof Rect2)return b instanceof Rect2&&a.equals(b)
   if(a instanceof Rect2i)return b instanceof Rect2i&&a.equals(b)
   if(a instanceof Color)return b instanceof Color&&a.equals(b)
+  if(a instanceof Vector4)return b instanceof Vector4&&a.equals(b)
+  if(a instanceof Vector4i)return b instanceof Vector4i&&a.equals(b)
+  if(a instanceof Quaternion)return b instanceof Quaternion&&a.equals(b)
+  if(typeof GDMINI_SPACE_VALUES==='undefined'||GDMINI_SPACE_VALUES){
+    const result=spaceEqual(a,b)
+    if(result!==undefined)return result
+  }
   if(Array.isArray(a))return Array.isArray(b)&&packedType(a)===packedType(b)&&a.length===b.length&&a.every((v,i)=>equal(v,b[i],depth+1))
   if(a instanceof Map){
     if(!(b instanceof Map)||a.size!==b.size)return false
@@ -521,6 +550,12 @@ export function arrayFind(a:List,value:unknown,start=0){
   for(let i=start;i<a.length;i++)if(equal(a[i],value))return i
   return -1
 }
+export function arrayRFind(a:List,value:unknown,start=-1){
+  safeInteger(start)
+  if(start< -a.length)start=-1
+  for(let i=Math.min(a.length-1,start<0?start+a.length:start);i>=0;i--)if(equal(a[i],value))return i
+  return -1
+}
 export function arrayHas(a:List,value:unknown){return arrayFind(a,value)>=0}
 export function variantContains(container:unknown,key:unknown):boolean {
   if(Array.isArray(container))return arrayHas(container,key)
@@ -533,14 +568,48 @@ export function arrayErase(a:List,value:unknown){
   if(i!==-1)a.splice(i,1)
 }
 
+// Coordinates are common keys in grids. A map owns its index, avoiding
+// global interning or a full key scan on each lookup. Prefixes separate
+// integer and floating point vectors with the same components.
+function valueKey(v:unknown):string|undefined{
+  if(v instanceof Vector2)return 'v2:'+v.x+','+v.y
+  if(v instanceof Vector2i)return 'i2:'+v.x+','+v.y
+  if(v instanceof Vector3)return 'v3:'+v.x+','+v.y+','+v.z
+  if(v instanceof Vector3i)return 'i3:'+v.x+','+v.y+','+v.z
+  if(v instanceof Vector4)return 'v4:'+v.x+','+v.y+','+v.z+','+v.w
+  if(v instanceof Vector4i)return 'i4:'+v.x+','+v.y+','+v.z+','+v.w
+  if(v instanceof Rect2||v instanceof Rect2i)return 'r:'+valueKey(v.position)+';'+valueKey(v.size)
+  if(v instanceof Color)return 'c:'+v.r+','+v.g+','+v.b+','+v.a
+  if(v instanceof Quaternion)return 'q:'+v.x+','+v.y+','+v.z+','+v.w
+  if(typeof GDMINI_SPACE_VALUES==='undefined'||GDMINI_SPACE_VALUES)return spaceKey(v)
+}
+let keyIndexes:WeakMap<Dict,Map<string,unknown>>|undefined
+function valueIndex(d:Dict){
+  keyIndexes??=new WeakMap()
+  let index=keyIndexes.get(d)
+  if(!index){
+    index=new Map()
+    for(const v of d.keys()){
+      const token=valueKey(v)
+      if(token!==undefined)index.set(token,v)
+    }
+    keyIndexes.set(d,index)
+  }
+  return index
+}
 function checkedKey(k:unknown){
-  if(k===null||typeof k==='string'||typeof k==='boolean'||Number.isSafeInteger(k)||k instanceof Map||Array.isArray(k)||k instanceof GDObject)return k
+  if(k===null||typeof k==='string'||typeof k==='boolean'||Number.isSafeInteger(k)||k instanceof Map||Array.isArray(k)||k instanceof GDObject||valueKey(k)!==undefined)return k
   throw TypeError('Unsupported Dictionary key')
 }
 // Godot collection keys compare by content. Preserve the first inserted
 // key identity and iteration order when an equivalent key is assigned.
 function lookupKey(d:Dict,k:unknown,depth=0):unknown{
   const key=checkedKey(k)
+  const token=valueKey(key)
+  if(token!==undefined){
+    const cached=valueIndex(d).get(token)
+    return d.has(cached)&&cached!==undefined?cached:key
+  }
   if((key instanceof Map||Array.isArray(key))&&!d.has(key))
     for(const existing of d.keys())if(equal(existing,key,depth))return existing
   return key
@@ -561,7 +630,7 @@ class ConstantDictionary extends Map<unknown,unknown> {
 export function constantDictionary(...pairs:unknown[]):Dict{
   const result=new ConstantDictionary()
   for(let i=0;i<pairs.length;i+=2)Map.prototype.set.call(result,lookupKey(result,pairs[i]),pairs[i+1])
-  return result
+  return Object.freeze(result)
 }
 export function dictionaryAt(d:Dict,key:unknown){
   key=lookupKey(d,key)
@@ -569,25 +638,52 @@ export function dictionaryAt(d:Dict,key:unknown){
   return d.get(key)
 }
 export function dictionarySet(d:Dict,key:unknown,value:unknown){
-  d.set(lookupKey(d,key),value)
+  const canonical=lookupKey(d,key),token=valueKey(canonical)
+  d.set(canonical,value)
+  if(token!==undefined)valueIndex(d).set(token,canonical)
   return true
 }
 export function dictionarySize(d:Dict){return d.size}
 export function dictionaryEmpty(d:Dict){return d.size===0}
-export function dictionaryClear(d:Dict){d.clear()}
-export function dictionaryKeys(d:Dict){return Array.from(d.keys())}
-export function dictionaryValues(d:Dict){return Array.from(d.values())}
+export function dictionaryClear(d:Dict){d.clear();keyIndexes?.delete(d)}
+function dictionaryList(d:Dict,items:unknown[],index:number){
+  const type=typeNames(collectionTag(d))[index]
+  return type&&type!=='Variant'?typedArray(items,type):items
+}
+export function dictionaryKeys(d:Dict){return dictionaryList(d,Array.from(d.keys()),0)}
+export function dictionaryValues(d:Dict){return dictionaryList(d,Array.from(d.values()),1)}
 export function dictionaryHas(d:Dict,key:unknown){return d.has(lookupKey(d,key))}
-export function dictionaryErase(d:Dict,key:unknown){return d.delete(lookupKey(d,key))}
+export function dictionaryErase(d:Dict,key:unknown){
+  const removed=d.delete(lookupKey(d,key)),token=valueKey(key)
+  if(removed&&token!==undefined)keyIndexes?.get(d)?.delete(token)
+  return removed
+}
 export function dictionaryGet(d:Dict,key:unknown,fallback:unknown=null){
   key=lookupKey(d,key)
   return d.has(key)?d.get(key):fallback
 }
+export function dictionaryGetOrAdd(d:Dict,key:unknown,fallback:unknown=null){
+  if(!dictionaryHas(d,key))dictionarySet(d,key,fallback)
+  return dictionaryGet(d,key)
+}
+export function dictionaryAssign(d:Dict,other:Dict){
+  if(d===other)return
+  dictionaryClear(d)
+  dictionaryMerge(d,other)
+}
+export function dictionarySort(d:Dict){
+  const keys=dictionaryKeys(d)
+  arraySort(keys)
+  const values=keys.map(k=>d.get(k))
+  dictionaryClear(d)
+  keys.forEach((k,i)=>dictionarySet(d,k,values[i]))
+}
+export function dictionaryRecursiveEqual(d:Dict,other:Dict,depth:number){return equal(d,other,depth)}
 export function dictionaryDuplicate(d:Dict,deep=false){
-  return deep?deepCopy(d) as Dict:new Map(d)
+  return deep?deepCopy(d) as Dict:copyDeclaration(d,new Map(d))
 }
 export function dictionaryMerged(d:Dict,other:Dict,overwrite=false){
-  const copy=new Map(d)
+  const copy=copyDeclaration(d,new Map(d))
   dictionaryMerge(copy,other,overwrite)
   return copy
 }
@@ -619,12 +715,33 @@ export function arrayCount(a:List,value:unknown){
   return n
 }
 export function arrayReverse(a:List){a.reverse()}
-export function arraySort(a:List){
-  a.sort((x,y)=>{
-    if(typeof x==='number'&&typeof y==='number')return x-y
-    if(typeof x==='string'&&typeof y==='string')return x<y?-1:x>y?1:0
-    return 0
-  })
+function compareValues(a:unknown,b:unknown):number{
+  if(typeof a==='number'&&typeof b==='number')return a-b
+  if(typeof a==='string'&&typeof b==='string'){
+    if(a===b)return 0
+    const x=Array.from(a),y=Array.from(b)
+    for(let i=0;i<Math.min(x.length,y.length);i++){
+      if(x[i]!==y[i])return x[i].codePointAt(0)!-y[i].codePointAt(0)!
+    }
+    return x.length-y.length
+  }
+  if(a&&b&&typeof a==='object'&&typeof b==='object'&&a.constructor===b.constructor&&'x' in a&&'x' in b&&'y' in a&&'y' in b){
+    if(a.x!==b.x)return Number(a.x)-Number(b.x)
+    if(a.y!==b.y)return Number(a.y)-Number(b.y)
+    if('z' in a&&'z' in b&&a.z!==b.z)return Number(a.z)-Number(b.z)
+    if('w' in a&&'w' in b)return Number(a.w)-Number(b.w)
+  }
+  return 0
+}
+export function arraySort(a:List){a.sort(compareValues)}
+export function arrayBSearch(a:List,value:unknown,before=true){
+  let lower=0,upper=a.length
+  while(lower<upper){
+    const mid=lower+Math.floor((upper-lower)/2),cmp=compareValues(a[mid],value)
+    if(cmp<0||!before&&cmp===0)lower=mid+1
+    else upper=mid
+  }
+  return lower
 }
 export function arrayMax(a:List){
   if(!a.length)return null
@@ -638,18 +755,10 @@ export function arrayMin(a:List){
   for(let i=1;i<a.length;i++)if((a[i] as number)<(best as number))best=a[i]
   return best
 }
-// The element type belongs to the array, including when it is accessed
-// through an untyped alias. Leave its JS identity and indices unchanged.
-let arrayElements:WeakMap<List,string>|undefined
-export function typedArray<T>(items:T[],element:string){
-  arrayElements??=new WeakMap()
-  arrayElements.set(items,element)
-  return items
-}
 export function copyArrayType(source:List,items:List){
   const kind=packedType(source)
-  if(kind===30||kind===31||kind===32||kind===33||kind===34||kind===35||kind===36||kind===37)return markPacked(items,kind)
-  const element=arrayElements?.get(source)
+  if(kind===29||kind===30||kind===31||kind===32||kind===33||kind===34||kind===35||kind===36||kind===37||kind===38)return markPacked(items,kind)
+  const element=elementName(source)
   return element?typedArray(items,element):items
 }
 function defaultElement(type:string|undefined){
@@ -663,14 +772,19 @@ function defaultElement(type:string|undefined){
     case 'Vector2i':return new Vector2i()
     case 'Vector3':return new Vector3()
     case 'Vector3i':return new Vector3i()
+    case 'Vector4':return new Vector4()
+    case 'Vector4i':return new Vector4i()
+    case 'Quaternion':return new Quaternion()
     case 'Rect2':return new Rect2()
     case 'Rect2i':return new Rect2i()
     case 'Color':return new Color()
     case 'Signal':return new Signal()
-    default:return null
+    default:
+      if(typeof GDMINI_SPACE_VALUES==='undefined'||GDMINI_SPACE_VALUES)return spaceDefault(type)??null
+      return null
   }
 }
-export function arrayResize(a:List,size:number,element=arrayElements?.get(a)){
+export function arrayResize(a:List,size:number,element=elementName(a)){
   safeInteger(size)
   if(size<0)return 1
   const old=a.length

@@ -1,0 +1,14 @@
+{
+  "id":"notifications",
+  "depends":[
+    "script_services",
+    "node_groups"
+  ],
+  "types":{},
+  "members":{
+    "Object.notification":"notifications",
+    "Node.propagate_notification":"notifications",
+    "SceneTree.notify_group":"notifications",
+    "SceneTree.notify_group_flags":"notifications"
+  }
+}

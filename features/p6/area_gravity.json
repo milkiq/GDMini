@@ -1,0 +1,18 @@
+{
+  "id":"area_gravity",
+  "depends":["physics"],
+  "types":{},
+  "members":{
+    "PhysicsBody2D.get_gravity":"area_gravity",
+    "Area2D.priority":"area_gravity","Area2D.gravity_space_override":"area_gravity",
+    "Area2D.gravity_point":"area_gravity","Area2D.gravity_direction":"area_gravity",
+    "Area2D.gravity_point_center":"area_gravity","Area2D.gravity_point_unit_distance":"area_gravity",
+    "Area2D.gravity":"area_gravity","Area2D.get_gravity":"area_gravity","Area2D.set_gravity":"area_gravity",
+    "Area2D.get_priority":"area_gravity","Area2D.set_priority":"area_gravity",
+    "Area2D.get_gravity_space_override_mode":"area_gravity","Area2D.set_gravity_space_override_mode":"area_gravity",
+    "Area2D.is_gravity_a_point":"area_gravity","Area2D.set_gravity_is_point":"area_gravity",
+    "Area2D.get_gravity_direction":"area_gravity","Area2D.set_gravity_direction":"area_gravity",
+    "Area2D.get_gravity_point_center":"area_gravity","Area2D.set_gravity_point_center":"area_gravity",
+    "Area2D.get_gravity_point_unit_distance":"area_gravity","Area2D.set_gravity_point_unit_distance":"area_gravity"
+  }
+}

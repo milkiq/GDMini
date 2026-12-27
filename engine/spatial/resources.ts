@@ -1,18 +1,34 @@
-import {GDObject} from '../object.js'
+import {GDObject,translator} from '../object.js'
+import {ResourceParent,cloneResourceInfo} from '../resource.js'
 import {Vector2,Vector2i,Vector3,Color,Rect2,Rect2i} from '../value.js'
-import {Transform2D} from '../affine.js'
-import {RandomStream, randf_range} from '../random.js'
-import {Transform3D,lerp,plus} from './math.js'
-import {fromJSON} from './containers.js'
+import {InstanceRandom} from '../random.js'
+import {AABB} from './math.js'
+import {array} from './containers.js'
+import {primitive} from './primitives.js'
 import {shaderSource} from './shader.js'
+import {accessors} from './accessors.js'
 import type {World} from './contracts.js'
+import {copyResource,type Mapper,type Remember} from '../deep-copy.js'
+declare const GDMINI_TRANSLATION:boolean
+declare const GDMINI_SPATIAL_ENVIRONMENT:boolean
 
-const white=new Color(1,1,1)
-export class DataObject extends GDObject {
+export const white=new Color(1,1,1)
+export class DataObject extends ResourceParent {
   [key:string]:any
   resource_path=''
-  constructor(readonly $world:World,readonly $kind:string){super()}
-  tr(key:string){return this.$world.tr(key)}
+  constructor(readonly $world:World,readonly $kind:string){
+    super()
+    if(typeof GDMINI_TRANSLATION==='undefined'||GDMINI_TRANSLATION)this[translator]=$world.translation
+  }
+  [copyResource](map:Mapper,remember:Remember){
+    const script=this.get_script?.() as any
+    if(!script)return this.duplicate(false)
+    const copy=script.new()
+    remember(copy)
+    cloneResourceInfo(this,copy)
+    for(const meta of script.$chain)for(const key of meta.storage??[])copy.$fields[key]=map(this.$fields[key])
+    return copy
+  }
   duplicate(deep=false):DataObject{
     const copy=this.$world.makeNative(this.$kind)
     for(const key of Object.keys(this))if(!key.startsWith('$')&&key!=='resource_path'){
@@ -23,18 +39,101 @@ export class DataObject extends GDObject {
   }
 }
 
+// Enum values are ClassDB's BaseMaterial3D indices. Unsupported slots fail
+// explicitly so scripts can't accidentally set a different map or flag.
+const textureNames=['albedo_texture','metallic_texture','roughness_texture','emission_texture',
+  'normal_texture','rim_texture','clearcoat_texture','','ao_texture','','','','','backlight_texture',
+  '','','','orm_texture']
+const featureNames=['emission_enabled','normal_enabled','rim_enabled','clearcoat_enabled','',
+  'ao_enabled','','','','backlight_enabled']
+const flagNames=['no_depth_test','vertex_color_use_as_albedo','vertex_color_is_srgb','use_point_size',
+  'fixed_size','billboard_keep_scale','','','','','ao_on_uv2','emission_on_uv2','',
+  'disable_receive_shadows','disable_ambient_light','','texture_repeat','','','','','disable_fog']
+function slot(fields:string[],i:number){
+  if(!Number.isInteger(i)||!fields[i])throw RangeError('Unsupported BaseMaterial3D slot '+i)
+  return fields[i]
+}
 export class Material extends DataObject {
   shader:any=null
+  next_pass:Material|null=null
   albedo_color=white
   albedo_texture:any=null
+  vertex_color_use_as_albedo=false
+  vertex_color_is_srgb=false
   render_priority=0
   cull_mode=0
   shading_mode=1
+  blend_mode=0
+  depth_draw_mode=0
+  depth_test=0
+  diffuse_mode=0
+  specular_mode=0
   transparency=0
+  alpha_scissor_threshold=.5
+  alpha_hash_scale=1
   no_depth_test=false
+  disable_receive_shadows=false
+  disable_ambient_light=false
+  disable_fog=false
+  texture_filter=3
+  texture_repeat=true
+  uv1_scale=new Vector3(1,1,1)
+  uv1_offset=new Vector3()
+  uv2_scale=new Vector3(1,1,1)
+  uv2_offset=new Vector3()
+  billboard_mode=0
+  billboard_keep_scale=false
+  particles_anim_h_frames=1
+  particles_anim_v_frames=1
+  particles_anim_loop=false
+  fixed_size=false
+  use_point_size=false
+  point_size=1
+  grow=false
+  grow_amount=0
   metallic=0
+  metallic_specular=.5
+  metallic_texture_channel=0
   roughness=1
+  roughness_texture_channel=0
+  ao_enabled=false
+  ao_texture_channel=0
+  ao_on_uv2=false
+  ao_light_affect=0
+  emission_enabled=false
+  emission=new Color()
+  emission_energy_multiplier=1
+  emission_operator=0
+  emission_on_uv2=false
+  normal_enabled=false
+  normal_scale=1
+  rim_enabled=false
+  rim=1
+  rim_tint=.5
+  backlight_enabled=false
+  backlight=new Color()
+  clearcoat_enabled=false
+  clearcoat=1
+  clearcoat_roughness=.5
   $params:Record<string,any>=Object.create(null)
+  constructor(world:World,type:string){
+    super(world,type)
+    for(const name of textureNames)if(name)this[name]=null
+  }
+  get_texture(i:number){return this[slot(textureNames,i)]}
+  set_texture(i:number,texture:Texture|null){this[slot(textureNames,i)]=texture}
+  get_feature(i:number){return this[slot(featureNames,i)]}
+  set_feature(i:number,enabled:boolean){this[slot(featureNames,i)]=enabled}
+  get_flag(i:number){return this[slot(flagNames,i)]}
+  set_flag(i:number,enabled:boolean){this[slot(flagNames,i)]=enabled}
+  get_albedo(){return this.albedo_color}
+  set_albedo(c:Color){this.albedo_color=c}
+  get_specular(){return this.metallic_specular}
+  set_specular(k:number){this.metallic_specular=k}
+  get_grow(){return this.grow_amount}
+  set_grow(k:number){this.grow_amount=k}
+  set_grow_enabled(on:boolean){this.grow=on}
+  is_grow_enabled(){return this.grow}
   set_shader_parameter(key:string,value:any){if(value==null)delete this.$params[key];else this.$params[key]=value}
   get_shader_parameter(key:string){
     return this.$params[key]??(this.shader?.code?shaderSource(this.shader.code).uniforms.get(key)?.value:null)??null
@@ -48,16 +147,66 @@ export class Material extends DataObject {
   }
 }
 
+accessors(Material,`shader next_pass render_priority transparency shading_mode metallic roughness
+  emission emission_energy_multiplier emission_operator normal_scale rim rim_tint clearcoat clearcoat_roughness
+  backlight point_size blend_mode depth_draw_mode depth_test cull_mode diffuse_mode specular_mode texture_filter
+  uv1_scale uv1_offset uv2_scale uv2_offset billboard_mode particles_anim_h_frames particles_anim_v_frames
+  particles_anim_loop:get_particles_anim_loop ao_light_affect alpha_scissor_threshold
+  alpha_hash_scale metallic_texture_channel roughness_texture_channel ao_texture_channel`)
+
+export class Environment extends DataObject {
+  background_mode=0
+  background_color=new Color()
+  background_energy_multiplier=1
+  ambient_light_source=0
+  ambient_light_color=new Color()
+  ambient_light_energy=1
+  tonemap_mode=0
+  tonemap_white=1
+  tonemap_exposure=1
+  tonemap_agx_white=16.29
+  tonemap_agx_contrast=1.25
+  fog_enabled=false
+  fog_mode=0
+  fog_sky_affect=1
+  fog_aerial_perspective=0
+  fog_light_color=new Color(.518,.553,.608)
+  fog_light_energy=1
+  fog_sun_scatter=0
+  fog_density=.01
+  fog_height=0
+  fog_height_density=0
+  fog_depth_curve=1
+  fog_depth_begin=10
+  fog_depth_end=100
+}
+if(typeof GDMINI_SPATIAL_ENVIRONMENT==='undefined'||GDMINI_SPATIAL_ENVIRONMENT)
+  accessors(Environment,`background_mode:get_background:set_background background_color:get_bg_color:set_bg_color
+  background_energy_multiplier:get_bg_energy_multiplier:set_bg_energy_multiplier
+  ambient_light_source:get_ambient_source:set_ambient_source ambient_light_color ambient_light_energy
+  tonemap_mode:get_tonemapper:set_tonemapper tonemap_white tonemap_exposure tonemap_agx_white tonemap_agx_contrast
+  fog_enabled:is_fog_enabled fog_mode fog_light_color fog_light_energy fog_sun_scatter
+  fog_sky_affect fog_aerial_perspective fog_density fog_height fog_height_density fog_depth_curve fog_depth_begin fog_depth_end`)
+
 export interface Surface {
   0:number[]
   1?:number[]
+  2?:number[]
   3?:number[]
   4?:number[]
   5?:number[]
+  10?:number[]
+  11?:number[]
   12?:number[]
+  morph0?:number[]
+  morph1?:number[]
+  morph2?:number[]
+  streamVersion?:number
   material?:Material
+  primitive?:number
+  name?:string
 }
-function flat(data:any[]|undefined,channels:string){
+export function flat(data:any[]|undefined,channels:string){
   if(!data?.length)return undefined
   const values:number[]=[]
   for(const v of data)for(const k of channels)values.push(v[k]??0)
@@ -70,36 +219,94 @@ export function quad(width=1,height=1,plane=false,offset=new Vector3()):Surface{
     1:plane?[0,1,0,0,1,0,0,1,0,0,1,0]:[0,0,1,0,0,1,0,0,1,0,0,1],
     4:[0,0,1,0,0,1,1,1],12:[0,1,2,1,3,2]}
 }
-function sphere(radius:number,height:number,sides:number,rings:number):Surface{
-  const p:number[]=[],uv:number[]=[],norm:number[]=[],ix:number[]=[]
-  for(let i=0;i<=rings+1;i++){
-    const v=i/(rings+1),theta=Math.PI*v, r=Math.sin(theta)
-    for(let j=0;j<=sides;j++){
-      const u=j/sides,angle=2*Math.PI*u
-      const x=-Math.sin(angle)*r,y=Math.cos(theta),z=Math.cos(angle)*r
-      p.push(radius*x,height/2*y,radius*z)
-      norm.push(x,y,z);uv.push(u,v)
-      if(j<sides&&i<=rings){
-        const a=i*(sides+1)+j,b=a+sides+1
-        ix.push(a,b,a+1,a+1,b,b+1)
-      }
+export function unpack(s:Surface){
+  const data:any[]=Array(13).fill(null)
+  for(const slot of [0,1,3,4,5] as const){
+    const values=s[slot]
+    if(!values?.length)continue
+    const entries:any[]=[]
+    if(slot===4||slot===5){
+      for(let i=0;i<values.length;i+=2)entries.push(new Vector2(values[i],values[i+1]))
+      data[slot]=array('PackedVector2Array',entries)
+    }else if(slot===3){
+      for(let i=0;i<values.length;i+=4)entries.push(new Color(values[i],values[i+1],values[i+2],values[i+3]))
+      data[slot]=array('PackedColorArray',entries)
+    }else{
+      for(let i=0;i<values.length;i+=3)entries.push(new Vector3(values[i],values[i+1],values[i+2]))
+      data[slot]=array('PackedVector3Array',entries)
     }
   }
-  return {0:p,1:norm,4:uv,12:ix}
+  if(s[2]?.length)data[2]=array('PackedFloat32Array',s[2].slice())
+  if(s[10]?.length)data[10]=array('PackedInt32Array',s[10].slice())
+  if(s[11]?.length)data[11]=array('PackedFloat32Array',s[11].slice())
+  if(s[12]?.length)data[12]=array('PackedInt32Array',s[12].slice())
+  return data
+}
+export function meshBounds(surfaces:Surface[]){
+  let x=Infinity,y=Infinity,z=Infinity,ex=-Infinity,ey=-Infinity,ez=-Infinity
+  for(const s of surfaces){
+    const p=s[0]
+    for(let i=0;i<p.length;i+=3){
+      x=Math.min(x,p[i]);y=Math.min(y,p[i+1]);z=Math.min(z,p[i+2])
+      ex=Math.max(ex,p[i]);ey=Math.max(ey,p[i+1]);ez=Math.max(ez,p[i+2])
+    }
+  }
+  return x===Infinity?new AABB():new AABB(new Vector3(x,y,z),new Vector3(ex-x,ey-y,ez-z))
 }
 export class Mesh extends DataObject {
   surfaces:Surface[]=[]
   material:Material|null=null
-  size:any=this.$kind==='BoxMesh'?new Vector3(1,1,1):this.$kind==='PlaneMesh'?new Vector2(2,2):new Vector2(1,1)
+  size:any=this.$kind==='BoxMesh'||this.$kind==='PrismMesh'?new Vector3(1,1,1):
+    this.$kind==='PlaneMesh'?new Vector2(2,2):new Vector2(1,1)
   center_offset=new Vector3()
-  height=1
-  radius=.5
-  rings=32
-  radial_segments=64
+  orientation=this.$kind==='QuadMesh'?2:1
+  flip_faces=false
+  is_hemisphere=false
+  subdivide_width=0
+  subdivide_depth=0
+  subdivide_height=0
+  top_radius=.5
+  bottom_radius=.5
+  cap_top=true
+  cap_bottom=true
+  left_to_right=.5
+  inner_radius=.5
+  outer_radius=1
+  ring_segments=32
+  private $height=this.$kind==='SphereMesh'?1:2
+  private $radius=.5
+  private $sides=64
+  private $rings=this.$kind==='CapsuleMesh'?8:this.$kind==='CylinderMesh'?4:this.$kind==='TorusMesh'?64:32
+  get radius(){return this.$radius}
+  set radius(r:number){
+    this.$radius=r
+    if(this.$kind==='CapsuleMesh')this.$height=Math.max(this.$height,2*r)
+  }
+  get height(){return this.$height}
+  set height(h:number){
+    this.$height=h
+    if(this.$kind==='CapsuleMesh')this.$radius=Math.min(this.$radius,h/2)
+  }
+  get radial_segments(){return this.$sides}
+  set radial_segments(n:number){this.$sides=Math.max(4,Math.trunc(n))}
+  get rings(){return this.$rings}
+  set rings(n:number){
+    const min=this.$kind==='TorusMesh'?3:this.$kind==='SphereMesh'?1:0
+    if(n>=min)this.$rings=Math.trunc(n)
+  }
   private $key=''
   private $shape(){
     const {x,y,z}=this.size,o=this.center_offset
-    return [x,y,z,o.x,o.y,o.z,this.height,this.radius,this.radial_segments,this.rings].join()
+    return [x,y,z,o.x,o.y,o.z,this.height,this.radius,this.radial_segments,this.rings,this.flip_faces,
+      this.is_hemisphere,this.orientation,this.subdivide_width,this.subdivide_height,this.subdivide_depth,
+      this.top_radius,this.bottom_radius,this.cap_top,this.cap_bottom,this.inner_radius,this.outer_radius,
+      this.ring_segments,this.left_to_right].join()
+  }
+  duplicate(deep=false){
+    const m=super.duplicate(deep) as Mesh
+    m.radius=this.radius;m.height=this.height;m.radial_segments=this.radial_segments;m.rings=this.rings
+    m.loadSurfaces(this.get_surfaces().map(s=>({...s,material:deep?s.material?.duplicate(true):s.material})))
+    return m
   }
   loadSurfaces(surfaces:Surface[]){
     this.surfaces=surfaces
@@ -107,107 +314,59 @@ export class Mesh extends DataObject {
   }
   get_surfaces(){
     if(this.$kind==='ArrayMesh')return this.surfaces
-    const {x,y,z}=this.size,o=this.center_offset
     const key=this.$shape()
-    if(this.$key===key)return this.surfaces
-    this.$key=key
-    if(this.$kind==='SphereMesh')this.surfaces=[sphere(this.radius,this.height,this.radial_segments,this.rings)]
-    else if(this.$kind==='BoxMesh'){
-      const pos:number[]=[],nor:number[]=[],uv:number[]=[],indices:number[]=[]
-      for(let face=0;face<6;face++){
-        const j=face%3,k=(j+1)%3,l=(j+2)%3,side=face<3?1:-1,size=[x,y,z]
-        for(let i=0;i<4;i++){
-          const a=[0,0,0],n=[0,0,0]
-          n[j]=side;a[j]=side*size[j]/2;a[k]=(i%2-.5)*size[k]*side;a[l]=(.5-(i>>1))*size[l]
-          pos.push(...a);nor.push(...n);uv.push(i%2,i>>1)
-        }
-        for(const i of [0,1,2,1,3,2])indices.push(face*4+i)
-      }
-      this.surfaces=[{0:pos,1:nor,4:uv,12:indices}]
-    }else this.surfaces=[quad(x,y,this.$kind==='PlaneMesh',o)]
+    if(this.$key!==key){
+      this.surfaces=[primitive(this)]
+      this.$key=key
+    }
     return this.surfaces
   }
+  request_update(){this.$key=''}
   get_surface_count(){return this.get_surfaces().length}
-  surface_get_material(i:number){return this.get_surfaces()[i]?.material??this.material}
-  surface_set_material(i:number,m:Material){this.get_surfaces()[i].material=m}
-  clear_surfaces(){this.surfaces=[]}
-  add_surface_from_arrays(primitive:number,data:any[]){
-    if(primitive!==3||!data[0]?.length)throw TypeError('Expected triangle mesh arrays')
-    this.surfaces.push({0:flat(data[0],'xyz')!,1:flat(data[1],'xyz'),3:flat(data[3],'rgba'),
-      4:flat(data[4],'xy'),5:flat(data[5],'xy'),12:data[12]?.slice()})
-  }
-}
-export class SurfaceTool extends DataObject {
-  private $data:any[][]=[]
-  private $strip=false
-  private $uv=new Vector2()
-  private $uv2=new Vector2()
-  private $normal=new Vector3(0,0,1)
-  private $color=white
-  begin(primitive:number){
-    if(primitive!==3&&primitive!==4)throw TypeError('SurfaceTool needs triangles or a triangle strip')
-    this.$strip=primitive===4
-    this.$data=Array.from({length:13},()=>[])
-  }
-  add_index(i:number){this.$data[12].push(i)}
-  set_uv(v:Vector2){this.$uv=v}
-  set_uv2(v:Vector2){this.$uv2=v}
-  set_normal(v:Vector3){this.$normal=v}
-  set_color(v:Color){this.$color=v}
-  add_vertex(v:Vector3){
-    const d=this.$data
-    d[0].push(v);d[1].push(this.$normal);d[3].push(this.$color);d[4].push(this.$uv);d[5].push(this.$uv2)
-  }
-  commit(target?:Mesh){
-    const mesh=target??new Mesh(this.$world,'ArrayMesh')
-    if(this.$strip){
-      const order=this.$data[12].length?this.$data[12]:this.$data[0].map((_,i)=>i)
-      const indices:number[]=[]
-      for(let i=2;i<order.length;i++)indices.push(order[i-2+(i&1)],order[i-1-(i&1)],order[i])
-      this.$data[12]=indices
+  get_aabb(){return meshBounds(this.get_surfaces())}
+  get_faces(){
+    const out:Vector3[]=[]
+    for(const s of this.get_surfaces()){
+      if((s.primitive??3)<3)continue
+      const p=s[0],ix=s[12],count=ix?.length||p.length/3
+      const at=(i:number)=>{
+        const k=3*(ix?.[i]??i)
+        return new Vector3(p[k],p[k+1],p[k+2])
+      }
+      if(s.primitive===4)for(let i=2;i<count;i++)out.push(at(i-2+(i&1)),at(i-1-(i&1)),at(i))
+      else for(let i=0;i<count;i++)out.push(at(i))
     }
-    mesh.add_surface_from_arrays(3,this.$data)
-    return mesh
+    return array('PackedVector3Array',out)
+  }
+  surface_get_arrays(i:number){return unpack(this.get_surfaces()[i])}
+  get_mesh_arrays(){return this.surface_get_arrays(0)}
+  surface_get_array_len(i:number){return this.get_surfaces()[i][0].length/3}
+  surface_get_array_index_len(i:number){return this.get_surfaces()[i][12]?.length??0}
+  surface_get_primitive_type(i:number){return this.get_surfaces()[i].primitive??3}
+  surface_get_material(i:number){return this.$kind==='ArrayMesh'?this.surfaces[i]?.material??null:this.material}
+  surface_set_material(i:number,m:Material|null){
+    if(this.$kind==='ArrayMesh')this.surfaces[i].material=m??undefined
+    else this.material=m
+  }
+  surface_get_name(i:number){return this.surfaces[i]?.name??''}
+  surface_set_name(i:number,name:string){this.surfaces[i].name=name}
+  surface_find_by_name(name:string){return this.surfaces.findIndex(s=>(s.name??'')===name)}
+  surface_remove(i:number){if(i>=0&&i<this.surfaces.length)this.surfaces.splice(i,1)}
+  clear_surfaces(){this.surfaces=[]}
+  add_surface_from_arrays(type:number,data:any[]){
+    if(!Number.isInteger(type)||type<0||type>4||!data[0]?.length)throw TypeError('Invalid mesh arrays')
+    if(data[10]?.length||data[11]?.length){
+      const width=data[10]?.length/data[0].length
+      if((width!==4&&width!==8)||data[11]?.length!==data[10].length)throw TypeError('Invalid skin arrays')
+    }
+    this.surfaces.push({primitive:type,0:flat(data[0],'xyz')!,1:flat(data[1],'xyz'),2:data[2]?.slice(),
+      3:flat(data[3],'rgba'),4:flat(data[4],'xy'),5:flat(data[5],'xy'),
+      10:data[10]?.slice(),11:data[11]?.slice(),12:data[12]?.slice()})
   }
 }
-export class MultiMesh extends DataObject {
-  transform_format=0
-  visible_instance_count=-1
-  use_colors=false
-  use_custom_data=false
-  mesh:Mesh|null=null
-  $poses:(Transform2D|Transform3D)[]=[]
-  $colors:Color[]=[]
-  $custom:Color[]=[]
-  get instance_count(){return this.$poses.length}
-  set instance_count(n:number){
-    this.$poses=Array(n).fill(this.transform_format?new Transform3D():new Transform2D())
-    this.$colors=Array(n).fill(white)
-    this.$custom=Array(n).fill(new Color(0,0,0,0))
-  }
-  set_instance_transform(i:number,t:Transform3D){this.$poses[i]=t}
-  set_instance_transform_2d(i:number,t:Transform2D){this.$poses[i]=t}
-  set_instance_color(i:number,c:Color){this.$colors[i]=c}
-  set_instance_custom_data(i:number,c:Color){this.$custom[i]=c}
-}
-
-export class Curve3D extends DataObject {
-  private $points:{p:Vector3,left:Vector3,right:Vector3}[]=[]
-  get point_count(){return this.$points.length}
-  add_point(p:Vector3,left=new Vector3(),right=new Vector3(),at=-1){
-    this.$points.splice(at<0?this.point_count:at,0,{p,left,right})
-  }
-  clear_points(){this.$points=[]}
-  get_point_position(i:number){return this.$points[i].p}
-  set_point_in(i:number,v:Vector3){this.$points[i].left=v}
-  set_point_out(i:number,v:Vector3){this.$points[i].right=v}
-  sample(i:number,t:number){
-    const a=this.$points[i],b=this.$points[i+1]
-    if(!b)return a.p
-    const x=plus(a.p,a.right),y=plus(b.p,b.left),middle=lerp(x,y,t)
-    return lerp(lerp(lerp(a.p,x,t),middle,t),lerp(middle,lerp(y,b.p,t),t),t)
-  }
-}
+accessors(Mesh,`material size radius height radial_segments rings center_offset orientation flip_faces is_hemisphere
+  subdivide_width subdivide_height subdivide_depth top_radius bottom_radius cap_top:is_cap_top cap_bottom:is_cap_bottom
+  left_to_right inner_radius outer_radius ring_segments`)
 
 export class BitmapImage extends DataObject {
   $canvas:any
@@ -218,6 +377,7 @@ export class BitmapImage extends DataObject {
   init(w:number,h:number,source?:any){
     this.$width=w;this.$height=h
     this.$canvas=this.$world.host.surface?.(w,h)
+    if(!this.$canvas&&source?.rgba8)this.$pixels={data:new Uint8ClampedArray(source.rgba8)}
     if(this.$canvas&&source){
       const ctx=this.$canvas.getContext('2d')
       if(source.rgba8){
@@ -344,18 +504,16 @@ export class Font extends DataObject {
   }
 }
 export class RandomGenerator extends DataObject {
-  private $stream=new RandomStream()
-  private $seed=0
-  get seed(){return this.$seed}
-  set seed(v:number){this.$seed=v;this.$stream.seed(v)}
-  randf(){return this.$stream.randf()}
-  randf_range(a:number,b:number){return randf_range(this.$stream,a,b)}
-  randi(){return this.$stream.randi()}
-  randi_range(a:number,b:number){return this.$stream.randi_range(a,b)}
-}
-export class JsonReader extends DataObject {
-  data:any
-  parse(text:string){
-    try{this.data=fromJSON(JSON.parse(text));return 0}catch{return 43}
-  }
+  readonly #stream=new InstanceRandom()
+  get seed(){return this.#stream.seed}
+  set seed(v:number){this.#stream.seed=v}
+  get_seed(){return this.seed}
+  set_seed(v:number){this.seed=v}
+  randomize(){this.#stream.randomize()}
+  randi(){return this.#stream.randi()}
+  randi_range(a:number,b:number){return this.#stream.randi_range(a,b)}
+  randf(){return this.#stream.randf()}
+  randf_range(a:number,b:number){return this.#stream.randf_range(a,b)}
+  randfn(mean=0,deviation=1){return this.#stream.randfn(mean,deviation)}
+  rand_weighted(weights:number[]){return this.#stream.rand_weighted(weights)}
 }

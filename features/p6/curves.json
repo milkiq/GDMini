@@ -2,13 +2,26 @@
   "id":"curves",
   "depends":["resources"],
   "types":{
-    "Curve":{"readonly":"min_domain max_domain min_value max_value bake_resolution point_count",
-      "methods":"get_point_count get_point_position get_point_left_tangent get_point_right_tangent get_point_left_mode get_point_right_mode get_domain_range sample bake sample_baked"},
-    "Gradient":{"readonly":"interpolation_mode interpolation_color_space","properties":"colors",
-      "methods":"get_point_count get_offset get_color sample get_colors set_colors set_color"},
-    "Curve2D":{"readonly":"point_count bake_interval","methods":"get_point_count get_baked_points get_baked_length get_closest_point get_closest_offset"}
+    "Curve":{"constructible":true,"properties":"min_domain max_domain min_value max_value bake_resolution point_count","methods":"get_point_count set_point_count add_point remove_point clear_points get_point_position set_point_value set_point_offset sample sample_baked get_point_left_tangent get_point_right_tangent get_point_left_mode get_point_right_mode set_point_left_tangent set_point_right_tangent set_point_left_mode set_point_right_mode get_min_value set_min_value get_max_value set_max_value get_value_range get_min_domain set_min_domain get_max_domain set_max_domain get_domain_range bake get_bake_resolution set_bake_resolution"},
+    "Gradient":{"constructible":true,"properties":"interpolation_mode interpolation_color_space offsets colors","methods":"add_point remove_point set_offset get_offset reverse set_color get_color sample get_point_count set_offsets get_offsets set_colors get_colors set_interpolation_mode get_interpolation_mode set_interpolation_color_space get_interpolation_color_space"},
+    "Curve2D":{"constructible":true,"properties":"point_count bake_interval",
+      "methods":"get_point_count set_point_count add_point set_point_position get_point_position set_point_in get_point_in set_point_out get_point_out remove_point clear_points sample samplef set_bake_interval get_bake_interval get_baked_length sample_baked sample_baked_with_rotation get_baked_points get_closest_point get_closest_offset tessellate tessellate_even_length"}
   },
-  "members":{"Gradient.colors":"gradient_texture","Gradient.get_colors":"gradient_texture",
-    "Gradient.set_color":"gradient_texture","Gradient.set_colors":"gradient_texture"},
-  "limits":["Read-only authored curve knots. Gradients support sRGB or linear sRGB and replacement of color stops. Curve2D exposes the native baked path."]
+  "members":{
+    "Gradient.colors": "gradient_texture",
+    "Gradient.get_colors": "gradient_texture",
+    "Gradient.set_colors": "gradient_texture",
+    "Gradient.set_color": "gradient_texture",
+    "Gradient.offsets": "gradient_texture",
+    "Gradient.set_offsets": "gradient_texture",
+    "Gradient.set_offset": "gradient_texture",
+    "Gradient.add_point": "gradient_texture",
+    "Gradient.remove_point": "gradient_texture",
+    "Gradient.reverse": "gradient_texture",
+    "Gradient.interpolation_mode": "gradient_texture",
+    "Gradient.interpolation_color_space": "gradient_texture",
+    "Gradient.set_interpolation_mode": "gradient_texture",
+    "Gradient.set_interpolation_color_space": "gradient_texture"
+  },
+  "limits":["Curve, Gradient and Curve2D support runtime editing. Gradients use sRGB, linear sRGB or Oklab. Curve2D preserves imported baked points until edited and accepts up to 20 tessellation stages."]
 }

@@ -1,0 +1,39 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="scene"]
+
+[sub_resource type="RectangleShape2D" id="box"]
+size = Vector2(6, 6)
+
+[node name="Room" type="Node2D"]
+script = ExtResource("scene")
+
+[node name="Bucket" type="Node2D" parent="."]
+
+[node name="Actor" type="CharacterBody2D" parent="Bucket"]
+position = Vector2(-30, 0)
+
+[node name="Shape" type="CollisionShape2D" parent="Bucket/Actor"]
+shape = SubResource("box")
+
+[node name="Wall" type="StaticBody2D" parent="Bucket"]
+
+
+[node name="Shape" type="CollisionShape2D" parent="Bucket/Wall"]
+shape = SubResource("box")
+
+[node name="Area" type="Area2D" parent="Bucket"]
+collision_layer = 2
+
+[node name="Shape" type="CollisionShape2D" parent="Bucket/Area"]
+shape = SubResource("box")
+
+[node name="Mover" type="RigidBody2D" parent="Bucket"]
+position = Vector2(10, 0)
+collision_layer = 4
+gravity_scale = 0.0
+linear_damp_mode = 1
+linear_velocity = Vector2(60, 0)
+
+[node name="Shape" type="CollisionShape2D" parent="Bucket/Mover"]
+shape = SubResource("box")

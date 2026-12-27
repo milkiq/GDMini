@@ -1,0 +1,23 @@
+{
+  "id": "navigation_path",
+  "depends": ["navigation", "script_services", "rid"],
+  "members": {
+    "NavigationServer2D.query_path": "navigation_path",
+    "NavigationServer2D.simplify_path": "navigation_path"
+  },
+  "types": {
+    "NavigationPathQueryParameters2D": {
+      "constructible": true,
+      "properties": "map start_position target_position navigation_layers pathfinding_algorithm path_postprocessing metadata_flags simplify_path simplify_epsilon excluded_regions included_regions path_return_max_length path_return_max_radius path_search_max_polygons path_search_max_distance",
+      "methods": "set_map get_map set_start_position get_start_position set_target_position get_target_position set_navigation_layers get_navigation_layers set_pathfinding_algorithm get_pathfinding_algorithm set_path_postprocessing get_path_postprocessing set_metadata_flags get_metadata_flags set_simplify_path get_simplify_path set_simplify_epsilon get_simplify_epsilon set_excluded_regions get_excluded_regions set_included_regions get_included_regions set_path_return_max_length get_path_return_max_length set_path_return_max_radius get_path_return_max_radius set_path_search_max_polygons get_path_search_max_polygons set_path_search_max_distance get_path_search_max_distance"
+    },
+    "NavigationPathQueryResult2D": {
+      "constructible": true,
+      "properties": "path path_types path_rids path_owner_ids path_length",
+      "methods": "set_path get_path set_path_types get_path_types set_path_rids get_path_rids set_path_owner_ids get_path_owner_ids set_path_length get_path_length reset"
+    }
+  },
+  "limits": [
+    "Built-in region graph, A* and synchronous query callbacks. Metadata covers region waypoints. Links and custom maps are not supported."
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "id":"animated",
+  "types":{
+    "AnimatedSprite2D":{"constructible":true},
+    "SpriteFrames":{"constructible":true}
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "id":"touch_button",
+  "depends":["canvas","visibility","event_actions"],
+  "types":{
+    "TouchScreenButton":{
+      "constructible":true,
+      "properties":"texture_normal texture_pressed bitmask shape shape_centered shape_visible passby_press action visibility_mode",
+      "methods":"set_texture_normal get_texture_normal set_texture_pressed get_texture_pressed set_bitmask get_bitmask set_shape get_shape set_shape_centered is_shape_centered set_shape_visible is_shape_visible set_action get_action set_visibility_mode get_visibility_mode set_passby_press is_passby_press_enabled is_pressed",
+      "signals":"pressed released"
+    }
+  },
+  "members":{
+    "TouchScreenButton.shape":"shape_tests",
+    "TouchScreenButton.set_shape":"shape_tests",
+    "TouchScreenButton.get_shape":"shape_tests",
+    "TouchScreenButton.bitmask":"bitmap",
+    "TouchScreenButton.set_bitmask":"bitmap",
+    "TouchScreenButton.get_bitmask":"bitmap"
+  },
+  "limits":["One owner per button. Shape visibility is a debug-editor flag. Mouse events require touch emulation."]
+}

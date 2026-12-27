@@ -6,8 +6,10 @@
     "FontFile":{"abstract":true}
   },
   "members":{
+    "CanvasItem.draw_char":"custom_text",
+    "CanvasItem.draw_char_outline":"custom_text",
     "CanvasItem.draw_string":"custom_text",
     "CanvasItem.draw_string_outline":"custom_text"
   },
-  "limits":["Single-line left-to-right text with left, center or right alignment. Missing glyphs use the host's dynamic font and offscreen canvas."]
+  "limits":["Horizontal left-to-right text with left, center or right alignment. A character is one Unicode code point. Unbaked glyphs require a non-strict export with a host font and an offscreen canvas."]
 }

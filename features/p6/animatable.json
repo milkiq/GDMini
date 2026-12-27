@@ -1,0 +1,13 @@
+{
+  "id": "animatable",
+  "depends": [
+    "moving_platform"
+  ],
+  "types": {
+    "AnimatableBody2D": {
+      "constructible": true,
+      "properties": "sync_to_physics",
+      "methods": "set_sync_to_physics is_sync_to_physics_enabled"
+    }
+  }
+}

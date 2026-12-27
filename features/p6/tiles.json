@@ -1,0 +1,21 @@
+{
+  "id": "tiles",
+  "types": {
+    "TileMapLayer": {
+      "constructible": true,
+      "properties": "physics_quadrant_size",
+      "methods": "get_pattern set_pattern map_pattern get_surrounding_cells get_neighbor_cell fix_invalid_tiles update_internals notify_runtime_tile_data_update has_body_rid get_coords_for_body_rid get_physics_quadrant_size set_physics_quadrant_size"
+    },
+    "TileSet": {
+      "readonly": "tile_shape tile_layout tile_offset_axis",
+      "methods": "get_tile_shape get_tile_layout get_tile_offset_axis get_next_source_id get_physics_layer_collision_priority get_patterns_count get_pattern add_pattern remove_pattern get_custom_data_layers_count get_custom_data_layer_name get_custom_data_layer_type has_custom_data_layer_by_name get_custom_data_layer_by_name get_terrain_sets_count get_terrain_set_mode get_terrains_count get_terrain_name get_terrain_color"
+    },
+    "TileSetAtlasSource": {
+      "methods": "get_next_alternative_tile_id get_tile_animation_columns get_tile_animation_separation get_tile_animation_frames_count get_tile_animation_frame_duration get_tile_animation_total_duration get_tile_animation_speed get_tile_animation_mode"
+    },
+    "TileData": {
+      "readonly": "y_sort_origin probability terrain_set terrain",
+      "methods": "get_y_sort_origin get_probability get_terrain_set get_terrain get_terrain_peering_bit is_valid_terrain_peering_bit get_custom_data has_custom_data get_custom_data_by_layer_id get_collision_polygons_count get_collision_polygon_points is_collision_polygon_one_way get_collision_polygon_one_way_margin get_constant_linear_velocity get_constant_angular_velocity"
+    }
+  }
+}

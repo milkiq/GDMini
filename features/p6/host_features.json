@@ -1,0 +1,13 @@
+{
+  "id":"host_features",
+  "depends":[],
+  "types":{},
+  "members":{
+    "OS.has_feature":"host_features",
+    "OS.get_name":"host_features",
+    "InputEventWithModifiers.command_or_control_autoremap":"host_features",
+    "InputEventWithModifiers.set_command_or_control_autoremap":"host_features",
+    "InputEventWithModifiers.is_command_or_control_pressed":"host_features",
+    "InputEventWithModifiers.is_command_or_control_autoremap":"host_features"
+  }
+}

@@ -1,42 +1,58 @@
 import type {Vector2,Vector2i} from '../value.js'
 import type {Viewport2D} from '../viewport.js'
 import type {Node,SceneTree} from '../tree.js'
+import type {ActionConfig} from '../actions.js'
+import type {SaveStorage,WindowState} from '../ports.js'
+import type {DataFiles} from '../files.js'
+import type {NetworkPort} from '../network-port.js'
+import type {LocaleCatalog,TranslationServer} from '../translation.js'
 import type {PackageManager,PackageManifest} from '../packages.js'
-import type {Camera3D,SpatialNode} from './nodes.js'
+import type {Camera3D,SpatialNode,SpatialWindow} from './nodes.js'
+import type {AudioBackend} from '../audio-port.js'
+import type {AudioBusConfig} from '../audio-server.js'
+import type {PhysicsWorld} from './physics.js'
 
 export interface SpatialHost {
+  network?:NetworkPort
+  now?:()=>number
   packages?:PackageManager
   fontFamily?:string
   locale?:string
   args?:string[]
   mobile?:boolean
+  platformFeatures?:readonly string[]
+  windowState?:WindowState
+  touchscreen?:boolean
+  dpi?:number
   safeArea?:{left:number,top:number,width:number,height:number}
-  storage?:{read:(key:string)=>string|null,write:(key:string,value:string|null)=>void}
+  storage?:SaveStorage|{read:(key:string)=>string|null,write:(key:string,value:string|null)=>void,keys?:()=>readonly string[]}
   measure?:(text:string,size:number)=>number
   image?:(file:string,alphaFile?:string)=>any
   surface?:(width:number,height:number)=>any
-  audio?:(file:string,loop:boolean,pitch:number,gain:number,done:()=>void)=>{stop:()=>void,volume:(gain:number)=>void}
+  audio?:AudioBackend|((file:string,loop:boolean,pitch:number,gain:number,done:()=>void,
+    pan:number,offset:number)=>{stop:()=>void,volume:(gain:number)=>void,mix?:(gain:number,pan:number,pitch:number)=>void,
+    position?:()=>number})
   vibrate?:(ms:number)=>void
   log?:(level:'log'|'warn'|'error',...args:any[])=>void
 }
 export interface World {
+  physics?:PhysicsWorld
   host:SpatialHost
   tree:SceneTree
   viewport:Viewport2D
   camera:Camera3D|null
+  readonly audioViews?:Set<SpatialWindow>
   screen:Vector2i
   time:number
   frame:number
-  locale:string
+  readonly translation?:TranslationServer
   globals:Record<string,any>
   project:ProjectData
   load:(path:string)=>any
   is:(value:any,type:string)=>boolean
-  tr:(key:string)=>string
+  tr:(key:string,context?:string)=>string
   makeNative:(type:string)=>any
   destroy:(node:Node)=>void
-  mix:(player:any)=>void
-  updateMix:()=>void
   inputLocal:(node:SpatialNode,pos:Vector2)=>Vector2
 }
 export interface ScriptInfo {
@@ -48,6 +64,9 @@ export interface ScriptInfo {
   static:Record<string,number>
   signals:string[]
   fields:string[]
+  storage?:string[]
+  tool?:boolean
+  abstract?:boolean
   refs:Record<string,number>
   variables:[string,string][]
   access:Record<string,{get?:string,set?:string}>
@@ -62,14 +81,34 @@ export interface ProjectData {
   package_manifest?:PackageManifest
   prefetch?:string[]
   project:{width:number,height:number,fps:number,entry:string,aspect:'keep'|'ignore'|'expand',background:any,
-    name?:string,seed?:number,emulate_touch_from_mouse?:boolean,emulate_mouse_from_touch?:boolean}
+    engine_version?:readonly (readonly [string,string|number])[],jitter?:number,
+    public_settings?:import('../project-values.js').PublicSettings,
+    physics3d?:{engine?:string,gravity:number,direction:[number,number,number],linear_damp:number,angular_damp:number},
+    animation3d?:boolean,
+    panning_strength_3d?:number,
+    audio_buses?:readonly AudioBusConfig[],
+    sync_looping_audio?:boolean,
+    skin3d?:boolean,
+    morph3d?:boolean,
+    particles3d?:boolean,
+    grid3d?:boolean,
+    path3d?:boolean,
+    csg3d?:boolean,
+    ramps3d?:boolean,
+      sky3d?:boolean,
+    translations?:readonly LocaleCatalog[],locale_fallback?:string,locale_test?:string,
+    name?:string,seed?:number,emulate_touch_from_mouse?:boolean,emulate_mouse_from_touch?:boolean,
+    ignore_joypad_on_unfocused_application?:boolean}
   autoloads:{name:string,path:string,script?:string,singleton:boolean}[]
   scenes:Record<string,SceneSpec>
   catalog:Record<string,any>
-  textures:Record<string,{width:number,height:number,file:string,alpha_file?:string}>
+  textures:Record<string,{width:number,height:number,file:string,alpha_file?:string,rgb9e5_height?:number}>
   aliases:Record<string,string>
-  translations:Record<string,Record<string,string>>
-  dataFiles:Record<string,string>
+  dataFiles:DataFiles
+  resourceIndex?:import('../resource-index.js').ResourceInfo
+  saveSlots?:readonly import('../resource-saver.js').ResourceSlot[]
+  fileProbes?:string[]
+  actions?:ActionConfig
   lineage:Record<string,string[]>
 }
 export interface Program {

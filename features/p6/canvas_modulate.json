@@ -1,0 +1,14 @@
+{
+  "id": "canvas_modulate",
+  "depends": [
+    "canvas",
+    "tint"
+  ],
+  "types": {
+    "CanvasModulate": {
+      "constructible": true,
+      "properties": "color",
+      "methods": "set_color get_color"
+    }
+  }
+}

@@ -51,9 +51,14 @@ def negative(raw,records):
             if e.get('constant',{}).get('script')).update(qualified='Unrelated'))
     attempt('constructor-arguments','SCRIPT_CONSTRUCTOR',lambda es:next(e for e in es
             if e.get('method',{}).get('name')=='new')['arguments'].append(dict(m='self',t='Variant',i=0)))
-    attempt('deep-copy','RESOURCE_DUPLICATE',lambda es:next(e['constant'] for e in es
-            if e.get('constant',{}).get('t')=='bool' and e['constant']['v'] is False
-            and e['out']==0).update(v=True))
+    def deep_copy(events):
+        next(e['constant'] for e in events if e.get('constant',{}).get('t')=='bool'
+             and e['constant']['v'] is False and e['out']==0).update(v=True)
+    deep = deepcopy(records)
+    deep_copy([e for r in deep for e in r['events']])
+    deep_ir, _, issues = link(PROJECT,raw,deep,())
+    assert not issues and any(f['id']=='deep_copy' for f in deep_ir['features']),issues
+    attempt('deep-copy-disabled','MODULE_DISABLED',deep_copy,('deep_copy',))
     return rejected
 
 def run(dest):

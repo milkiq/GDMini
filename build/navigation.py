@@ -87,6 +87,7 @@ def validate(path, spec, raw, reg):
 
 def validate_node(node, raw):
     props, where = dict(node['props']), node['source']
+    check(not props.get('avoidance_enabled'), 'NAVIGATION_AVOIDANCE', where, 'avoidance_enabled')
     key = props.get('navigation_polygon')
     if key is not None:
         check(isinstance(key, dict) and key.get('k') == 'NavigationPolygon' and

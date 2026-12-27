@@ -42,6 +42,9 @@ def recorder_dir(pin, root, override=None):
         return path
     if (HOME / 'bin').is_dir():
         return HOME / 'bin'
+    legacy = pin.get('legacy_recorder')
+    if legacy and not (root / pin['recorder_dir']).exists() and (root / legacy['recorder_dir']).is_dir():
+        return root / legacy['recorder_dir']
     return root / pin['recorder_dir']
 
 
@@ -81,11 +84,27 @@ def verify_editor(pin, console):
         verify_file(console.parent / name, digest, 'EDITOR_VERSION', 'MISSING_EDITOR')
 
 
+def recorder_hashes(pin):
+    """Only complete, reviewed pairs may be used together."""
+    yield pin['binaries']
+    legacy = pin.get('legacy_recorder')
+    if legacy and legacy['binaries'].keys() == pin['binaries'].keys():
+        yield legacy['binaries']
+
+
 def verify_recorder(pin, directory):
     if directory.is_file():
         raise ToolError('TOOL_VERSION', directory, f'expected a directory or one of {list(pin["binaries"])}')
-    for name, digest in pin['binaries'].items():
-        verify_file(directory / name, digest, 'TOOL_VERSION', 'MISSING_RECORDER')
+    actual = {}
+    for name in pin['binaries']:
+        if not (directory / name).is_file():
+            raise ToolError('MISSING_RECORDER', directory / name, 'file not found')
+        actual[name] = sha256_file(directory / name)
+    if actual not in recorder_hashes(pin):
+        name = next(k for k in actual if actual[k] != pin['binaries'][k])
+        raise ToolError('TOOL_VERSION', directory / name,
+                        f"Recorder pair SHA-256 mismatch, expected {pin['binaries'][name]}, got {actual[name]}")
+    return actual == pin['binaries']
 
 
 def publish(replacements):

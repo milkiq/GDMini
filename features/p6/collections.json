@@ -97,7 +97,7 @@
     "Dictionary.duplicate": "dictionaryDuplicate"
   },
   "limits": [
-    "Typed and untyped Array, Dictionary with string, bool or exact integer keys. Untyped Dictionary also accepts Array and Dictionary keys by content. Recursive copy and equality guard against cycles at depth 100.",
+    "Typed and untyped Array, Dictionary with text, bool, exact integer, vector, rectangle and color keys. Untyped Dictionary also accepts Array and Dictionary keys by content. Recursive copy and equality guard against cycles at depth 100.",
     "Array index syntax supports negative indices. Statically typed writes require assignable element types."
   ]
 }

@@ -1,0 +1,12 @@
+{
+  "id":"marshalls",
+  "depends":[
+    "packed_bytes"
+  ],
+  "types":{
+    "Marshalls":{
+      "abstract":true,
+      "methods":"utf8_to_base64 base64_to_utf8 raw_to_base64 base64_to_raw variant_to_base64 base64_to_variant"
+    }
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "id":"sprite",
+  "requires_feature":"image_hit",
+  "types":{"Sprite2D":{"constructible":true,"methods":"is_pixel_opaque"}}
+}

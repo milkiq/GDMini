@@ -1,0 +1,6 @@
+{
+  "id":"audio_mix",
+  "depends":["audio_playback"],
+  "types":{},
+  "limits":["Manual mixing is for detached playbacks. Imported clips require a host exposing decoded PCM channels."]
+}

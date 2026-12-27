@@ -60,11 +60,12 @@ def controls():
             rejected.append(label)
         else:
             raise AssertionError('accepted '+label)
-    check_rejection('GPUParticles2D','MISSING_CLASS',lambda:reg.use('GPUParticles2D','test'))
-    for key in ('color_ramp','damping_max','particle_flag_align_y'):
-        check_rejection(key,'MISSING_PROPERTY',lambda:reg.prop('CPUParticles2D',key,'test',True))
+    reg.use('GPUParticles2D','test')
+    check_rejection('GPU trails','MISSING_PROPERTY',lambda:reg.prop('GPUParticles2D','trail_enabled','test',True))
     point_only=Registry(('particle_motion',))
-    for key in ('emission_shape','scale_amount_curve','orbit_velocity_min','anim_speed_max'):
+    for key in ('emission_shape','scale_amount_curve','orbit_velocity_min','anim_speed_max',
+                'color_ramp','damping_max','particle_flag_align_y'):
+        reg.prop('CPUParticles2D',key,'test',True)
         check_rejection(key,'MODULE_DISABLED',lambda:point_only.prop('CPUParticles2D',key,'test',True))
     for key,value in (('amount',0),('lifetime',0),('randomness',2),('fixed_fps',-1),
                       ('draw_order',7),('texture',{'k':'AtlasTexture','path':'res://atlas.tres'})):

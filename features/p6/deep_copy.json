@@ -1,0 +1,19 @@
+{
+  "id":"deep_copy",
+  "depends":[
+    "collection_types",
+    "scripts"
+  ],
+  "types":{},
+  "members":{
+    "Resource.duplicate_deep":"deep_copy"
+  },
+  "builtins":{
+    "Array.duplicate_deep":1949240801,
+    "Dictionary.duplicate_deep":2160600714
+  },
+  "helpers":{
+    "Array.duplicate_deep":"duplicateDeep",
+    "Dictionary.duplicate_deep":"duplicateDeep"
+  }
+}

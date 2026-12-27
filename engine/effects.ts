@@ -378,7 +378,7 @@ export class CanvasEffects {
   }
   draw(e:CanvasEffect,w:number,h:number,m:Affine,dst:Box,src:Box,tint:Box,tex:Image,filter:number,
        snap:boolean,flip:boolean,load:(asset:Texture)=>Image,white:Image,flipped:(asset:Texture)=>boolean,view:Box,
-       geometry?:EffectGeometry){
+       geometry?:EffectGeometry,repeat=false){
     const g=this.g
     const cache=geometry?this.#meshPrograms:this.#cache
     let linked=cache.get(e.program)
@@ -395,7 +395,7 @@ export class CanvasEffects {
     if(u.has('TIME'))g.uniform1f(u.get('TIME')!,e.time)
     let unit=0
     try{
-      this.#sample(0,tex,filter,false,false)
+      this.#sample(0,tex,filter,repeat,false)
       for(const s of e.program.uniforms){
         const l=u.get(s.name)
         if(!l)continue

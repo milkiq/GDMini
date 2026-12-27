@@ -41,7 +41,7 @@ export class Paint {
     const border=ui?colorOf(n,'font_outline_color',black):n.outline_modulate??black
     const align=ui?n.horizontal_alignment:1
     const vAlign=ui?n.vertical_alignment:1
-    const text=n.text
+    const text=n.$displayText(n.text)
     const key=[text,font,outline,css(ink),css(border),s.x,s.y,align,vAlign,world.host.fontFamily].join('|')
     const old=this.words.get(n)
     if(old?.key===key)return old.tex

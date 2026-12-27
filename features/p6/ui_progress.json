@@ -1,0 +1,12 @@
+{
+  "id": "ui_progress",
+  "depends": ["ui_extra", "fonts"],
+  "types": {
+    "ProgressBar": {
+      "constructible": true,
+      "properties": "fill_mode show_percentage indeterminate editor_preview_indeterminate",
+      "methods": "set_fill_mode get_fill_mode set_show_percentage is_percentage_shown set_indeterminate is_indeterminate set_editor_preview_indeterminate is_editor_preview_indeterminate_enabled"
+    }
+  },
+  "limits": ["Four linear fill directions, indeterminate animation and percentage labels with ASCII numerals."]
+}

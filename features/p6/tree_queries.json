@@ -1,0 +1,14 @@
+{
+  "id":"tree_queries",
+  "depends":[
+    "node_groups",
+    "native_names"
+  ],
+  "types":{},
+  "members":{
+    "Node.find_children":"tree_queries",
+    "Node.is_greater_than":"tree_queries",
+    "Node.get_tree_string":"tree_queries",
+    "Node.get_tree_string_pretty":"tree_queries"
+  }
+}

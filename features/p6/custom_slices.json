@@ -1,0 +1,10 @@
+{
+  "id":"custom_slices",
+  "depends":["custom_draw"],
+  "types":{},
+  "members":{
+    "CanvasItem.draw_animation_slice":"custom_slices",
+    "CanvasItem.draw_end_animation":"custom_slices"
+  },
+  "limits":["Positive finite periods. Half-open slices use the renderer clock, which wraps after 3600 seconds."]
+}

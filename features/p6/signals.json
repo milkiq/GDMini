@@ -1,0 +1,13 @@
+{
+  "id":"signals",
+  "depends":[
+    "core"
+  ],
+  "types":{},
+  "builtins":{
+    "Signal.connect":979702392,
+    "Signal.disconnect":3470848906,
+    "Signal.is_connected":4129521963,
+    "Signal.emit":3286317445
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "id":"instance_scope",
+  "depends":["script_services"],
+  "types":{},
+  "utilityOwner":"InstanceScope",
+  "utilities":{"instance_from_id":1156694636,"is_instance_id_valid":2232439758},
+  "limits":["Instance IDs are resolved only within this game. Released objects are no longer visible."]
+}

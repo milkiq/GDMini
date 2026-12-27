@@ -4,24 +4,44 @@ from source import check
 
 # Resource and node codecs may share validations but never instantiate a game.
 UI_NODES=('Label','RichTextLabel','TextureRect','Button','TextureButton','Panel','PanelContainer',
-          'HBoxContainer','VBoxContainer','MarginContainer')
+          'HBoxContainer','VBoxContainer','MarginContainer','CenterContainer','GridContainer',
+          'AspectRatioContainer','FlowContainer','HFlowContainer','VFlowContainer','HSeparator','VSeparator',
+          'HSlider','VSlider','ProgressBar','CheckBox','CheckButton','LineEdit','TextEdit',
+          'ScrollContainer','HScrollBar','VScrollBar','TabBar','TabContainer','OptionButton','ItemList')
 RESOURCE_CODECS={'AtlasTexture':'sprites','SpriteFrames':'sprites','TileSet':'tiles','CircleShape2D':'physics'}
+RESOURCE_CODECS['TileMapPattern']='tiles'
+RESOURCE_CODECS['BitMap']='bitmap'
+RESOURCE_CODECS['ButtonGroup']='ui'
+RESOURCE_CODECS.update(dict.fromkeys(('StyleBoxEmpty','StyleBoxFlat'),'ui_stylebox'))
+RESOURCE_CODECS['Theme']='ui_theme'
+RESOURCE_CODECS['LabelSettings']='ui_label_settings'
 RESOURCE_CODECS.update(dict.fromkeys(('Animation','AnimationLibrary'),'animations'))
 RESOURCE_CODECS['AnimationNodeBlendTree']='blend_tree'
-AUDIO_TYPES=('AudioStreamWAV','AudioStreamMP3','AudioStreamOggVorbis','AudioStreamInteractive')
+AUDIO_TYPES=('AudioStreamWAV','AudioStreamMP3','AudioStreamOggVorbis','AudioStreamInteractive',
+             'AudioStreamGenerator','AudioStreamPolyphonic','AudioStreamRandomizer','AudioStreamSynchronized')
 RESOURCE_CODECS.update(dict.fromkeys(AUDIO_TYPES,'audio'))
+AUDIO_EFFECT_TYPES=('AudioEffectAmplify','AudioEffectPanner','AudioEffectFilter','AudioEffectLowPassFilter',
+                    'AudioEffectHighPassFilter','AudioEffectBandPassFilter','AudioEffectNotchFilter',
+                    'AudioEffectLowShelfFilter','AudioEffectHighShelfFilter')
+RESOURCE_CODECS.update(dict.fromkeys(AUDIO_EFFECT_TYPES,'audio'))
+RESOURCE_CODECS['AudioBusLayout']='audio'
 RESOURCE_CODECS['CanvasItemMaterial']='materials'
+RESOURCE_CODECS['OccluderPolygon2D']='lights'
+RESOURCE_CODECS.update(dict.fromkeys(('ParticleProcessMaterial','CurveTexture','CurveXYZTexture'),'gpu_particles'))
 RESOURCE_CODECS.update(dict.fromkeys(('Shader','ShaderMaterial'),'shaders'))
 RESOURCE_CODECS['NavigationPolygon']='navigation'
 RESOURCE_CODECS.update(dict.fromkeys(('Curve','Gradient','Curve2D'),'curves'))
-RESOURCE_CODECS.update(dict.fromkeys(('CapsuleShape2D','SegmentShape2D'),'physics'))
+RESOURCE_CODECS.update(dict.fromkeys(('CapsuleShape2D','SegmentShape2D','ConvexPolygonShape2D','ConcavePolygonShape2D',
+                                      'WorldBoundaryShape2D','SeparationRayShape2D','PhysicsMaterial'),'physics'))
 RESOURCE_CODECS['Resource']='scripted_resource'
 RESOURCE_CODECS['FontFile']='custom_draw_bindings'
 RESOURCE_CODECS['Translation']='translations'
 NODE_CODECS={'Sprite2D':'sprites','AnimatedSprite2D':'sprites','TileMapLayer':'tiles',
              'NavigationRegion2D':'navigation',
+             'NavigationAgent2D':'navigation',
              'AudioStreamPlayer':'audio','AudioStreamPlayer2D':'audio',
              'CPUParticles2D':'particles',
+             'GPUParticles2D':'gpu_particles',
              **dict.fromkeys((*UI_NODES,'NinePatchRect','TextureProgressBar'),'ui')}
 
 def prepare(project,raw,reg,events=(),package_owners=None):

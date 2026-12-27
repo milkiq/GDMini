@@ -1,0 +1,9 @@
+{
+  "id":"ui_label_settings",
+  "depends":["ui_label_layout","resource_changed"],
+  "types":{"LabelSettings":{"constructible":true,
+    "properties":"line_spacing paragraph_spacing font font_size font_color outline_size outline_color shadow_size shadow_color shadow_offset stacked_outline_count stacked_shadow_count",
+    "methods":"set_line_spacing get_line_spacing set_paragraph_spacing get_paragraph_spacing set_font get_font set_font_size get_font_size set_font_color get_font_color set_outline_size get_outline_size set_outline_color get_outline_color set_shadow_size get_shadow_size set_shadow_color get_shadow_color set_shadow_offset get_shadow_offset set_stacked_outline_count get_stacked_outline_count set_stacked_shadow_count get_stacked_shadow_count add_stacked_outline move_stacked_outline remove_stacked_outline set_stacked_outline_size get_stacked_outline_size set_stacked_outline_color get_stacked_outline_color add_stacked_shadow move_stacked_shadow remove_stacked_shadow set_stacked_shadow_offset get_stacked_shadow_offset set_stacked_shadow_color get_stacked_shadow_color set_stacked_shadow_outline_size get_stacked_shadow_outline_size"}},
+  "members":{"Label.label_settings":"ui_label_settings","Label.set_label_settings":"ui_label_settings","Label.get_label_settings":"ui_label_settings"},
+  "limits":["Native LabelSettings including stacked outlines and shadows. Authored fonts use project FontFile assets. Runtime-only outline widths approximate a stroke if a matching mask is unavailable."]
+}

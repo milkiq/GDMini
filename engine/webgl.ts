@@ -148,6 +148,7 @@ const whiteColor={r:1,g:1,b:1,a:1}
 const clamp=(x:number)=>Math.min(1,Math.max(0,x))
 type Source={width:number;height:number}
 declare const GDMINI_GRADIENT_TEXTURE:boolean
+declare const GDMINI_IMAGE_TEXTURE:boolean
 const liveImages=typeof GDMINI_GRADIENT_TEXTURE==='undefined'||GDMINI_GRADIENT_TEXTURE
 type Resident={id:Handle;w:number;h:number;filter:number;owner?:string;pixels?:RuntimePixels}
 type VaoExt={createVertexArrayOES():Handle|null;bindVertexArrayOES(vao:Handle|null):void;deleteVertexArrayOES(vao:Handle):void}
@@ -257,6 +258,8 @@ export class WebGL2Renderer<Image>{
   private effects?:CanvasEffects
   private closed=false
   private readonly images=new Map<string,Resident>()
+  private readonly transient=typeof GDMINI_IMAGE_TEXTURE==='undefined'||GDMINI_IMAGE_TEXTURE?
+    new Map<string,boolean>():undefined
   private readonly glyphs=typeof GDMINI_FONTS==='undefined'||GDMINI_FONTS?
     new GlyphCache<Resident>((_,entry)=>this.deleteImage(entry)):undefined
   private readonly polygons=new WeakMap<Point[],Mesh>()
@@ -305,6 +308,7 @@ export class WebGL2Renderer<Image>{
     this.glyphs?.trim()
   }
   releaseTexture(asset:string){
+    this.transient?.delete(asset)
     if(this.glyphs?.delete(asset))return
     if(liveImages)for(const [key,entry] of this.images){
       if(entry.owner!==asset)continue
@@ -322,6 +326,7 @@ export class WebGL2Renderer<Image>{
     if(typeof GDMINI_MASKS==='undefined'||GDMINI_MASKS)this.maskTarget=undefined
     if(shaders)this.effects=undefined
     this.images.clear()
+    this.transient?.clear()
     this.glyphs?.clear(false)
     this.imageBytes=this.draws=this.vertices=this.uploads=0
   }
@@ -359,6 +364,7 @@ export class WebGL2Renderer<Image>{
       const pixels=input.runtimePixels?.()
       if(pixels){
         const {id,width:w,height:h,data}=pixels
+        if(pixels.transient)this.transient?.set(id,true)
         if(w<1||h<1||w>maxSize||h>maxSize||data.length!==w*h*4)
           throw Error('Invalid generated texture dimensions for '+asset)
         const old=this.images.get(id)
@@ -430,6 +436,14 @@ export class WebGL2Renderer<Image>{
       }else if(this.targets){this.targets.dispose();this.targets=undefined}
     }
     this.render(gpu,view,items,false)
+    // Runtime images may have no resource path or explicit unload. Retain
+    // only the revisions referenced by this frame, including offscreen draws.
+    if((typeof GDMINI_IMAGE_TEXTURE==='undefined'||GDMINI_IMAGE_TEXTURE)&&this.transient)for(const [id,used] of this.transient){
+      if(used){this.transient.set(id,false);continue}
+      const entry=this.images.get(id)
+      if(entry){this.images.delete(id);this.deleteImage(entry)}
+      this.transient.delete(id)
+    }
   }
   private render(gpu:Gpu,view:ViewportMapping,items:readonly DrawCommand[],transparent:boolean,offscreen=false){
     const g=this.gl
@@ -550,7 +564,7 @@ export class WebGL2Renderer<Image>{
         const strip=lineMeshes&&item.kind==='polygon'?item.mesh:undefined
         const texture=item.kind==='image'?item.texture:strip?.texture
         const next=texture?this.texture(texture,gpu.maxSize,flush):gpu.white
-        const tile=lineMeshes&&strip?.texture?.repeat===2
+        const tile=lineMeshes&&(strip?.texture?.texture_repeat??strip?.texture?.repeat)===2
         if((typeof GDMINI_MATERIALS==='undefined'||GDMINI_MATERIALS)&&
            (!!item.additive!==additive||(shaders&&!!item.effect?.program.multiply!==multiply))){
           flush()
@@ -632,7 +646,7 @@ export class WebGL2Renderer<Image>{
           try{
             effects.draw(item.effect,width,height,[xx,xy,yx,yy,ox,oy],[x,y,dx,dy],[u,v,endU-u,endV-v],
               [color.r,color.g,color.b,color.a],tex,filter,snap,flip,k=>this.texture(k,gpu.maxSize),gpu.white,
-              k=>!!(subviews&&this.targets?.get(k.asset)),[left,top,right-left,bottom-top],geometry)
+              k=>!!(subviews&&this.targets?.get(k.asset)),[left,top,right-left,bottom-top],geometry,tile)
             ++this.draws;this.vertices+=geometry?.mesh.indices.length??6
           }finally{
             g.useProgram(gpu.program)

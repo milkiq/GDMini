@@ -106,7 +106,9 @@ test('a metadata-only late scene can instantiate without an image or audio read'
 })
 
 test('spatial mesh channels use checked package data, and unload with their owner',async()=>{
-  for(const values of [[[1,2,3],[0]],[[1,2,3]],[[1,2,3],['bad']]]){
+  const packed='fAACAPwAAAEAAAEBA'
+  for(const values of [[[1,2,3],[0]],[packed,'HAAA='],[packed,'IAAAAAA=='],[[1,2,3]],[[1,2,3],['bad']],
+    [packed,'H!'],['fAADAfw==',[0]],['zAAAA',[0]],['fAAAA',[0]]]){
     const data=project(),packet=basic(),host=transport()
     packet.resources.mesh='room'
     packet.assets.mesh={kind:'data',path:'mesh.bin',bytes:12,crc32:0}
@@ -119,7 +121,8 @@ test('spatial mesh channels use checked package data, and unload with their owne
     const game=new SpatialGame(data,program,{packages}).startGame()
     const ticket=packages.request('room')
     await ticket.ready
-    if(values[1]?.[0]===0){
+    if((values[0]===packed||Array.isArray(values[0]))&&
+       (values[1]?.[0]===0||values[1]==='HAAA='||values[1]==='IAAAAAA==')){
       const surface=game.load('mesh').get_surfaces()[0]
       assert.deepEqual(surface[0],[1,2,3])
       assert.deepEqual(surface[12],[0])

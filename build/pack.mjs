@@ -15,13 +15,40 @@ if(spatial){
   for(const [name,spec] of Object.entries(plan.catalog))if(spec.kind==='Shader'){
     try{shaderSource(spec.code)}catch(e){throw Error(name+' '+e.message)}
   }
-  plan.actions={}
-  plan.features=['scripts','script_services','node_groups','mouse_input','touch','viewports','scene_timers',
-    'tween_method','transform_2d','scene_bindings','gui_router'].map(id=>({id}))
+  const usesActions=!!plan.actions
+  plan.actions??={}
+  plan.features=['scripts','script_services','node_groups','tree_signals','mouse_input','touch','viewports','scene_timers',
+    'transform_2d','scene_bindings','gui_router'].map(id=>({id}))
+  if(usesActions)plan.features.push({id:'actions'},{id:'event_actions'})
   if(plan.package_manifest)plan.features.push({id:'packages'})
+  if(plan.lineage?.HTTPRequest||plan.lineage?.HTTPClient)plan.features.push({id:'http'})
+  if(plan.lineage?.WebSocketPeer)plan.features.push({id:'websocket'})
+  if(plan.lineage?.WebSocketMultiplayerPeer)plan.features.push({id:'websocket_multiplayer'})
+  if(plan.lineage?.OfflineMultiplayerPeer)plan.features.push({id:'multiplayer_peer'})
+  if(plan.lineage?.SceneMultiplayer)plan.features.push({id:'scene_multiplayer'})
+  if(plan.lineage?.WebRTCPeerConnection)plan.features.push({id:'webrtc'})
+  if(plan.lineage?.WebRTCMultiplayerPeer)plan.features.push({id:'webrtc_multiplayer'})
+  if(plan.lineage?.FileAccess||plan.lineage?.DirAccess||plan.lineage?.ConfigFile||
+     plan.lineage?.ZIPReader||plan.lineage?.ZIPPacker)plan.features.push({id:'file_access'})
+  if(plan.lineage?.ZIPReader)plan.features.push({id:'zip_reader'})
+  if(plan.lineage?.ZIPPacker)plan.features.push({id:'zip_packer'})
+  if(plan.lineage?.ConfigFile)plan.features.push({id:'config_file'})
+  if(plan.singletons?.includes('Time'))plan.features.push({id:'script_time'})
+  if(plan.singletons?.includes('Marshalls'))plan.features.push({id:'marshalls'})
+  if(plan.lineage?.TLSOptions||plan.tlsOptions)plan.features.push({id:'tls_options'})
+  if(plan.translation)plan.features.push({id:'translation'})
+  if(plan.lineage?.JSON||plan.json)plan.features.push({id:'json'})
+  if(plan.jsonNative)plan.features.push({id:'json_native'})
+  if(plan.variantText||plan.lineage?.ConfigFile)plan.features.push({id:'variant_text'})
+  if(plan.variantBinary)plan.features.push({id:'variant_binary'})
+  if(plan.extendedMath)plan.features.push({id:'math_extended'})
+  for(const id of plan.extensions??[])plan.features.push({id})
 }
 const hasPhysics=plan.features.some(f=>['physics','areas','picking'].includes(f.id))
 const notices=['Godot-MIT.txt']
+const usesCompression=plan.features.some(f=>['compression','compressed_file','zip_reader','zip_packer'].includes(f.id))
+if(usesCompression)notices.push('build/Pako-MIT-Zlib.txt')
+if(plan.features.some(f=>['compression','compressed_file'].includes(f.id)))notices.push('build/FastLZ-MIT.txt')
 if(plan.features.some(f=>f.id==='noise'))notices.push('build/FastNoiseLite-MIT.txt')
 if(plan.features.some(f=>f.id==='color_ok_hsl'))notices.push('build/OkColor-MIT.txt')
 if(hasPhysics)notices.push(physics==='rapier'?'build/Rapier-Apache-2.0.txt':'build/Planck-MIT.txt')
@@ -32,7 +59,8 @@ const useRapier=physics==='rapier'&&hasPhysics
 const wasmFile='rapier_wasm2d_bg.wasm'
 // Keep object identity and the private lifetime symbols within one JS module.
 const moduleTypes=new Set(plan.package_manifest?['PackageManager','bootPackages','Vector2','InputEventScreenTouch']:[])
-if(plan.features.some(f=>f.id==='event_actions'))moduleTypes.add('InputEventKey')
+if(plan.features.some(f=>f.id==='event_actions'))
+  for(const name of ['InputEventKey','InputEventAction','InputEventJoypadMotion','InputEventJoypadButton'])moduleTypes.add(name)
 if(plan.features.some(f=>f.id==='mouse_input')){
   for(const name of ['Vector2','InputEventScreenTouch','InputEventScreenDrag','InputEventMouseButton','InputEventMouseMotion'])
     moduleTypes.add(name)
@@ -56,8 +84,9 @@ const spatialEntry=[
     'export {createGame,data,SpatialGame}',
     ...(plan.package_manifest?['export {PackageManager} from "./dist/packages.js"',
       'export const packageManifest=data.package_manifest']:[]),
-    'export {Vector2,Vector3,Color} from "./dist/value.js"',
-    'export {Basis,Transform3D} from "./dist/spatial/math.js"',
+      'export {Vector2,Vector3,Vector4,Quaternion,Color} from "./dist/value.js"',
+      'export {Basis,Transform3D,Plane,AABB} from "./dist/spatial/math.js"',
+      ...(plan.features.some(f=>f.id==='projection')?['export {Projection} from "./dist/projection-math.js"']:[]),
     'export {InputEventScreenTouch,InputEventScreenDrag} from "./dist/ports.js"'
   ]:[
     'import {bootSpatial} from "./hosts/spatial.mjs"',
@@ -125,7 +154,8 @@ for(const output of Object.values(result.metafile.outputs)){
     if(!item.bytesInOutput)continue
     const name=key==='<define:GDMINI_IMAGES>'&&target==='browser'&&fs.existsSync(embedded)?
       'project/embedded-images':key.endsWith('/generated.mjs')?'project/generated.mjs':key
-    if(!/^(dist\/|hosts\/|project\/|node_modules\/(?:planck|@dimforge\/rapier2d)\/|bootstrap\.mjs$)/.test(name))
+    if(!(usesCompression&&name==='node_modules/pako/dist/pako.mjs')&&
+       !/^(dist\/|hosts\/|project\/|node_modules\/(?:planck|@dimforge\/rapier2d)\/|bootstrap\.mjs$)/.test(name))
       throw Error('Unexpected runtime input '+name)
     summary[name]=item.bytesInOutput
   }

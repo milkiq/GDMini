@@ -1,0 +1,6 @@
+{
+  "id":"tween_await",
+  "depends":["tween"],
+  "members":{"Tween.tween_await":"tween_await"},
+  "types":{"AwaitTweener":{"abstract":true,"methods":"set_timeout"}}
+}

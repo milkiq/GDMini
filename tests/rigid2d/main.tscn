@@ -1,0 +1,74 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="scene"]
+[ext_resource type="Script" path="res://pilot.gd" id="pilot"]
+[ext_resource type="PhysicsMaterial" path="res://surface.tres" id="surface"]
+
+[sub_resource type="RectangleShape2D" id="box"]
+size = Vector2(20, 10)
+
+[sub_resource type="RectangleShape2D" id="floor"]
+size = Vector2(200, 10)
+
+[sub_resource type="CircleShape2D" id="disk"]
+radius = 5.0
+
+[node name="Room" type="Node2D"]
+script = ExtResource("scene")
+
+[node name="Body" type="RigidBody2D" parent="."]
+position = Vector2(300, 0)
+linear_velocity = Vector2(60, 0)
+angular_velocity = 1.0
+mass = 2.0
+can_sleep = false
+physics_material_override = ExtResource("surface")
+
+[node name="Shape" type="CollisionShape2D" parent="Body"]
+shape = SubResource("box")
+
+[node name="Faller" type="RigidBody2D" parent="."]
+position = Vector2(10, 0)
+mass = 2.0
+gravity_scale = 0.5
+linear_velocity = Vector2(1, 100)
+contact_monitor = true
+max_contacts_reported = 4
+
+[node name="Shape" type="CollisionShape2D" parent="Faller"]
+position = Vector2(2, 1)
+shape = SubResource("box")
+
+[node name="Ground" type="StaticBody2D" parent="."]
+position = Vector2(10, 14)
+
+[node name="Shape" type="CollisionShape2D" parent="Ground"]
+shape = SubResource("floor")
+
+[node name="Pilot" type="RigidBody2D" parent="."]
+position = Vector2(450, 0)
+linear_velocity = Vector2(30, 0)
+custom_integrator = true
+script = ExtResource("pilot")
+
+[node name="Shape" type="CollisionShape2D" parent="Pilot"]
+shape = SubResource("disk")
+
+[node name="Belt" type="StaticBody2D" parent="."]
+position = Vector2(0, 120)
+constant_linear_velocity = Vector2(60, 0)
+
+[node name="Shape" type="CollisionShape2D" parent="Belt"]
+shape = SubResource("floor")
+
+[node name="Rider" type="CharacterBody2D" parent="."]
+position = Vector2(0, 109)
+
+[node name="Shape" type="CollisionShape2D" parent="Rider"]
+shape = SubResource("box")
+
+[node name="Platform" type="AnimatableBody2D" parent="."]
+position = Vector2(50, 240)
+
+[node name="Shape" type="CollisionShape2D" parent="Platform"]
+shape = SubResource("box")

@@ -2,7 +2,8 @@ extends RefCounted
 # Keep a shape's project identity. The normal resource catalog owns caching
 # for both external shapes and shapes embedded in a packed scene.
 func accepts(v) -> bool:
-    return v is CircleShape2D or v is CapsuleShape2D or v is SegmentShape2D
+    return (v is PhysicsMaterial or v is CircleShape2D or v is CapsuleShape2D or v is SegmentShape2D or
+        v is ConvexPolygonShape2D or v is ConcavePolygonShape2D or v is WorldBoundaryShape2D or v is SeparationRayShape2D)
 
 # Match CollisionPolygon2D::_build_polygon and ConvexPolygonShape2D::_update_shape.
 # Keep the original contour for get_polygon; primitive order is visible through
@@ -10,6 +11,15 @@ func accepts(v) -> bool:
 func property(reader, item, key, v, loc) -> bool:
     if item.type != "CollisionPolygon2D" or key != "polygon":
         return false
+    if item.props.has(["build_mode",CollisionPolygon2D.BUILD_SEGMENTS]):
+        if not v is PackedVector2Array or v.size() < 2:
+            reader.problem(loc, "CollisionPolygon2D requires at least two segment endpoints")
+            return true
+        var chain = []
+        for point in v:
+            chain.append([point.x,point.y])
+        item.props.append([key,{"k":"Data","v":{"points":chain,"pieces":[]}}])
+        return true
     if not v is PackedVector2Array or v.size() < 3:
         reader.problem(loc, "CollisionPolygon2D requires a solid contour")
         return true
@@ -67,7 +77,26 @@ func encode(reader, v, loc):
         if not path.contains("::"):
             reader.identity(path)
         var spec = {"kind":v.get_class(),"dependencies":[]}
-        if v is SegmentShape2D:
+        if v is PhysicsMaterial:
+            spec.friction = v.friction
+            spec.bounce = v.bounce
+            spec.rough = v.rough
+            spec.absorbent = v.absorbent
+        elif v is SeparationRayShape2D:
+            spec.length = v.length
+            spec.slide_on_slope = v.slide_on_slope
+        elif v is WorldBoundaryShape2D:
+            spec.normal = [v.normal.x,v.normal.y]
+            spec.distance = v.distance
+        elif v is ConcavePolygonShape2D:
+            spec.segments = []
+            for p in v.segments:
+                spec.segments.append([p.x,p.y])
+        elif v is ConvexPolygonShape2D:
+            spec.points = []
+            for p in v.points:
+                spec.points.append([p.x,p.y])
+        elif v is SegmentShape2D:
             spec.a = [v.a.x,v.a.y]
             spec.b = [v.b.x,v.b.y]
         else:

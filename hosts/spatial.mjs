@@ -4,6 +4,15 @@ import {intervalSeconds} from './canvas.mjs'
 import {spatialAssets} from './spatial-assets.mjs'
 import {spatialAudio} from './spatial-audio.mjs'
 import {spatialInput} from './spatial-input.mjs'
+import {InputEventKey} from '../dist/ports.js'
+import {keyParams} from './keyboard.mjs'
+import {webFeatures,miniFeatures,windowEvents} from './window-events.mjs'
+import {browserArea,safePixels} from './handheld.mjs'
+import {bufferMotion} from './pointer-details.mjs'
+import {pollGamepads} from './gamepads.mjs'
+import {networkPort} from './network.mjs'
+import {saveStorage} from './storage.mjs'
+
 
 function context(canvas){
   let gl
@@ -13,25 +22,6 @@ function context(canvas){
   if(!gl?.createVertexArray||!gl.drawElementsInstanced||!gl.createSampler)
     throw Error('This 3D game requires WebGL2. Enable hardware acceleration or update the browser or mini-game client.')
   return gl
-}
-
-function storage(sdk){
-  let disabled=false
-  function access(fn){
-    if(!disabled)try{return fn()}catch(error){
-      disabled=true
-      console.warn('Save storage unavailable, using session memory',error)
-    }
-    return null
-  }
-  return {
-    read:key=>access(()=>sdk?sdk.getStorageSync(key)||null:window.localStorage.getItem(key)),
-    write:(key,value)=>access(()=>{
-      if(sdk)return value==null?sdk.removeStorageSync(key):sdk.setStorageSync(key,value)
-      if(value==null)window.localStorage.removeItem(key)
-      else window.localStorage.setItem(key,value)
-    })
-  }
 }
 
 function settings(sdk){
@@ -70,8 +60,8 @@ function notify(node,what){
 
 export async function bootSpatial(data,createGame,sdk){
   const config=data.project,off=[]
-  let canvas,gl,renderer,game,host,sound,rect,mapping,cancel,debug,packages
-  let stopped=false,hidden=false,lost=false,previous,pending,dismiss
+  let canvas,gl,renderer,game,host,sound,rect,mapping,cancel,debug,packages,events
+  let stopped=false,hidden=false,lost=false,previous,pending,dismiss,poll
   function clearSplash(){dismiss?.();dismiss=undefined}
   function unschedule(){
     if(pending?.id!==undefined&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(pending.id)
@@ -84,6 +74,7 @@ export async function bootSpatial(data,createGame,sdk){
     clearSplash()
     for(const remove of off)remove()
     packages?.dispose()
+    if(typeof GDMINI_NETWORK==='undefined'||GDMINI_NETWORK)host?.network?.dispose()
     sound?.dispose()
     renderer?.dispose()
     if(debug&&globalThis.__gdmini===debug)delete globalThis.__gdmini
@@ -124,18 +115,25 @@ export async function bootSpatial(data,createGame,sdk){
     if(canvas.width!==w)canvas.width=w
     if(canvas.height!==h)canvas.height=h
     const width=gl.drawingBufferWidth||w,height=gl.drawingBufferHeight||h
-    const safe=event.safeArea??info?.safeArea,prior=host.safeArea
-    host.safeArea=safe?{
-      left:Math.round(safe.left*width/rect.width),top:Math.round(safe.top*height/rect.height),
-      width:Math.round((safe.width??safe.right-safe.left)*width/rect.width),
-      height:Math.round((safe.height??safe.bottom-safe.top)*height/rect.height)
-    }:undefined
-    if(mapping?.pixelWidth===width&&mapping.pixelHeight===height&&
-      ['left','top','width','height'].every(k=>prior?.[k]===host.safeArea?.[k]))return
-    cancel?.()
-    mapping=new ViewportMapping(config.width,config.height,width,height,config.aspect,config.stretch_rounding==='integer')
-    mapping.touchscreen=!!sdk||window.navigator.maxTouchPoints>0
-    game.resize(mapping)
+    const size={width,height}
+    if(typeof GDMINI_HANDHELD==='undefined'||GDMINI_HANDHELD){
+      host.safeArea=sdk?safePixels(size,rect,event.safeArea??info.safeArea):browserArea(window,size,rect)
+      const dpi=event.dpi??info?.dpi
+      host.dpi=sdk?Math.round(Number.isFinite(dpi)&&dpi>0?dpi:160*ratio):Math.max(96,Math.round(96*ratio))
+    }
+    const changed=mapping?.pixelWidth!==width||mapping.pixelHeight!==height
+    if(changed){
+      cancel?.()
+      mapping=new ViewportMapping(config.width,config.height,width,height,config.aspect,config.stretch_rounding==='integer')
+      mapping.touchscreen=host.touchscreen
+      mapping.platformFeatures=host.platformFeatures
+      mapping.windowState=host.windowState
+    }
+    mapping.safeArea=host.safeArea
+    mapping.dpi=host.dpi
+    if(changed)game.resize(mapping)
+    events?.resize(size,ratio,{screenWidth:event.screenWidth??info?.screenWidth,
+      screenHeight:event.screenHeight??info?.screenHeight},host.dpi)
   }
   function point(x,y){
     const bounds=sdk?rect:canvas.getBoundingClientRect()
@@ -153,6 +151,8 @@ export async function bootSpatial(data,createGame,sdk){
     if(stopped||hidden||lost)return
     try{
       const t=Number.isFinite(now)?now:Date.now()
+      if((typeof GDMINI_GAMEPAD==='undefined'||GDMINI_GAMEPAD)&&poll&&
+        (!game.tree.input.ignore_joypad_on_unfocused_application||(events?.state.focused??true)))poll(window.navigator.getGamepads())
       game.step(Math.min(.25,intervalSeconds(previous,t)),g=>renderer.render(g))
       clearSplash()
       previous=t
@@ -172,6 +172,7 @@ export async function bootSpatial(data,createGame,sdk){
     if(!game)return
     if(!hidden)resize()
     syncPlayback()
+    events?.visible(!hidden)
     notify(game.root,hidden?2015:2014)
   }
   try{
@@ -207,8 +208,9 @@ export async function bootSpatial(data,createGame,sdk){
       })
       on(window,'pageshow',()=>visibility(document.hidden))
     }
-    if(Object.values(data.catalog).some(item=>item.file&&item.kind.startsWith('AudioStream')))
-      sound=spatialAudio(sdk)
+    if((typeof GDMINI_AUDIO==='undefined'||GDMINI_AUDIO)&&(data.lineage?.AudioStreamGenerator||
+        Object.values(data.catalog).some(item=>item.file&&item.kind.startsWith('AudioStream'))))
+      sound=spatialAudio(sdk,config.sync_looping_audio)
     const assets=await spatialAssets(data,sdk,sound,manager=>{
       packages=manager
       if(sdk)on(sdk,'MemoryWarning',()=>manager.lowMemory())
@@ -216,19 +218,74 @@ export async function bootSpatial(data,createGame,sdk){
     if(stopped)return
     sound?.pause(hidden||lost)
     // Preserve the font family getter as late packages are mounted or evicted.
-    host=Object.assign(assets,options,{storage:storage(sdk),audio:sound?.audio,
+    host=Object.assign(assets,options,{storage:saveStorage(sdk,true),audio:sound?.audio,
       log:(level,...args)=>console[level](...args),
       vibrate:ms=>sdk?sdk.vibrateShort?.({type:ms>=30?'heavy':ms>=15?'medium':'light'}):window.navigator.vibrate?.(ms)})
+    if(typeof GDMINI_NETWORK==='undefined'||GDMINI_NETWORK)host.network=networkPort(sdk)
+    if((typeof GDMINI_SCRIPT_TIME==='undefined'||GDMINI_SCRIPT_TIME)&&typeof performance!=='undefined'&&performance.now)
+      host.now=()=>performance.now()
+    host.touchscreen=!!sdk||window.navigator.maxTouchPoints>0
+    host.platformFeatures=typeof GDMINI_HOST_FEATURES==='undefined'||GDMINI_HOST_FEATURES?
+      sdk?miniFeatures(sdk):webFeatures(window.navigator):[sdk?'mobile':'web']
+    if(typeof GDMINI_WINDOW_EVENTS==='undefined'||GDMINI_WINDOW_EVENTS){
+      events=windowEvents(sdk?undefined:window,sdk,canvas)
+      host.windowState=events.state
+      if(hidden)events.visible(false)
+    }
     game=createGame(host)
     resize()
+    events?.onWindowEvent(event=>{
+      const code={focus_entered:1004,focus_exited:1005,mouse_entered:1002,mouse_exited:1003,
+        size_changed:1008,dpi_changed:1009}[event]
+      if(code)notify(game.root,code)
+      if(code===1004||code===1005)notify(game.root,code===1004?2016:2017)
+      if(event==='orientation_changed')game.viewport?.orientationChanged?.()
+      game.viewport?.windowEvent?.(event)
+    })
     if(!lost)renderer=new SpatialRenderer(gl)
     game.startGame()
     if(sdk)on(sdk,'WindowResize',resize)
-    else on(window,'resize',resize)
+    else{
+      on(window,'resize',resize)
+      if(events){
+        if(window.visualViewport)on(window.visualViewport,'resize',resize)
+        if(window.screen?.orientation)on(window.screen.orientation,'change',resize)
+        on(document,'fullscreenchange',resize)
+        on(window,'focus',()=>events.focus(true))
+        on(window,'blur',()=>{cancel?.();events.focus(false)})
+        for(const kind of ['pointerenter','pointerleave'])on(canvas,kind,e=>{
+          if(e.pointerType!=='touch')events.mouse(kind==='pointerenter')
+        })
+        if(window.ResizeObserver){
+          const observer=new window.ResizeObserver(()=>{if(!stopped)resize()})
+          observer.observe(canvas)
+          off.push(()=>observer.disconnect())
+        }
+      }
+    }
     function listenInput(target,name,fn){
       on(target,name,event=>{if(!hidden&&!lost)fn(event)})
     }
-    cancel=spatialInput(canvas,sdk,listenInput,point,event=>game.dispatch(event))
+    const dispatch=typeof GDMINI_BUFFERED_INPUT!=='undefined'&&GDMINI_BUFFERED_INPUT?
+      bufferMotion(game.tree.input,event=>game.dispatch(event)):event=>game.dispatch(event)
+    const stopPointer=spatialInput(canvas,sdk,listenInput,point,dispatch,()=>mapping)
+    cancel=()=>{
+      stopPointer()
+      if(typeof GDMINI_ACTIONS==='undefined'||GDMINI_ACTIONS){
+        const input=game.tree.input
+        if(input.releaseWindowInput)input.releaseWindowInput()
+        else input.reset?.()
+      }
+    }
+    if((typeof GDMINI_ACTIONS==='undefined'||GDMINI_ACTIONS)&&!sdk){
+      const input=game.tree.input
+      for(const kind of ['keydown','keyup'])listenInput(window,kind,e=>{
+        dispatch(new InputEventKey(...keyParams(e)))
+      })
+      if(!events)on(window,'blur',cancel)
+      if((typeof GDMINI_GAMEPAD==='undefined'||GDMINI_GAMEPAD)&&typeof window.navigator.getGamepads==='function')
+        poll=pollGamepads(input)
+    }
     const session={game,host,canvas,gl,dispose,get renderer(){return renderer},get mapping(){return mapping}}
     if(options.debug)globalThis.__gdmini=debug=session
     schedule()

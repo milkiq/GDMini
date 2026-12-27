@@ -1,0 +1,35 @@
+{
+  "id":"callable_info",
+  "depends":[
+    "async",
+    "script_services"
+  ],
+  "types":{},
+  "static_builtins":["Callable.create"],
+  "builtins":{
+    "Callable.create":1709381114,
+    "Callable.get_object":4008621732,
+    "Callable.get_object_id":3173160232,
+    "Callable.get_method":1825232092,
+    "Callable.is_standard":3918633141,
+    "Callable.is_custom":3918633141,
+    "Callable.is_null":3918633141,
+    "Callable.get_bound_arguments":4144163970,
+    "Callable.get_bound_arguments_count":3173160232,
+    "Callable.get_unbound_arguments_count":3173160232,
+    "Callable.bindv":3564560322
+  },
+  "helpers":{
+    "Callable.create":"methodCallable",
+    "Callable.get_object":"callableObject",
+    "Callable.get_object_id":"callableObjectId",
+    "Callable.get_method":"callableName",
+    "Callable.is_standard":"callableIsStandard",
+    "Callable.is_custom":"callableIsCustom",
+    "Callable.is_null":"callableIsNull",
+    "Callable.get_bound_arguments":"gdBound",
+    "Callable.get_bound_arguments_count":"gdBoundCount",
+    "Callable.get_unbound_arguments_count":"gdUnboundCount",
+    "Callable.bindv":"gdBindv"
+  }
+}

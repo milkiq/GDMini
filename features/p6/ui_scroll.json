@@ -1,0 +1,16 @@
+{
+  "id":"ui_scroll",
+  "depends":["ui_box","ui_extra","gui_focus"],
+  "types":{
+    "ScrollBar":{"abstract":true,"properties":"custom_step","methods":"set_custom_step get_custom_step","signals":"scrolling"},
+    "HScrollBar":{"constructible":true},
+    "VScrollBar":{"constructible":true},
+    "ScrollContainer":{
+      "constructible":true,
+      "properties":"follow_focus draw_focus_border scroll_horizontal scroll_vertical scroll_horizontal_custom_step scroll_vertical_custom_step horizontal_scroll_mode vertical_scroll_mode scroll_horizontal_by_default scroll_deadzone",
+      "methods":"set_h_scroll get_h_scroll set_v_scroll get_v_scroll set_horizontal_custom_step get_horizontal_custom_step set_vertical_custom_step get_vertical_custom_step set_horizontal_scroll_mode get_horizontal_scroll_mode set_vertical_scroll_mode get_vertical_scroll_mode set_scroll_horizontal_by_default is_scroll_horizontal_by_default set_deadzone get_deadzone set_follow_focus is_following_focus get_h_scroll_bar get_v_scroll_bar ensure_control_visible set_draw_focus_border get_draw_focus_border",
+      "signals":"scroll_started scroll_ended"
+    }
+  },
+  "limits":["Single-finger touch scrolling, mouse wheel, draggable bars and focus following. No scroll hint textures or custom increment icons."]
+}

@@ -1,13 +1,12 @@
 {
   "id":"interactive_music",
-  "depends":["audio"],
+  "depends":["audio_playback"],
   "types":{
     "AudioStreamInteractive":{
       "abstract":true,
       "readonly":"clip_count initial_clip",
       "methods":"get_clip_count get_initial_clip get_clip_name get_clip_stream get_clip_auto_advance get_clip_auto_advance_next_clip has_transition"
     },
-    "AudioStreamPlayback":{"abstract":true},
     "AudioStreamPlaybackInteractive":{
       "abstract":true,
       "methods":"switch_to_clip switch_to_clip_by_name get_current_clip_index"

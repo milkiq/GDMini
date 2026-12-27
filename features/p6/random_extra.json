@@ -1,0 +1,12 @@
+{
+  "id":"random_extra",
+  "depends":[
+    "random"
+  ],
+  "types":{},
+  "utilities":{
+    "randfn":92296394,
+    "randomize":1691721052,
+    "rand_from_seed":1391063685
+  }
+}

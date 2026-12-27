@@ -1,6 +1,7 @@
 import type {Texture} from './ports.js'
 import {Vector2} from './value.js'
 declare const GDMINI_GRADIENT_TEXTURE:boolean
+declare const GDMINI_CANVAS_TEXTURE:boolean
 
 export function spriteOrigin(offset:Vector2,size:Vector2,centered:boolean,snap=false){
   const p=centered?offset.minus(size.times(.5)):offset
@@ -21,6 +22,8 @@ export function cropSprite(texture:Texture,x:number,y:number,w:number,h:number,c
   const l=u+sw*x/width,t=v+sh*y/height
   const r=u+sw*Math.min(right,width)/width,b=v+sh*Math.min(bottom,height)/height
   const result:Texture={asset,width:w,height:h,source:[l,t,r-l,b-t],filterClip:texture.filterClip??clip}
+  if((typeof GDMINI_CANVAS_TEXTURE==='undefined'||GDMINI_CANVAS_TEXTURE)&&texture.canvasMaps)
+    result.canvasMaps=texture.canvasMaps
   if((typeof GDMINI_GRADIENT_TEXTURE==='undefined'||GDMINI_GRADIENT_TEXTURE)&&texture.runtimePixels)
     result.runtimePixels=texture.runtimePixels.bind(texture)
   return result

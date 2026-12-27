@@ -1,0 +1,31 @@
+{
+  "id": "rigid",
+  "depends": [
+    "area_gravity",
+    "moving_platform",
+    "physics_material",
+    "script_services",
+    "rid"
+  ],
+  "types": {
+    "RigidBody2D": {
+      "constructible": true,
+      "properties": "mass physics_material_override gravity_scale center_of_mass_mode center_of_mass inertia sleeping can_sleep lock_rotation freeze freeze_mode custom_integrator continuous_cd contact_monitor max_contacts_reported linear_velocity linear_damp_mode linear_damp angular_velocity angular_damp_mode angular_damp constant_force constant_torque",
+      "methods": "set_mass get_mass get_inertia set_inertia set_center_of_mass_mode get_center_of_mass_mode set_center_of_mass get_center_of_mass set_physics_material_override get_physics_material_override set_gravity_scale get_gravity_scale set_linear_damp_mode get_linear_damp_mode set_angular_damp_mode get_angular_damp_mode set_linear_damp get_linear_damp set_angular_damp get_angular_damp set_linear_velocity get_linear_velocity set_angular_velocity get_angular_velocity set_max_contacts_reported get_max_contacts_reported get_contact_count set_use_custom_integrator is_using_custom_integrator set_contact_monitor is_contact_monitor_enabled set_continuous_collision_detection_mode get_continuous_collision_detection_mode get_velocity_at_local_position get_velocity_at_position set_axis_velocity apply_central_impulse apply_impulse apply_torque_impulse apply_central_force apply_force apply_torque add_constant_central_force add_constant_force add_constant_torque set_constant_force get_constant_force set_constant_torque get_constant_torque set_sleeping is_sleeping set_can_sleep is_able_to_sleep set_lock_rotation_enabled is_lock_rotation_enabled set_freeze_enabled is_freeze_enabled set_freeze_mode get_freeze_mode get_colliding_bodies",
+      "virtuals": "_integrate_forces",
+      "signals": "body_shape_entered body_shape_exited body_entered body_exited sleeping_state_changed"
+    },
+    "PhysicsDirectBodyState2D": {
+      "abstract": true,
+      "properties": "angular_velocity linear_velocity sleeping collision_layer collision_mask transform",
+      "readonly": "step inverse_mass inverse_inertia total_angular_damp total_linear_damp total_gravity center_of_mass center_of_mass_local",
+      "methods": "get_total_gravity get_total_linear_damp get_total_angular_damp get_center_of_mass get_center_of_mass_local get_inverse_mass get_inverse_inertia set_linear_velocity get_linear_velocity set_angular_velocity get_angular_velocity set_transform get_transform get_velocity_at_local_position apply_central_impulse apply_torque_impulse apply_impulse apply_central_force apply_force apply_torque add_constant_central_force add_constant_force add_constant_torque set_constant_force get_constant_force set_constant_torque get_constant_torque set_sleep_state is_sleeping set_collision_layer get_collision_layer set_collision_mask get_collision_mask get_contact_count get_contact_local_position get_contact_local_normal get_contact_local_shape get_contact_local_velocity_at_position get_contact_collider get_contact_collider_position get_contact_collider_id get_contact_collider_object get_contact_collider_shape get_contact_collider_velocity_at_position get_contact_impulse get_step integrate_forces get_space_state"
+    }
+  },
+  "members": {
+    "PhysicsDirectBodyState2D.get_space_state": "space_queries"
+  },
+  "limits": [
+    "Shared 2D impulse solver for convex shapes. Continuous modes use translational shape sweeps. No joints or exact GodotPhysics2D contact ordering."
+  ]
+}

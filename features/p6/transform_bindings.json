@@ -15,6 +15,14 @@
     "Transform2D.scaled_local":1446323263,
     "Transform2D.translated":1446323263,
     "Transform2D.translated_local":1446323263,
-    "Transform2D.interpolate_with":359399686
+    "Transform2D.interpolate_with":359399686,
+    "Transform2D.orthonormalized":1420440541,
+    "Transform2D.determinant":466405837,
+    "Transform2D.basis_xform":2026743667,
+    "Transform2D.basis_xform_inv":2026743667,
+    "Transform2D.is_conformal":3918633141,
+    "Transform2D.is_equal_approx":3837431929,
+    "Transform2D.is_finite":3918633141,
+    "Transform2D.looking_at":1446323263
   }
 }

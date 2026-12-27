@@ -1,9 +1,39 @@
+import {pcmVoice} from './audio-pcm.mjs'
+import {effectOutputs} from './audio-effects.mjs'
+
 // Shared Web Audio subset. Never suspend or close the shared mini-game
 // AudioContext. A hide must snapshot every voice at the same mixer time.
 export function webAudio(ctx,read,cleanup,callbacks=false,syncLoops=false){
-  if(!ctx?.createBufferSource||!ctx.createGain||!ctx.decodeAudioData)
-    throw Error('Audio requires Web Audio buffer sources, decoding and gain')
+  if(!ctx?.createBufferSource||!ctx.createGain||(!ctx.decodeAudioData&&!ctx.createBuffer))
+    throw Error('Audio requires Web Audio buffer sources, gain and either decoding or PCM buffers')
   const buffers=new Map(),loading=new Map(),waiting=new Set(),voices=new Set(),pending=new Map()
+  const effects=typeof GDMINI_AUDIO_EFFECTS==='undefined'||GDMINI_AUDIO_EFFECTS?effectOutputs(ctx):null
+  function output(node,options){
+    // A source's distance/cone shelf precedes its shared bus effects. Keep
+    // this filter per voice and update its parameters without reconnecting.
+    if((typeof GDMINI_SPATIAL_AUDIO_3D==='undefined'||GDMINI_SPATIAL_AUDIO_3D)&&options.shelf&&ctx.createBiquadFilter){
+      const filter=ctx.createBiquadFilter()
+      filter.type='highshelf'
+      node.connect(filter)
+      let route
+      try{
+        if(effects&&options.route)route=effects(filter,options.route)
+        else filter.connect(ctx.destination)
+      }catch(error){filter.disconnect();throw error}
+      return {
+        refresh(){
+          const {cutoff,db}=options.shelf
+          filter.frequency.value=Math.max(1,Math.min((ctx.sampleRate||44100)*.499999,cutoff))
+          // Godot uses the linear shelf coefficient as RBJ's A (sqrt gain).
+          filter.gain.value=2*Math.max(-60,Math.min(20,db))
+          route?.refresh()
+        },
+        release(){route?.release();filter.disconnect()}
+      }
+    }
+    if(effects&&options.route)return effects(node,options.route)
+    node.connect(ctx.destination)
+  }
   let disposed=false,suspended=false,frozen=0,hiddenSeconds=0,pausedAt,decoding=0
   function schedule(node,launch){
     // Wait until this turn has prepared all the sources. Computing the shared
@@ -36,6 +66,7 @@ export function webAudio(ctx,read,cleanup,callbacks=false,syncLoops=false){
     }
     try{
       current()
+      if(!ctx.decodeAudioData)throw Error('Web Audio decoding unavailable')
       const bytes=typeof verified?.byteLength==='number'?verified:await read(typeof source==='string'?source:asset)
       current()
       const buffer=await new Promise((resolve,reject)=>{
@@ -84,8 +115,13 @@ export function webAudio(ctx,read,cleanup,callbacks=false,syncLoops=false){
     if(spatial&&(!ctx.createChannelMerger||(buffer.numberOfChannels>1&&!ctx.createChannelSplitter)))
       throw Error('Spatial audio requires Web Audio channel routing')
     let {offset,gain,pan,pitch}=options
-    const grouped=syncLoops&&loop&&!spatial
-    let started=0,source=null,nodes=[],left,right
+    const grouped=options.synchronized||syncLoops&&loop&&!spatial
+    let started=0,source=null,nodes=[],left,right,completed=0,route
+    function loops(now=ctx.currentTime){
+      if(!loop||!source)return completed
+      const at=offset+Math.max(0,now-started)*pitch
+      return completed+Math.max(0,Math.floor((at-loopOffset)/(buffer.duration-loopOffset)))
+    }
     function position(now=ctx.currentTime){
       const elapsed=source?Math.max(0,now-started)*pitch:0
       const at=offset+elapsed
@@ -95,20 +131,25 @@ export function webAudio(ctx,read,cleanup,callbacks=false,syncLoops=false){
       if(source&&rate!==1&&!source.playbackRate)throw Error('Web Audio playbackRate unavailable')
       if(source&&rate!==pitch){
         const now=ctx.currentTime
+        completed=loops(now)
         offset=position(now);started=Math.max(started,now)
       }
       gain=g;pan=p;pitch=rate
       if(!source)return
+      route?.refresh()
       if(source.playbackRate)source.playbackRate.value=pitch
       left.gain.value=spatial?gain*(1-pan):gain
       if(spatial)right.gain.value=gain*(1+pan)
     }
     function disconnect(stop,now){
       if(!source)return
+      completed=loops(now)
       offset=position(now)
       source.onended=null
       if(!pending.delete(source)&&stop)source.stop()
       source=null
+      route?.release()
+      route=undefined
       for(const node of nodes)node.disconnect()
       nodes=[]
     }
@@ -137,8 +178,8 @@ export function webAudio(ctx,read,cleanup,callbacks=false,syncLoops=false){
         left=ctx.createGain();nodes.push(left)
         if(spatial){
           right=ctx.createGain()
-          const output=ctx.createChannelMerger(2)
-          nodes.push(right,output)
+          const merger=ctx.createChannelMerger(2)
+          nodes.push(right,merger)
           if(buffer.numberOfChannels===1){node.connect(left);node.connect(right)}
           else{
             const input=ctx.createChannelSplitter(2)
@@ -146,9 +187,9 @@ export function webAudio(ctx,read,cleanup,callbacks=false,syncLoops=false){
             node.connect(input)
             input.connect(left,0,0);input.connect(right,1,0)
           }
-          left.connect(output,0,0);right.connect(output,0,1)
-          output.connect(ctx.destination)
-        }else{node.connect(left);left.connect(ctx.destination)}
+          left.connect(merger,0,0);right.connect(merger,0,1)
+          route=output(merger,options)
+        }else{node.connect(left);route=output(left,options)}
         mix(gain,pan,pitch)
         node.onended=()=>{
           if(source!==node||disposed)return
@@ -170,10 +211,22 @@ export function webAudio(ctx,read,cleanup,callbacks=false,syncLoops=false){
     const voice={start,pause:()=>disconnect(true,suspended?frozen:ctx.currentTime)}
     voices.add(voice)
     start()
-    return {position,mix,stop,pause:grouped?pause:undefined}
+    return {position,mix,stop,loops,pause:grouped?pause:undefined}
   }
   return {
     load,play,
+    sampleRate:ctx.sampleRate||44100,
+    outputLatency:()=>Math.max(0,(ctx.baseLatency||0)+(ctx.outputLatency||0)),
+    stream:typeof GDMINI_AUDIO_GENERATOR==='undefined'||GDMINI_AUDIO_GENERATOR?options=>{
+      if(disposed)throw Error('Audio has been disposed')
+      return pcmVoice(ctx,options,voices,suspended,output)
+    }:undefined,
+    channels:typeof GDMINI_AUDIO_MIX==='undefined'||GDMINI_AUDIO_MIX?asset=>{
+      const buffer=buffers.get(asset)
+      if(!buffer?.getChannelData)throw Error('Decoded PCM unavailable: '+asset)
+      const left=buffer.getChannelData(0)
+      return {rate:buffer.sampleRate,left,right:buffer.numberOfChannels>1?buffer.getChannelData(1):left}
+    }:undefined,
     audioTime:()=>(suspended?frozen:ctx.currentTime)-hiddenSeconds,
     // A playing voice retains its own buffer through completion or stop.
     release:typeof GDMINI_PACKAGES==='undefined'||GDMINI_PACKAGES?release:undefined,
@@ -192,7 +245,7 @@ export function webAudio(ctx,read,cleanup,callbacks=false,syncLoops=false){
     dispose(){
       if(disposed)return
       disposed=true
-      for(const v of voices)v.pause()
+      for(const v of voices)v.dispose?v.dispose():v.pause()
       for(const job of loading.values())job.reject(Error('Audio has been disposed'))
       voices.clear();buffers.clear();waiting.clear();loading.clear()
       cleanup()

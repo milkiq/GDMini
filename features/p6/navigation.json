@@ -8,24 +8,19 @@
       "methods": "get_vertices get_polygon_count get_polygon get_outline_count get_outline"
     },
     "NavigationRegion2D": {
+      "constructible": true,
       "properties": "navigation_polygon enabled navigation_layers use_edge_connections",
       "signals": "navigation_polygon_changed bake_finished",
-      "methods": "get_navigation_map set_navigation_polygon get_navigation_polygon set_enabled is_enabled set_navigation_layers get_navigation_layers set_navigation_layer_value get_navigation_layer_value set_use_edge_connections get_use_edge_connections bake_navigation_polygon is_baking"
+      "methods": "get_rid get_region_rid get_bounds get_navigation_map set_navigation_polygon get_navigation_polygon set_enabled is_enabled set_navigation_layers get_navigation_layers set_navigation_layer_value get_navigation_layer_value set_use_edge_connections get_use_edge_connections bake_navigation_polygon is_baking"
     },
     "NavigationServer2D": {
       "abstract": true,
-      "methods": "map_get_path map_get_closest_point map_get_iteration_id"
+      "methods": "map_get_path map_get_closest_point map_get_iteration_id map_get_regions map_get_agents map_get_closest_point_owner query_path simplify_path"
     }
-  },
-  "builtins": {
-    "RID.is_valid": 3918633141
-  },
-  "helpers": {
-    "RID.is_valid": "ridValid"
   },
   "limits": [
     "Per-tree world map. Baked convex cells, shared portals, layer masks, closest-point queries and A* corridors.",
-    "No navigation agents, avoidance, links, custom maps, non-default costs or arbitrary live geometry rebaking.",
+    "No avoidance, links, custom maps, non-default region costs or arbitrary live geometry rebaking.",
     "Rebake is available only for the validated static source snapshot baked by the pinned editor."
   ]
 }

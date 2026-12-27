@@ -42,7 +42,8 @@ for(const files of [new UserFiles(),new UserFiles(saveStorage(sdk),'First')]){
     assert.throws(()=>files.open(name,2),TypeError)
     assert.throws(()=>files.file_exists(name),TypeError)
   }
-  assert.throws(()=>files.open(path,3),TypeError)
+  assert.equal(files.open(path,3).get_as_text(),'中文😀\r\n')
+  assert.throws(()=>files.open(path,4),TypeError)
 }
 assert.equal(records.size,1)
 assert.equal(writes.length,2,'one write per closed file')

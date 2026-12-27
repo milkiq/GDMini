@@ -1,10 +1,14 @@
 {
   "id":"user_storage",
   "depends":["file_access"],
-  "types":{},
+  "types":{
+    "DirAccess":{"abstract":true,
+      "statics":"open get_open_error get_files_at get_directories_at make_dir_absolute make_dir_recursive_absolute dir_exists_absolute copy_absolute rename_absolute remove_absolute",
+      "methods":"list_dir_begin get_next current_is_dir list_dir_end get_files get_directories change_dir get_current_dir make_dir make_dir_recursive file_exists dir_exists copy rename remove"}
+  },
   "limits":[
-    "Only literal, flat user:// text save names of up to 96 ASCII letters, digits, dots, underscores or dashes. No leading, consecutive or trailing dots.",
-    "READ and WRITE only. close commits all store_string calls together to one project-scoped storage key. No filesystem access.",
+    "Use a user:// prefix and canonical directory names. Each component is limited to 96 characters and the total path to 512 characters after the prefix.",
+    "User files support READ, WRITE, READ_WRITE and WRITE_READ. Flush or close commits the current bytes to a project-scoped key. Directory rename and native filesystem access are unavailable.",
     "Browser and mini-game storage failures fall back to session memory. Module hosts supply display.storage.getItem and setItem for persistence."
   ]
 }

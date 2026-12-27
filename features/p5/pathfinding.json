@@ -10,6 +10,6 @@
   },
   "limits": [
     "Godot 4.8 rectangular AStarGrid2D with built-in costs and square or isometric positions.",
-    "No jump point search, script cost overrides, legacy size property, per-point dictionaries or navigation server."
+    "No script cost overrides."
   ]
 }

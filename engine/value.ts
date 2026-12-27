@@ -145,7 +145,7 @@ export class Rect2i {
 // Keep packed storage distinguishable after a GDScript Variant erases its
 // declared type. A WeakMap keeps array indices and enumeration unchanged.
 let packedKinds:WeakMap<readonly unknown[],number>|undefined
-export function markPacked<T>(items:T[],kind:30|31|32|33|34|35|36|37):T[]{
+export function markPacked<T>(items:T[],kind:29|30|31|32|33|34|35|36|37|38):T[]{
   packedKinds??=new WeakMap()
   packedKinds.set(items,kind)
   return items

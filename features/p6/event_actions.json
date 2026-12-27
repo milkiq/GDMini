@@ -1,10 +1,52 @@
 {
   "id":"event_actions",
-  "depends":["actions","mouse_input"],
-  "members":{"InputEvent.is_action":"event_actions","InputEvent.is_action_pressed":"event_actions",
-             "InputEvent.is_action_released":"event_actions","InputEvent.is_echo":"event_actions"},
-  "types":{
-    "InputEventKey":{"abstract":true,"readonly":"keycode physical_keycode pressed echo","methods":"get_keycode get_physical_keycode"}
+  "depends":[
+    "actions",
+    "mouse_input"
+  ],
+  "members":{
+    "InputEvent.is_action":"event_actions",
+    "InputEvent.is_action_pressed":"event_actions",
+    "InputEvent.is_action_released":"event_actions",
+    "InputEvent.get_action_strength":"event_actions",
+    "InputEvent.is_match":"event_actions",
+    "Input.is_key_label_pressed":"event_actions",
+    "Input.is_action_just_pressed_by_event":"event_actions",
+    "Input.is_action_just_released_by_event":"event_actions",
+    "InputEvent.is_echo":"event_actions",
+    "Input.parse_input_event":"event_actions",
+    "InputMap.action_add_event":"event_actions",
+    "InputMap.action_get_events":"event_actions",
+    "InputMap.event_is_action":"event_actions"
   },
-  "limits":["Event-local digital key and mouse matches with modifiers and echo. Gamepad state updates are polled, not emitted as InputEvent objects."]
+  "types":{
+    "InputEventAction":{
+      "constructible":true,
+      "properties":"action pressed strength event_index",
+      "methods":"get_action set_action set_pressed get_strength set_strength get_event_index set_event_index"
+    },
+    "InputEventKey":{
+      "constructible":true,
+      "properties":"keycode physical_keycode pressed echo unicode location key_label",
+      "methods":"get_keycode get_physical_keycode get_unicode set_keycode set_physical_keycode set_unicode set_pressed set_echo get_keycode_with_modifiers get_physical_keycode_with_modifiers get_key_label set_key_label get_key_label_with_modifiers set_location get_location as_text_location as_text_keycode as_text_key_label as_text_physical_keycode"
+    },
+    "InputEventWithModifiers":{
+      "abstract":true,
+      "properties":"alt_pressed shift_pressed ctrl_pressed meta_pressed command_or_control_autoremap",
+      "methods":"set_alt_pressed is_alt_pressed set_ctrl_pressed is_ctrl_pressed set_meta_pressed is_meta_pressed set_shift_pressed is_shift_pressed is_command_or_control_pressed get_modifiers_mask set_command_or_control_autoremap is_command_or_control_autoremap"
+    },
+    "InputEventJoypadButton":{
+      "constructible":true,
+      "properties":"button_index pressed pressure",
+      "methods":"get_button_index set_button_index set_pressed get_pressure set_pressure"
+    },
+    "InputEventJoypadMotion":{
+      "constructible":true,
+      "properties":"axis axis_value",
+      "methods":"get_axis get_axis_value set_axis set_axis_value"
+    }
+  },
+  "limits":[
+    "Digital bindings support modifiers, exact matching and echo. Standard controller snapshots update axis and button state."
+  ]
 }

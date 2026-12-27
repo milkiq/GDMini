@@ -1,0 +1,9 @@
+{
+  "id": "ui_check",
+  "depends": ["ui_button", "gui_focus"],
+  "types": {
+    "CheckBox": {"constructible": true},
+    "CheckButton": {"constructible": true}
+  },
+  "limits": ["Toggle controls use built-in vector indicators. Per-state theme textures are not linked."]
+}

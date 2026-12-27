@@ -1,0 +1,13 @@
+{
+  "id":"area_damping",
+  "depends":["area_gravity"],
+  "types":{},
+  "members":{
+    "Area2D.linear_damp":"area_damping","Area2D.angular_damp":"area_damping",
+    "Area2D.linear_damp_space_override":"area_damping","Area2D.angular_damp_space_override":"area_damping",
+    "Area2D.get_linear_damp_space_override_mode":"area_damping","Area2D.set_linear_damp_space_override_mode":"area_damping",
+    "Area2D.get_angular_damp_space_override_mode":"area_damping","Area2D.set_angular_damp_space_override_mode":"area_damping",
+    "Area2D.get_linear_damp":"area_damping","Area2D.set_linear_damp":"area_damping",
+    "Area2D.get_angular_damp":"area_damping","Area2D.set_angular_damp":"area_damping"
+  }
+}

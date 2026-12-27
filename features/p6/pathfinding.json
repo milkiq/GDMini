@@ -1,0 +1,9 @@
+{
+  "id": "pathfinding",
+  "types": {
+    "AStarGrid2D": {
+      "properties": "size jumping_enabled",
+      "methods": "get_size set_size get_point_data_in_region set_jumping_enabled is_jumping_enabled"
+    }
+  }
+}

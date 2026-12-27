@@ -1,5 +1,8 @@
 {
   "id":"tween",
-  "types":{"Tween":{"methods":"tween_method set_pause_mode set_ignore_time_scale","statics":"interpolate_value"}},
-  "limits":["P6 supports all 12 built-in 4.8 transition curves with all four ease directions. No user-defined easing Callables."]
+  "types":{
+    "Tween":{"methods":"tween_method tween_subtween tween_await set_pause_mode set_ignore_time_scale","statics":"interpolate_value"},
+    "PropertyTweener":{"methods":"set_custom_interpolator"}
+  },
+  "limits":["All 12 built-in transitions and four ease directions. Property paths and callback signatures are linked at build time."]
 }

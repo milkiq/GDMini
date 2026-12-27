@@ -73,6 +73,17 @@ def negatives(full,events,closed,selected):
                 fn.insert(-1,dict(op='write_assign',source=next(e['target'] for e in init
                     if e.get('target',{}).get('name')=='_spatial'),target=dict(m='temp',t='Transform3D',i=9)))
         raw,trace=profile_program(data,rows,Registry(),roots)
+        if kind in ('external','reader'):
+            # A reachable Transform3D is a portable value. Neither a script
+            # root nor a recorded read may leave the dead-field guard behind.
+            contract=raw['scriptProfile']['scene_contracts'][SCRIPT]
+            check('_spatial' not in contract.get('unavailable_fields',()),kind,contract)
+            check(not any(e['op']=='write_unavailable_field' and e['target']['name']=='_spatial'
+                          for row in trace for e in row['events']),kind)
+            ir,_,errors=link(ROOT,raw,trace)
+            check(not errors,kind,errors)
+            check(any(k.startswith('Transform3D.translated@') for k in ir['bindings'])==(kind=='external'),kind)
+            continue
         errors={'TYPE_TEST'} if kind=='legacy' else {'MISSING_CLASS','CONSTRUCTOR','BUILTIN_METHOD'}
         failures[kind]=reject(raw,trace,errors)
     for kind in ('scope','assignment','prop','parent','method','signal','unsealed','operand'):

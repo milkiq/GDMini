@@ -20,13 +20,18 @@ def validate(path,spec,raw,reg):
               all(p[4] in (0,1) and p[5] in (0,1) for p in points),'CURVE_DOMAIN',path,kind)
     elif kind=='Gradient':
         s=spec.get('settings')
-        check(numbers(s,2) and s[0] in (0,1,2) and s[1] in (0,1),'GRADIENT_MODE',path,kind,'expected sRGB or linear sRGB')
+        check(numbers(s,2) and s[0] in (0,1,2) and s[1] in (0,1,2),'GRADIENT_MODE',path,kind,'expected sRGB, linear sRGB or Oklab')
     else:
         s=spec.get('settings')
         check(numbers(s,3) and s[0]>=0 and s[1]>0 and type(s[2]) is int and s[2]>=0,'CURVE_BAKE',path,kind)
+        knots=spec.get('knots')
+        check(isinstance(knots,list) and len(knots)==s[2] and all(numbers(k,6) for k in knots),'CURVE_KNOTS',path,kind)
 
 
 def factory(path,spec,imp,q):
     data='packages.data('+q(spec['points_asset'])+')' if 'points_asset' in spec else q(spec['points'])
     settings=spec.get('domain',spec.get('settings',[]))
-    return 'new '+imp(spec['kind'])+'('+','.join([q(path),data,*map(q,settings)])+')'
+    args=[q(path),data,*map(q,settings)]
+    if spec['kind']=='Curve2D':
+        args.append('packages.data('+q(spec['knots_asset'])+')' if 'knots_asset' in spec else q(spec['knots']))
+    return 'new '+imp(spec['kind'])+'('+','.join(args)+')'

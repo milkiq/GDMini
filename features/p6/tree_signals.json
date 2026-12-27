@@ -1,0 +1,15 @@
+{
+  "id":"tree_signals",
+  "depends":[
+    "node_groups"
+  ],
+  "types":{},
+  "members":{
+    "Node.renamed":"tree_signals",
+    "Node.child_order_changed":"tree_signals",
+    "SceneTree.tree_changed":"tree_signals",
+    "SceneTree.node_added":"tree_signals",
+    "SceneTree.node_removed":"tree_signals",
+    "SceneTree.node_renamed":"tree_signals"
+  }
+}

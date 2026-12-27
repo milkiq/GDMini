@@ -1,0 +1,17 @@
+{
+  "id":"canvas_texture",
+  "depends":["resources"],
+  "types":{
+    "CanvasTexture":{
+      "constructible":true,
+      "properties":"diffuse_texture normal_texture specular_texture specular_color specular_shininess texture_filter texture_repeat",
+      "methods":"set_diffuse_texture get_diffuse_texture set_normal_texture get_normal_texture set_specular_texture get_specular_texture set_specular_color get_specular_color set_specular_shininess get_specular_shininess set_texture_filter get_texture_filter set_texture_repeat get_texture_repeat"
+    }
+  },
+  "members":{
+    "CanvasTexture.normal_texture":"canvas_normals",
+    "CanvasTexture.set_normal_texture":"canvas_normals",
+    "CanvasTexture.get_normal_texture":"canvas_normals"
+  },
+  "limits":["Whole, non-nested diffuse, normal and specular maps. Mipmap filtering falls back to nearest or linear. No mirrored repeat."]
+}

@@ -124,7 +124,8 @@ def lower(path,code,defaults):
     mode=re.match(r'\s*render_mode\s+([^;]+);',src)
     modes={v.strip() for v in mode[1].split(',')} if mode else set()
     blends={'blend_mix','blend_add','blend_mul'}
-    expect(modes<=blends|{'unshaded'} and len(modes&blends)<=1,'render_mode')
+    lighting={'unshaded','light_only'}
+    expect(modes<=blends|lighting and len(modes&blends)<=1 and len(modes&lighting)<=1,'render_mode')
     if mode:src=src[mode.end():]
     src=re.sub(r'\bgroup_uniforms(?:\s+[\w.]+)?\s*;','',src)
     slots=[]
@@ -202,6 +203,7 @@ def lower(path,code,defaults):
                  vertex=stages.get('vertex',''),fragment=stages.get('fragment',''),
                  additive='blend_add' in modes)
     if 'blend_mul' in modes:program['multiply']=True
+    if modes&lighting:program['lightMode']=1 if 'unshaded' in modes else 2
     if varyings:program['varyings']=varyings
     return program,init
 

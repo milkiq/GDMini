@@ -1,0 +1,23 @@
+{
+  "id": "tile_patterns",
+  "depends": [
+    "tiles"
+  ],
+  "types": {
+    "TileMapPattern": {
+      "constructible": true,
+      "methods": "set_cell has_cell remove_cell get_cell_source_id get_cell_atlas_coords get_cell_alternative_tile get_used_cells get_size set_size is_empty"
+    }
+  },
+  "members": {
+    "TileMapLayer.get_surrounding_cells": "tile_patterns",
+    "TileMapLayer.get_neighbor_cell": "tile_patterns",
+    "TileMapLayer.get_pattern": "tile_patterns",
+    "TileMapLayer.set_pattern": "tile_patterns",
+    "TileMapLayer.map_pattern": "tile_patterns",
+    "TileSet.get_patterns_count": "tile_patterns",
+    "TileSet.get_pattern": "tile_patterns",
+    "TileSet.add_pattern": "tile_patterns",
+    "TileSet.remove_pattern": "tile_patterns"
+  }
+}

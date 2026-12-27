@@ -16,7 +16,7 @@
     "CharacterBody2D.apply_floor_snap":["physics"]
   },
   "limits": [
-    "Fixed physics phase. Stationary StaticBody2D, character contacts, TileMapLayer solid rectangles and discrete Area2D sensors.",
-    "Nonzero orthogonal boxes and uniformly scaled circles. No one-way contacts, moving platforms, rigid-body impulses or custom priorities."
+    "Fixed physics phase. Static and moving surfaces, character contacts, TileMapLayer solid polygons and discrete Area2D sensors.",
+    "Nonzero orthogonal boxes and uniformly scaled circles. Custom priorities are unsupported."
   ]
 }

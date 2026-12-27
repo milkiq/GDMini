@@ -13,9 +13,11 @@
       "properties": "texture draw_center region_rect patch_margin_left patch_margin_top patch_margin_right patch_margin_bottom axis_stretch_horizontal axis_stretch_vertical"
     },
     "Range": {
-      "properties": "min_value max_value step value ratio exp_edit rounded allow_greater allow_lesser",
-      "methods": "get_as_ratio set_as_ratio set_value_no_signal",
-      "signals": "value_changed"
+      "constructible": true,
+      "properties": "min_value max_value step page value ratio exp_edit rounded allow_greater allow_lesser",
+      "methods": "get_value get_min get_max get_step get_page get_as_ratio set_value set_value_no_signal set_min set_max set_step set_page set_as_ratio set_use_rounded_values is_using_rounded_values set_exp_ratio is_ratio_exp set_allow_greater is_greater_allowed set_allow_lesser is_lesser_allowed share unshare",
+      "virtuals": "_value_changed",
+      "signals": "value_changed changed"
     },
     "TextureProgressBar": {
       "constructible": true,

@@ -1,7 +1,13 @@
 {
   "id":"translation",
   "depends":["script_services"],
-  "types":{"TranslationServer":{"abstract":true,"methods":"get_locale get_tool_locale get_loaded_locales translate"}},
-  "members":{"Object.tr":"translation","TranslationServer.get_loaded_locales":"packed_strings"},
-  "limits":["Host locale at launch, ISO language and optional script/region. Untranslated source messages only. Runtime catalogs and translation remaps are rejected."]
+  "types":{"TranslationServer":{"abstract":true,"methods":"get_locale set_locale get_tool_locale get_loaded_locales translate translate_plural compare_locales standardize_locale has_translation_for_locale"}},
+  "members":{
+    "Object.tr":"translation","Object.tr_n":"translation",
+    "Object.set_message_translation":"translation","Object.can_translate_messages":"translation",
+    "Node.atr":"translation","Node.auto_translate_mode":"translation","Node.can_auto_translate":"translation",
+    "Node.set_auto_translate_mode":"translation","Node.get_auto_translate_mode":"translation",
+    "TranslationServer.get_loaded_locales":"packed_strings"
+  },
+  "limits":["Project-local imported CSV and gettext catalogs with context, plurals and project fallback. Common language, script and region codes. No translation domains, pseudo-localization or asset remaps."]
 }

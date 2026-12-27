@@ -1,0 +1,13 @@
+{
+  "id": "physics_material",
+  "depends": [
+    "resources"
+  ],
+  "types": {
+    "PhysicsMaterial": {
+      "constructible": true,
+      "properties": "friction rough bounce absorbent",
+      "methods": "set_friction get_friction set_rough is_rough set_bounce get_bounce set_absorbent is_absorbent"
+    }
+  }
+}

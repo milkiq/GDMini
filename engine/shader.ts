@@ -42,6 +42,7 @@ export class ShaderMaterial extends Material {
   }
   set_shader(shader:Shader|null){this.shader=shader}
   get blend_mode(){return this.shader?.program.additive?1:0}
+  get light_mode(){return this.shader?.program.lightMode??0}
   get_shader(){return this.shader}
   get_shader_parameter(name:string){return this.#values.get(name)??null}
   set_shader_parameter(name:string,v:UniformValue){

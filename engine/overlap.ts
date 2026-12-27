@@ -1,6 +1,7 @@
 import type {Affine} from './ports.js'
 import {Vector2} from './value.js'
-import {transformPoint} from './affine.js'
+import {determinant,transformPoint} from './affine.js'
+import {core,pairs} from './physics-sweep.js'
 import * as P from 'planck'
 import * as RAPIER from '@dimforge/rapier2d'
 
@@ -9,6 +10,8 @@ export const polygonContacts=typeof GDMINI_COLLISION_POLYGON==='undefined'||GDMI
 declare const GDMINI_SEGMENT_SHAPES:boolean
 export const segmentShapes=typeof GDMINI_SEGMENT_SHAPES==='undefined'||GDMINI_SEGMENT_SHAPES
 declare const GDMINI_RAPIER:boolean
+declare const GDMINI_WORLD_BOUNDARY:boolean
+declare const GDMINI_SEPARATION_RAY:boolean
 
 let runtimeRapier=false
 export function setPhysicsBackend(backend:'planck'|'rapier'){
@@ -66,12 +69,95 @@ export type Circle2D={
 export type Convex2D={
   x:number;y:number;minX:number;minY:number;maxX:number;maxY:number
   points:Vector2[];normals:Vector2[]
+  plane?:HalfSpace2D
+  separation?:{axis:Vector2;slide:boolean}
   round?:number
   capsule?:{m:Affine;h:number;r:number}
   [planckSlot]?:PlanckGeom
   [rapierSlot]?:RapierGeom
 }
 export type Boundary2D=Box2D|Circle2D|Convex2D
+export type HalfSpace2D={normal:Vector2;distance:number}
+export function halfSpace(m:Affine,local:Vector2,distance:number):Convex2D{
+  const [a,b,c,d,x,y]=m,det=determinant(m)
+  if(!det||!Number.isFinite(det))throw RangeError('Invalid world boundary transform')
+  const nx=(d*local.x-b*local.y)/det,ny=(a*local.y-c*local.x)/det,len=Math.hypot(nx,ny)
+  const normal=new Vector2(nx/len,ny/len)
+  const plane={normal,distance:(distance+x*nx+y*ny)/len}
+  return {x,y,plane,points:[],normals:[normal],minX:-Infinity,minY:-Infinity,maxX:Infinity,maxY:Infinity}
+}
+function belowPlane({normal:n,distance}:HalfSpace2D,b:Boundary2D){
+  if('points' in b)return !b.plane&&projectConvex(b,n)[0]<distance
+  const span='radius' in b?b.radius:Math.abs(b.ux*n.x+b.uy*n.y)+Math.abs(b.vx*n.x+b.vy*n.y)
+  return b.x*n.x+b.y*n.y-span<distance
+}
+
+type Bounds={minX:number;maxX:number;minY:number;maxY:number}
+interface ShapeIndex<T,Q>{
+  insert(value:T):number
+  update(id:number,value:T,previous:Boundary2D):void
+  remove(id:number):void
+  query(box:Q,visit:(value:T)=>void):void
+  dispose():void
+}
+// An unbounded proxy cannot enter an AABB tree or a Rapier cuboid. Keep
+// only finite shapes in the selected backend. A shape replacement can
+// switch either way without changing the proxy handle held by its owner.
+export function boundaryIndex<T extends {box:Boundary2D},Q extends Bounds>(finite:ShapeIndex<T,Q>):ShapeIndex<T,Q>{
+  const all=new Map<number,{item:T;handle?:number}>(),planes=new Map<number,T>()
+  let next=0
+  return {
+    insert(item){
+      const id=++next
+      if('plane' in item.box){planes.set(id,item);all.set(id,{item})}
+      else all.set(id,{item,handle:finite.insert(item)})
+      return id
+    },
+    update(id,item,previous){
+      const record=all.get(id)!
+      record.item=item
+      if('plane' in item.box){
+        if(record.handle!==undefined)finite.remove(record.handle)
+        record.handle=undefined
+        planes.set(id,item)
+      }else if(record.handle===undefined){
+        planes.delete(id)
+        record.handle=finite.insert(item)
+      }else finite.update(record.handle,item,previous)
+    },
+    remove(id){
+      const record=all.get(id)
+      if(record?.handle!==undefined)finite.remove(record.handle)
+      planes.delete(id);all.delete(id)
+    },
+    query(box,visit){
+      if(box.minX===-Infinity){
+        for(const {item} of all.values())visit(item)
+      }else{
+        finite.query(box,visit)
+        for(const item of planes.values())visit(item)
+      }
+    },
+    dispose(){all.clear();planes.clear();finite.dispose()}
+  }
+}
+export function worldPolygon(piece:Vector2[],matrix:Affine):Convex2D{
+  let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity
+  const points=piece.map(v=>{
+    const p=transformPoint(matrix,v)
+    minX=Math.min(minX,p.x);maxX=Math.max(maxX,p.x)
+    minY=Math.min(minY,p.y);maxY=Math.max(maxY,p.y)
+    return p
+  })
+  const orientation=Math.sign(determinant(matrix))
+  if(!orientation||!Number.isFinite(minX+minY+maxX+maxY))throw RangeError('Invalid polygon transform')
+  const normals=points.map((p,i)=>{
+    const d=points[(i+1)%points.length].minus(p).normalized()
+    if(!d.x&&!d.y)throw RangeError('Degenerate polygon edge')
+    return new Vector2(d.y*orientation,-d.x*orientation)
+  })
+  return {x:(minX+maxX)/2,y:(minY+maxY)/2,points,normals,minX,minY,maxX,maxY}
+}
 export function isConvex(a:Boundary2D):a is Convex2D{return (polygonContacts||segmentShapes)&&'points' in a}
 
 function spine(a:Vector2,b:Vector2,n:Vector2,r:number):Convex2D{
@@ -281,6 +367,12 @@ function diskRectCheck(disk:Circle2D,b:Box2D){
 }
 
 export function overlap(a:Boundary2D,b:Boundary2D):boolean{
+  if((typeof GDMINI_SEPARATION_RAY==='undefined'||GDMINI_SEPARATION_RAY)&&('separation' in a||'separation' in b))
+    return pairs(core(a),core(b)).length>0
+  if(typeof GDMINI_WORLD_BOUNDARY==='undefined'||GDMINI_WORLD_BOUNDARY){
+    if('plane' in a&&a.plane)return belowPlane(a.plane,b)
+    if('plane' in b&&b.plane)return belowPlane(b.plane,a)
+  }
   if(a.maxX<b.minX||a.minX>b.maxX||a.maxY<b.minY||a.minY>b.maxY)return false
   if('radius' in a&&'radius' in b){
     const x=a.x-b.x,y=a.y-b.y,r=a.radius+b.radius
@@ -313,6 +405,9 @@ export function overlap(a:Boundary2D,b:Boundary2D):boolean{
 // half-open intervals, disks and capsules exclude the rim, and zero-radius
 // segments have no pickable interior.
 export function containsPoint(shape:Boundary2D,p:Vector2){
+  if((typeof GDMINI_SEPARATION_RAY==='undefined'||GDMINI_SEPARATION_RAY)&&'separation' in shape)return false
+  if((typeof GDMINI_WORLD_BOUNDARY==='undefined'||GDMINI_WORLD_BOUNDARY)&&'plane' in shape&&shape.plane)
+    return f(f(shape.plane.normal.x*p.x)+f(shape.plane.normal.y*p.y))<shape.plane.distance
   const x=p.x-shape.x,y=p.y-shape.y
   if(isConvex(shape)){
     if(segmentShapes&&shape.round!==undefined){

@@ -94,7 +94,7 @@ def _tokens(text):
     # Preserve complete shaped phrases where possible. The placeholders in
     # HUD counters need baked prefix/suffix runs and independent digits.
     chunks = re.split(r'%[-+.0-9]*[dfs]', text.replace('%%', '%'))
-    result = {s for s in chunks if s and not any(c in s for c in '\n\r\t')}
+    result = {line for s in chunks for line in s.splitlines() if line and '\t' not in line}
     if len(chunks) > 1:
         result.update('0123456789-+.%: ')
     return result
@@ -113,8 +113,11 @@ def _requests(events, scripts, members):
                 strings[path].update(_tokens(e['constant'].get('v')))
         for e, literals in _literals(ops, members.get(path, {})):
             method = e.get('method')
-            if isinstance(method, dict) and (method.get('class'), method.get('name')) in (
-                    ('CanvasItem', 'draw_string'), ('CanvasItem', 'draw_string_outline'), ('Font', 'get_string_size')):
+            if isinstance(method, dict) and (
+                    method.get('class') == 'CanvasItem' and method.get('name') in (
+                        'draw_string', 'draw_string_outline', 'draw_char', 'draw_char_outline',
+                        'draw_multiline_string', 'draw_multiline_string_outline') or
+                    (method.get('class'), method.get('name')) == ('Font', 'get_string_size')):
                 sinks.append((path, ops[0].get('function_name'), args, e, literals))
             elif e['op'] == 'write_call_self':
                 calls[path, e['function_name']].append(literals)
@@ -135,8 +138,12 @@ def _requests(events, scripts, members):
                 return local[i]
 
             measure = kind == 'get_string_size'
-            size = arg(3 if measure else 5, 16)
-            stroke = arg(6, 1) if kind == 'draw_string_outline' else 0
+            char = kind.startswith('draw_char')
+            paragraph = kind.startswith('draw_multiline_string')
+            size = arg(3 if measure or char else 5, 16)
+            stroke = arg(4 if char else 7 if paragraph else 6, -1 if char else 1) if kind.endswith('_outline') else 0
+            if char and stroke == -1:
+                stroke = 0
             if type(size) is not int or not 1 <= size <= 128:
                 continue  # Variable sizes can use the host glyph cache.
             if type(stroke) is not int or not 0 <= stroke <= 32:
@@ -147,7 +154,7 @@ def _requests(events, scripts, members):
             if text is None and index < len(args) and args[index].get('m') in ('local', 'member'):
                 words = strings[path]
             font = e.get('base', {}) if measure else args[0]
-            yield path, font.get('name'), size, stroke, words
+            yield path, font.get('name'), size, stroke, words, paragraph
 
 
 def add_jobs(raw, events, owners, jobs, kinds, strict):
@@ -165,7 +172,8 @@ def add_jobs(raw, events, owners, jobs, kinds, strict):
                     bindings[node.get('script'), name].add(value['path'])
     requests = defaultdict(lambda: defaultdict(set))
     members = _member_text(raw, events, owners)
-    for script, field, size, stroke, words in _requests(events, raw.get('scripts', {}), members):
+    paragraphs = set()
+    for script, field, size, stroke, words, paragraph in _requests(events, raw.get('scripts', {}), members):
         candidates = bindings.get((script, field))
         if not candidates:
             candidates = fonts if len(fonts) == 1 else ()
@@ -173,6 +181,8 @@ def add_jobs(raw, events, owners, jobs, kinds, strict):
             if owners.get(script, 'main') not in ('main', owners.get(path, 'main')):
                 continue  # A shared startup font must not import another package's private text.
             requests[path, size][stroke].update(words)
+            if paragraph:
+                paragraphs.add((path, size))
     optional = {}
     for (path, size), layers in sorted(requests.items()):
         spec = fonts[path]
@@ -183,6 +193,8 @@ def add_jobs(raw, events, owners, jobs, kinds, strict):
             job = jobs.setdefault(key, dict(path=path, settings=spec.get('settings', {}), id=len(jobs),
                                   size=size, outline=stroke, where=path, required={''}))
             kinds.setdefault(key, set()).add('CanvasItem')
+            if (path, size) in paragraphs:
+                job['clusters'] = True
             spec.setdefault('fontIndices', []).append(job['id'])
             words = optional.setdefault(job['id'], set())
             words.update(layers[stroke], layers.get(0, ()))

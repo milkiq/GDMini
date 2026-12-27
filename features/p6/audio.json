@@ -1,5 +1,8 @@
 {
   "id":"audio",
-  "requires_feature":"interactive_music",
-  "types":{"AudioStreamPlayer":{"methods":"get_stream_playback"}}
+  "requires_feature":"audio_playback",
+  "types":{
+    "AudioStream":{"methods":"instantiate_playback can_be_sampled is_meta_stream"},
+    "AudioStreamPlayer":{"properties":"playback_type mix_target","methods":"get_stream_playback set_playback_type get_playback_type set_mix_target get_mix_target"}
+  }
 }

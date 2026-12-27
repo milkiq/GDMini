@@ -1,9 +1,15 @@
 import {Node,canvasViewport} from './tree.js'
+import {canvasMaskAccess} from './accessors.js'
+declare const GDMINI_CANVAS_MASK:boolean
+import {sceneWorld2D} from './world.js'
+declare const GDMINI_WORLD_2D:boolean
+declare const GDMINI_WINDOW_INPUT:boolean
 import {Viewport2D} from './viewport.js'
 import {Vector2i} from './value.js'
 import {Texture2D} from './resources.js'
 import {Signal} from './object.js'
 import {Transform2D} from './affine.js'
+import type {GameInputEvent} from './ports.js'
 
 // A Viewport is a scene node. Viewport2D remains the small service used by
 // standalone and single-canvas projects, including builds without Window.
@@ -25,7 +31,15 @@ export abstract class Viewport extends Node {
   get_final_transform(){return new Transform2D()}
   get_canvas_transform(){return Transform2D.fromAffine(this[canvasViewport].canvasTransform)}
   get_visible_rect(){return this[canvasViewport].rect}
+  get canvas_cull_mask(){return this[canvasViewport].canvasCullMask}
+  set canvas_cull_mask(value:number){this[canvasViewport].canvasCullMask=value>>>0}
   get_camera_2d(){return this[canvasViewport].camera}
+  get world_2d(){return this.find_world_2d()}
+  get_world_2d(){return this.world_2d}
+  find_world_2d(){
+    return (typeof GDMINI_WORLD_2D==='undefined'||GDMINI_WORLD_2D)&&this.is_inside_tree()?
+      sceneWorld2D(this.get_tree()):null
+  }
   gui_get_focus_owner(){return this[canvasViewport].guiOwner?.()??null}
   gui_release_focus(){this[canvasViewport].guiRelease?.()}
   get_mouse_position(){return this[canvasViewport].mousePosition}
@@ -40,7 +54,39 @@ export abstract class Viewport extends Node {
   get_size(){const {x,y}=this[canvasViewport].size;return new Vector2i(x,y)}
 }
 
+if(typeof GDMINI_CANVAS_MASK==='undefined'||GDMINI_CANVAS_MASK)canvasMaskAccess(Viewport,'canvas_cull_mask')
+
 export class Window extends Viewport {
+  readonly focus_entered=new Signal(this)
+  readonly focus_exited=new Signal(this)
+  readonly mouse_entered=new Signal(this)
+  readonly mouse_exited=new Signal(this)
+  readonly dpi_changed=new Signal(this)
+  readonly window_input=new Signal<[GameInputEvent]>(this)
+  constructor(view=new Viewport2D()){
+    super(view)
+    view.windowEvent=event=>{
+      switch(event){
+        case 'focus_entered':this.focus_entered.emit();break
+        case 'focus_exited':this.focus_exited.emit();break
+        case 'mouse_entered':this.mouse_entered.emit();break
+        case 'mouse_exited':this.mouse_exited.emit();break
+        case 'dpi_changed':this.dpi_changed.emit();break
+      }
+    }
+    if(typeof GDMINI_WINDOW_INPUT==='undefined'||GDMINI_WINDOW_INPUT)view.windowInput=event=>this.window_input.emit(event)
+  }
+  get current_screen(){return 0}
+  get mode(){return this[canvasViewport].display?.windowState?.fullscreen?3:0}
+  get_mode(){return this.mode}
+  get_window_id(){return 0}
+  get_current_screen(){return 0}
+  get_position_with_decorations(){return this.get_position()}
+  get_size_with_decorations(){return this.get_size()}
+  has_focus(){return this[canvasViewport].display?.windowState?.focused??true}
+  can_draw(){return this[canvasViewport].display?.windowState?.visible??true}
+  is_maximize_allowed(){return false}
+  is_embedded(){return false}
   override get_final_transform(){
     // DisplayServer and the draw pass include the letterbox offset. Project
     // CanvasItems to the same backing pixels before subtracting a pointer.

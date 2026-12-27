@@ -25,7 +25,7 @@ export class CanvasItemMaterial extends Material {
   }
   get light_mode(){return this.#light}
   set light_mode(v:number){
-    if(v!==0&&v!==1)throw RangeError('Only normal or unshaded CanvasItemMaterial')
+    if(v!==0&&v!==1&&v!==2)throw RangeError('Invalid CanvasItemMaterial light mode')
     this.#light=v
   }
   get particles_anim_h_frames(){return this.#columns}

@@ -1,0 +1,29 @@
+{
+  "id":"http",
+  "depends":[
+    "core",
+    "packed_bytes",
+    "packed_strings",
+    "async"
+  ],
+  "types":{
+    "HTTPClient":{
+      "constructible":true,
+      "properties":"read_chunk_size",
+      "methods":"connect_to_host request_raw request close has_response is_response_chunked get_response_code get_response_headers get_response_headers_as_dictionary get_response_body_length read_response_body_chunk set_read_chunk_size get_read_chunk_size is_blocking_mode_enabled get_status poll query_string_from_dict"
+    },
+    "HTTPRequest":{
+      "constructible":true,
+      "properties":"timeout body_size_limit max_redirects accept_gzip",
+      "methods":"request request_raw cancel_request get_http_client_status get_downloaded_bytes get_body_size set_timeout get_timeout set_body_size_limit get_body_size_limit set_max_redirects get_max_redirects set_accept_gzip is_accepting_gzip",
+      "signals":"request_completed"
+    },
+    "TLSOptions":{
+      "abstract":true,
+      "statics":"client"
+    }
+  },
+  "limits":[
+    "Asynchronous HTTP(S) via a per-game host. Browser CORS, allowed methods, decompression and redirect policy are host-controlled. TLSOptions.client() accepts platform defaults only."
+  ]
+}

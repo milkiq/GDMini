@@ -2,6 +2,7 @@
 import json
 from catalog import factory
 from shaders import material_keys
+from space_values import WIDTH as SPACE_WIDTH
 def q(v):return json.dumps(v,ensure_ascii=False,separators=(',',':'),allow_nan=False)
 def compile_js(ir):
     if ir['schema']!=2:raise ValueError('Unknown linked schema')
@@ -22,7 +23,8 @@ def compile_js(ir):
             for _,v in n['props']:
                 if isinstance(v,dict) and v.get('k')=='RectangleShape2D':shapes[v['id']]=v
     random=any(f['id']=='random' for f in ir['features'])
-    resize_arrays=any(key.startswith('Array.resize@') for key in ir['bindings'])
+    types_used=any(f['id'] in ('collection_types','variant_text','variant_binary','json_native') for f in ir['features'])
+    resize_arrays=types_used or any(key.startswith('Array.resize@') for key in ir['bindings'])
     # Use the linker's finite resource graph. Do not scan strings in emitted
     # JS or treat user text as paths. Computed keys refer only to local constants.
     source_paths={}
@@ -52,6 +54,10 @@ def compile_js(ir):
     local_paths={path for path,spec in ir.get('catalog',{}).items() if spec.get('local')}
     def scene_val(val,local=None):
         if not isinstance(val,dict):return q(val)
+        if 'packed' in val and val.get('k') in ('Array','Vector2[]'):
+            from p6_script_collections import PACKED
+            items='['+','.join(scene_val(x,local) for x in val['v'])+']'
+            return imp('markPacked')+'('+items+','+str(PACKED[val['packed']].tag)+')'
         if val.get('k')=='Array':return '['+','.join(scene_val(x,local) for x in val['v'])+']'
         if val.get('k')=='Dictionary':return imp('dictionary')+'('+','.join(scene_val(x,local) for entry in val['v'] for x in entry)+')'
         if packaged and val.get('path') in ir.get('catalog',{}):
@@ -67,6 +73,17 @@ def compile_js(ir):
             return '['+','.join('['+q(name)+',resources.load('+resource_path(path)+')]' for name,path in val['v'])+']'
         if val['k']=='UiStyle':
             style=val['v']
+            if 'richFontIndices' in style or 'labelFontIndices' in style:
+                def rich_font(index):
+                    if manifest:return 'packages.data('+q(ir['ui']['font_tables'][index])+')'
+                    return 'uiFonts['+str(index)+']'
+                if 'labelFontIndices' in style:
+                    data={k:v for k,v in style.items() if k!='labelFontIndices'}
+                    variants=','.join('['+q(path)+','+rich_font(idx)+']' for path,idx in style['labelFontIndices'])
+                    return '{...'+q(data)+',font:'+rich_font(style['fontIndex'])+',labelFonts:['+variants+']}'
+                data={k:v for k,v in style.items() if k!='richFontIndices'}
+                variants=','.join(q(name)+':'+rich_font(idx) for name,idx in style['richFontIndices'].items())
+                return '{...'+q(data)+',font:'+rich_font(style['fontIndex'])+',richFonts:{'+variants+'}}'
             if 'initialFontIndex' in style:
                 def font_ref(key):
                     index=style[key]
@@ -87,6 +104,19 @@ def compile_js(ir):
         if val['k']=='Texture2D':return direct_textures[val['path']]
         if val['k']=='Vector2[]':return '['+','.join(map(scene_val,val['v']))+']'
         if val['k']=='Transform2D':return imp('Transform2D')+'.fromAffine('+q(val['v'])+')'
+        if val['k'] in SPACE_WIDTH:
+            ty=val['k']
+            def number(x):
+                return {'+inf':'(1/0)','-inf':'(-1/0)','nan':'(0/0)'}[x] if isinstance(x,str) else q(x)
+            def v3(i):
+                return 'new '+imp('Vector3')+'('+','.join(map(number,val['v'][i:i+3]))+')'
+            if ty=='AABB':args=[v3(0),v3(3)]
+            elif ty=='Plane':args=[v3(0),number(val['v'][3])]
+            elif ty=='Projection':
+                args=['new '+imp('Vector4')+'('+','.join(map(number,val['v'][i:i+4]))+')' for i in range(0,16,4)]
+            elif ty=='Transform3D':args=[scene_val(dict(k='Basis',v=val['v'][:9])),v3(9)]
+            else:args=[v3(0),v3(3),v3(6)]
+            return 'new '+imp(ty)+'('+','.join(args)+')'
         if val['k'] not in ['Vector2','Vector2i','Vector3','Vector3i','Vector4','Vector4i','Quaternion','Color']:raise ValueError('Unsupported serialized value')
         return 'new '+imp(val['k'])+'('+','.join(map(q,val['v']))+')'
     def constructor(ty):
@@ -117,6 +147,8 @@ def compile_js(ir):
         if helper=='variantRemainder':return q('int')
         if helper in ('variantArithmetic','variantDivide','variantDivideInteger'):return arithmetic_kind(v)
         return 'undefined'
+    def value_kind(v):
+        return number_kind(v) if v.get('type')=='Variant' else q(v.get('type',''))
     def expr(v,kind_dst=None):
         k=v['kind'];ty=v.get('type')
         if k=='receiver':
@@ -138,17 +170,23 @@ def compile_js(ir):
                 clauses.append('['+owners+','+check+']')
             return imp('setLinkedField')+'('+','.join([expr(v['source']),q(v['name']),expr(v['value']),
                 q(v['dictionary']),'['+','.join(clauses)+']'])+')'
-        if k=='nil':return 'null'
+        if k=='nil':return imp('empty'+ty) if ty in ('Callable','Signal') else 'null'
         if k=='scoped_path':return 'resourceScope.require('+expr(v['source'])+')'
         if k=='scoped_method':return 'methodScope.'+v['action']+'('+', '.join(map(expr,v['args']))+')'
         if k=='script_reflection':return 'scriptReflection.'+v['action']+'('+', '.join(map(expr,v['args']))+')'
         if k=='script_class':return classes[v['path']]
         if k=='static_slot':return classes[v['path']]+'Slots['+str(v['index'])+']'
         if k=='new_native':
+            if actions and ty.startswith('InputEvent'):return 'inputMap.attach(new '+imp(ty)+'())'
+            if ty in ('ConfigFile','ZIPReader','ZIPPacker'):return 'new '+imp(ty)+'(userFiles)'
+            if ty=='AudioStreamGenerator':return 'new '+imp(ty)+'(undefined,"",audioSource)'
+            if ty=='AudioStreamRandomizer':return 'new '+imp(ty)+'(undefined,[],"",random)'
+            if ty in ('HTTPClient','WebSocketPeer','WebSocketMultiplayerPeer','WebRTCPeerConnection'):
+                return 'new '+imp(ty)+'(display?.network)'
             if ty=='Expression':return 'new '+imp(ty)+'(scriptReflection,methodScope)'
             if 'constructor_script' not in v:return 'new '+imp(ty)+'()'
             spec=ir['ui']['constructors'][v['constructor_script']][ty]
-            style=scene_val({'k':'UiStyle','v':{'fontIndex':spec['fontIndex']}})
+            style=scene_val({'k':'UiStyle','v':{k:v for k,v in spec.items() if k!='package'}})
             create='new '+imp(ty)+'('+style+')'
             if manifest and spec['package']!='main':
                 create='packages.holdInstance('+create+','+q(spec['package'])+')'
@@ -175,11 +213,21 @@ def compile_js(ir):
             return '('+slot+'??('+slot+'='+value+'))'
         if k=='object_array':return imp('checkedObjects')+'('+expr(v['source'])+','+constructor(v['element'])+')'
         if k=='value_cast':return imp('checkedValue')+'('+expr(v['source'])+','+constructor(ty)+')'
-        if k=='dictionary':return imp('dictionary')+'('+', '.join(map(expr,v['args']))+')'
+        if k=='dictionary':
+            value=imp('dictionary')+'('+', '.join(map(expr,v['args']))+')'
+            if types_used and ty.startswith('Dictionary['):return imp('tagCollection')+'('+value+','+q(ty)+')'
+            return value
         if k in ('collection','static_builtin') or k=='call' and 'helper' in v:
             helper=v['helper']
             args=[expr(v['base'])] if k=='call' else []
             args.extend(map(expr,v['args']))
+            if helper in ('keyScript','valueScript','keyClassName','valueClassName') and any(f['id']=='scripts' for f in ir['features']):
+                args.append('scriptRefs')
+            if 'instance_scope' in services_used and helper in ('callableObjectId','signalObjectId'):
+                args.append('instances')
+            if helper=='byteEncodeVar':
+                if len(args)==3:args.append('false')
+                args.append(value_kind(v['args'][1]))
             if helper in ('variantDivide','variantDivideInteger','variantRemainder') or (
                     helper=='variantArithmetic' and v['args'][2]['value']=='/'):
                 args.append(arithmetic_kind(v))
@@ -194,9 +242,10 @@ def compile_js(ir):
         if k=='resource':return 'resources.load('+resource_path(v['path'])+')'
         if k=='script_ref':return 'scriptRefs['+resource_path(v['path'])+']'
         if k=='project_class':return 'resolveClass('+expr(v['source'])+')'
-        if k=='singleton' and v['name']=='NavigationServer2D':return imp(v['name'])
-        if k=='singleton':return {'Input':'input','InputMap':'inputMap','ResourceLoader':'resources',
-                                  'Engine':'scriptEngine','Time':'scriptClock','ProjectSettings':'scriptSettings',
+        if k=='singleton' and v['name'] in ('NavigationServer2D','PhysicsServer2D','Geometry2D'):return imp(v['name'])
+        if k=='singleton' and v['name']=='AudioServer':return 'scriptAudio'
+        if k=='singleton':return {'Input':'input','InputMap':'inputMap','ResourceLoader':'resources','ResourceSaver':'saveResources',
+                                  'Engine':'scriptEngine','Time':'scriptClock','Marshalls':'marshalls','ProjectSettings':'scriptSettings',
                                   'DisplayServer':'scriptDisplay','TranslationServer':'scriptLocale','OS':'scriptOS'}[v['name']]
         if k=='autoload':return 'project.singleton('+q(v['name'])+')'
         if k=='super':return 'super'
@@ -206,7 +255,7 @@ def compile_js(ir):
         if k=='arg':return 'arg'+str(v['id'])
         if k=='self':return 'this'
         if k=='register':return 'r'+str(v['id'])
-        if k=='literal':return scene_val({'k':ty,'v':v['value']}) if ty in ('Vector2','Vector2i','Vector3','Vector3i','Vector4','Vector4i','Quaternion','Transform2D','Rect2','Rect2i','Color') else q(v['value'])
+        if k=='literal':return scene_val({'k':ty,'v':v['value']}) if ty in (*SPACE_WIDTH,'Vector2','Vector2i','Vector3','Vector3i','Vector4','Vector4i','Quaternion','Transform2D','Rect2','Rect2i','Color') else q(v['value'])
         if k=='special_number':
             fixed={'+inf':'(1/0)','-inf':'(-1/0)','nan':'(0/0)'}
             pieces=[fixed[x] if type(x)==str else q(x) for x in v['parts']]
@@ -221,7 +270,7 @@ def compile_js(ir):
             if ty in ('Rect2','Rect2i') and len(args)==4:
                 vector=imp('Vector2i' if ty=='Rect2i' else 'Vector2')
                 args=['new '+vector+'('+','.join(args[i:i+2])+')' for i in (0,2)]
-            if ty in ('Vector2','Vector2i','Vector3','Vector3i','Vector4','Vector4i','Quaternion','Transform2D','Rect2','Rect2i','Color'):return 'new '+imp(ty)+'('+','.join(args)+')'
+            if ty in (*SPACE_WIDTH,'Vector2','Vector2i','Vector3','Vector3i','Vector4','Vector4i','Quaternion','Transform2D','Rect2','Rect2i','Color'):return 'new '+imp(ty)+'('+','.join(args)+')'
             return {'String':'""','float':'0','int':'0','bool':'false','RID':'null'}[ty]
         if k=='component':
             base=expr(v['base'])
@@ -232,27 +281,36 @@ def compile_js(ir):
         if k=='utility':
             name=v['name']
             args=list(map(expr,v['args']))
+            if name in ('instance_from_id','is_instance_id_valid'):
+                return 'instances.'+name+'('+args[0]+')'
             if name=='typeof':
                 item=v['args'][0]
                 tag=number_kind(item) if item['type']=='Variant' else q(item['type'])
                 return imp('gdType')+'('+args[0]+','+tag+')'
-            if name in ('print','printerr','push_warning','push_error','prints','print_rich'):
-                level={'print':'log','prints':'log','print_rich':'log','push_warning':'warn'}.get(name,'error')
+            logs=('print','printerr','push_warning','push_error','prints','print_rich','print_verbose','printraw','printt')
+            if name in logs:
+                level={'printerr':'error','push_error':'error','push_warning':'warn'}.get(name,'log')
                 if name in ('push_warning','push_error'):
                     idx=len(push_sites);push_sites.append(idx)
                     args.insert(0,f"text=>{{if(typeof console==='undefined'||!console.{level})throw Error(text);const n=(pushCounts[{idx}]=(pushCounts[{idx}]??0)+1);if((n&(n-1))===0)console.{level}(text)}}")
                 else:
                     args.insert(0,"text=>{if(typeof console==='undefined'||!console."+level+")throw Error(text);console."+level+"(text)}")
-            if name in ('str','print','printerr','push_warning','push_error','prints','print_rich'):
+            if name=='str' or name in logs:
                 offset=0 if name=='str' else 1
                 for n,item in enumerate(v['args']):
                     if item['type']=='float':
                         args[n+offset]=imp('formatReal')+'('+args[n+offset]+')'
-            if name=='randf_range':args.insert(0,'random')
+            if name in ('var_to_str','var_to_bytes','type_convert','hash'):args.append(value_kind(v['args'][0]))
+            if name=='is_same':args.extend(value_kind(item) for item in v['args'])
+            if name in ('randf_range','randfn','randomize'):args.insert(0,'random')
+            if name=='wrap':name='wrapi' if ty=='int' else 'wrapf'
             fn='random.'+name if name in ('randf','randi','randi_range','seed') else imp(name)
             return fn+'('+', '.join(args)+')'
         if k in ('method','static_method'):
-            if k=='static_method':value=classes[v['path']]+'.'+v['callable_name']
+            if k=='static_method':
+                value=classes[v['path']]+'.'+v['callable_name']
+                if 'callable_info' in services_used:
+                    value=imp('nameCallable')+'('+value+','+q(v['callable_name'])+')'
             else:
                 owner=expr(v['receiver']) if 'receiver' in v else 'this'
                 value=imp('methodCallable')+'('+owner+', '+q(v['method_name'] if 'method_name' in v else v['callable_name'])+')'
@@ -264,7 +322,10 @@ def compile_js(ir):
         if k=='lambda':
             owner='this' if v['use_self'] else 'null'
             fn=('this' if v['use_self'] else cls)+'.#lambda'+str(v['id'])
-            return imp('gdLambda')+'('+', '.join([owner,fn,*map(expr,v['captures'])])+')'
+            value=imp('gdLambda')+'('+', '.join([owner,fn,*map(expr,v['captures'])])+')'
+            if 'callable_info' in services_used:
+                return imp('nameCallable')+'('+value+','+q(v['lambda_name'])+')'
+            return value
         if k=='unary':return ('!' if v['operator']=='not' else '-')+'('+expr(v['source'])+')'
         if k=='is':return expr(v['source'])+' instanceof '+constructor(v['test'])
         if k=='class_test':
@@ -275,7 +336,7 @@ def compile_js(ir):
         if k=='binary':
             a,b=expr(v['left']),expr(v['right']);op=v['operator']
             if v['left']['type']=='Transform2D' and op=='*':return a+'.times('+b+')'
-            if op in ('==','!=') and v['left']['type'] in ('Vector2','Vector2i','Vector3','Vector3i','Vector4','Vector4i','Quaternion','Transform2D','Rect2','Rect2i','Color'):
+            if op in ('==','!=') and v['left']['type'] in (*SPACE_WIDTH,'Vector2','Vector2i','Vector3','Vector3i','Vector4','Vector4i','Quaternion','Transform2D','Rect2','Rect2i','Color'):
                 return ('!' if op=='!=' else '')+a+'.equals('+b+')'
             if v['right']['type'] in ('Vector2','Vector2i') and op=='*':a,b=b,a
             if ty in ('Vector2','Vector2i'):
@@ -292,6 +353,8 @@ def compile_js(ir):
             if ty=='int':return '('+imp('safeInteger')+'(Math.trunc('+src+')) || 0)'
             if ty=='float':return 'Number('+src+')'
             return imp('checkedCast')+'('+src+', '+constructor(ty)+')'
+        if k=='call' and 'instance_scope' in services_used and v['link'].split('@')[0]=='Object.get_instance_id':
+            return 'instances.remember('+expr(v['base'])+')'
         if k=='call' and 'accessor' in v:
             prop=v['accessor']
             target='this.'+prop['name']
@@ -303,27 +366,50 @@ def compile_js(ir):
             if v['name']=='call_deferred':args.insert(0,'this')
             call=imp(fn)+'('+', '.join(args)+')'
             return imp('immediateCallResult')+'('+call+')' if v.get('immediate_result') else call
-        if k=='call' and v['link'].startswith(('PackedVector2Array.size@','PackedVector2Array.is_empty@','RID.is_valid@')):
-            fn={'size':'arraySize','is_empty':'arrayEmpty','is_valid':'ridValid'}[v['name']]
+        if k=='call' and v['link'].startswith(('PackedVector2Array.size@','PackedVector2Array.is_empty@','RID.is_valid@','RID.get_id@')):
+            fn={'size':'arraySize','is_empty':'arrayEmpty','is_valid':'ridValid','get_id':'ridId'}[v['name']]
             return imp(fn)+'('+expr(v['base'])+')'
         if k=='call' and v['link'].startswith(('String.to_lower@','Array.size@')):
             fn='stringLower' if v['name']=='to_lower' else 'arraySize'
             return imp(fn)+'('+expr(v['base'])+')'
         if k=='call':
             arguments=[expr(item) for item in v['args']]
+            if v['link'].split('@')[0] in ('Object.tr','Object.tr_n','Node.atr'):
+                # Initializers and detached objects also use this game's catalog.
+                count=4 if v['name']=='tr_n' else 2
+                arguments+=['undefined']*(count-len(arguments))+['scriptLocale']
             if 'number_arity' in v:
                 # Pad omitted optionals. The extra argument never changes the
                 # method's declared arity or the values seen by game code.
                 arguments.extend(['undefined']*(v['number_arity']-len(arguments)))
                 kinds='['+', '.join(map(number_kind,v['args']))+']'
                 arguments.append(kind_dst+' = '+kinds if kind_dst else kinds)
+            if v['link'].split('@')[0] in ('JSON.stringify','JSON.from_native'):
+                defaults=['false'] if v['name']=='from_native' else ['""','true','false']
+                arguments+=defaults[len(arguments)-1:]
+                arguments.append(value_kind(v['args'][0]))
+            if v['link'].split('@')[0] in ('FileAccess.store_var','PacketPeer.put_var','Marshalls.variant_to_base64'):
+                if len(arguments)==1:arguments.append('false')
+                arguments.append(value_kind(v['args'][0]))
             if v.get('integral'):arguments.append('true')
+            if v.get('typed_packed'):arguments.extend(('false','true'))
+            if v['link'].split('@')[0]=='Tween.tween_property':
+                return imp('linkedTweenProperty')+'('+', '.join([expr(v['base']),*arguments])+')'
             if v.get('resource_scope'):arguments.append('resourceScope')
-            if v.get('data_files'):arguments.append('dataFiles')
-            if v.get('dynamic_file'):arguments.append('true')
+            project_open=user_storage and v.get('data_files') and v['name']=='open'
+            if v.get('data_files') and not project_open:arguments.append('dataFiles')
+            if 'directory' in v:
+                arguments+=['-1']*(v['directory']-len(arguments))
+                arguments.append('userFiles')
+            if v.get('dynamic_file') or v.get('declared_config'):arguments.append('true')
+            if v['link'].startswith('FileAccess.open_compressed@'):
+                if len(arguments)==2:arguments.append('0')
+                arguments.append('userFiles')
+            if v.get('linked_data'):arguments.append(imp('linkedData'))
             if 'node_issue' in v:
                 arguments.append('detail=>reportScriptError({...'+q(v['node_issue'])+',detail})')
             call=('userFiles' if v.get('user_file') else expr(v['base']))+'.'+v['name']+'('+', '.join(arguments)+')'
+            if project_open:call='userFiles.openProject('+', '.join(arguments)+')'
             if 'path_issue' in v:
                 call='scriptGetNode('+expr(v['base'])+', '+expr(v['args'][0])+', '+q(v['path_issue'])+')'
             if 'node_type' in v:return imp('checkedCast')+'('+call+', '+constructor(v['node_type'])+')'
@@ -416,9 +502,12 @@ def compile_js(ir):
     # Services captured by script classes are scoped to this invocation.
     # Input-only games have no catalog or scene switching code.
     if actions and not packaged:lines.append('const controls=new WeakMap();')
-    services_used={f['id'] for f in ir['features']} & {'engine_state','script_time','project_settings','display_server','translation'}
+    services_used={f['id'] for f in ir['features']} & {'engine_state','script_time','callable_info','instance_scope','project_settings','display_server','translation','marshalls','http','websocket','webrtc','audio_server'}
     display_server='display_server' in services_used
     if display_server and not packaged:lines.append('const viewports=new WeakMap();')
+    if 'audio_server' in services_used and not packaged:lines.append('const mixers=new WeakMap();')
+    if 'translation' in services_used and not packaged:lines.append('const locales=new WeakMap();')
+    if 'instance_scope' in services_used and not packaged:lines.append('const scopes=new WeakMap();')
     if 'engine_state' in services_used and not packaged:lines.append('const timings=new WeakMap();')
     diagnostics=ir.get('script_diagnostics') or any(f['id']=='script_diagnostics' for f in ir['features'])
     user_storage=any(f['id']=='user_storage' for f in ir['features'])
@@ -447,18 +536,23 @@ def compile_js(ir):
                       '    return result;',
                       '  }'])
     if random:lines.append('  const random=new '+imp('RandomStream')+'(config.seed);')
+    if 'instance_scope' in services_used:lines.append('  const instances=new '+imp('InstanceScope')+'();')
     if 'script_time' in services_used:lines.append('  const scriptClock=new '+imp('Time')+'(display?.now?.bind(display));')
-    if any(k.startswith('FileAccess.') for k in ir['bindings']):
+    if 'audio_server' in services_used:lines.append('  const scriptAudio=new '+imp('AudioServer')+'(config.audio_buses,audio);')
+    if any(f['id']=='audio' for f in ir['features']):
+        lines.append('  const audioSource='+('scriptAudio' if 'audio_server' in services_used else 'audio')+';')
+    if 'marshalls' in services_used:lines.append('  const marshalls=new '+imp('Marshalls')+'();')
+    if user_storage or any(k.startswith('FileAccess.') for k in ir['bindings']):
         lines.append('  const dataFiles='+q(ir.get('data_files',{}))+';')
     if user_storage:
-        lines.append('  const userFiles=new '+imp('UserFiles')+'(display?.storage,config.storage_namespace??config.entry);')
+        lines.append('  const userFiles=new '+imp('UserFiles')+'(display?.storage,config.storage_namespace??config.entry,dataFiles);')
     if 'engine_state' in services_used:
         version=',config.engine_version' if 'engine_version' in cfg else ''
         lines.append('  const scriptEngine=new '+imp('Engine')+'(config.physics_interpolation?0:config.jitter'+version+');')
         if any(k.startswith('OS.') for k in ir['bindings']):
-            lines.append('  const scriptOS=new '+imp('OS')+'(display?.platformFeatures);')
-    if 'project_settings' in services_used:lines.append('  const scriptSettings=new '+imp('ProjectSettings')+'(config);')
-    if 'translation' in services_used:lines.append('  const scriptLocale=new '+imp('TranslationServer')+'(display?.locale,config.locale_fallback);')
+            lines.append('  const scriptOS=new '+imp('OS')+'(display?.platformFeatures,display?.locale);')
+    if 'project_settings' in services_used:lines.append('  const scriptSettings=new '+imp('ProjectSettings')+'(config,display?.platformFeatures);')
+    if 'translation' in services_used:lines.append('  const scriptLocale=new '+imp('TranslationServer')+'(config.locale_test??display?.locale,config.locale_fallback,config.translations);')
     if runner=='Game':
         viewport='new '+imp('Viewport2D')+'(display?.width??config.width,display?.height??config.height,config.sampling,config.snap,display)'
         if display_server:
@@ -580,18 +674,28 @@ def compile_js(ir):
                 lines.append('const '+variant+' = make'+cls+'('+parent+');')
                 scripts.append(q(path+'#'+ty)+':'+variant)
         else:lines.append('}')
+        if any(f['id']=='group_actions' for f in ir['features']):
+            methods=[m['name'] for m in script['functions'] if not m['name'].startswith('@') and not m.get('static')]
+            for target in [cls,*variants.get(path,{}).values()]:
+                lines.append(imp('registerGroupMembers')+'('+target+'.prototype,'+
+                             q(methods)+','+q(script.get('fields',[]))+');')
     if any(f['id']=='scripts' for f in ir['features']):
         lines.append('  const scriptRefs = {')
         for path,cls in classes.items():
             script=ir['scripts'][path]
             args=[resource_path(path),q(script.get('global_name','')),cls,q(script.get('storage',[]))]
-            if script.get('initializer_args'):args.append(str(script['initializer_args']))
-            if script.get('initializer_required'):args.append(str(script['initializer_required']))
+            args.extend([str(script.get('initializer_args') or 0),str(script.get('initializer_required') or 0),q(script['base'])])
+            if any(f['id']=='script_info' for f in ir['features']):
+                parent='()=>scriptRefs['+resource_path(script['parent'])+']' if 'parent' in script else 'undefined'
+                names=[m['name'] for m in script['functions'] if not m['name'].startswith('@')]
+                args.extend([parent,q(names),q(list(script['signals'])),q(script.get('tool',False)),q(script.get('abstract',False))])
             lines.append('    '+resource_key(path)+':new '+imp('GDScript')+'('+', '.join(args)+'),')
         lines.append('  };')
         for path,types in sorted(variants.items()):
             for variant in types.values():
                 lines.append('  '+imp('attachScript')+'('+variant+',scriptRefs['+resource_path(path)+']);')
+    if ir.get('saveSlots'):
+        lines.append('  const saveResources=new '+imp('ResourceSaver')+'(userFiles,'+q(ir['saveSlots'])+',key=>scriptRefs[key]);')
     if 'project_classes' in cfg:
         entries=','.join('['+q(row['path'])+',scriptRefs['+resource_path(row['path'])+']]' for row in cfg['project_classes'])
         lines.append('  const projectClasses=new Map(['+entries+']);')
@@ -633,12 +737,19 @@ def compile_js(ir):
     lines.extend(static_initializers)
     services=[k+': new '+imp(v)+'()' for f in ir['features'] for k,v in f['services'].items()]
     services+=['jitter:config.jitter','maxSteps:config.max_steps']
+    if any(f['id'] in ('ui_line_edit','ui_text_edit') for f in ir['features']):services.append('textInput:display?.textInput')
+    if 'http' in services_used:services.append('network:display?.network')
     if 'engine_state' in services_used:services.append('timing:scriptEngine')
     if cfg.get('physics_interpolation'):services.append('physicsInterpolation:config.physics_interpolation')
+    if 'gravity2d' in cfg:services.append('gravity2d:new '+imp('Vector2')+'(...config.gravity2d)')
+    if 'damping2d' in cfg:services.append('damping2d:config.damping2d')
     if any(f['id']=='mouse_input' for f in ir['features']):
         services.append('emulateMouseFromTouch:config.emulate_mouse_from_touch??true')
         services.append('emulateTouchFromMouse:config.emulate_touch_from_mouse??false')
     if any(f['id']=='audio' for f in ir['features']):services.append('audio')
+    if 'audio_server' in services_used:services.append('audioServer:scriptAudio')
+    if 'translation' in services_used:services.append('translation:scriptLocale')
+    if 'instance_scope' in services_used:services.append('instances')
     if runner=='Game':
         services.append('viewport:'+('scriptViewport' if display_server else viewport))
 
@@ -723,8 +834,10 @@ def compile_js(ir):
     if push_sites:
         lines.insert(push_slot,('  ' if scoped else '')+'const pushCounts=[];')
     if actions:
-        lines.append('  const inputMap=new '+imp('InputMap')+'('+q(ir['actions'])+');')
+        lines.append('  const inputMap=new '+imp('InputMap')+'('+q(ir['actions'])+',display?.platformFeatures);')
         lines.append('  const input=new '+imp('ActionState')+'(inputMap);')
+        if ir['project'].get('ignore_joypad_on_unfocused_application'):
+            lines.append('  input.ignore_joypad_on_unfocused_application=true;')
         services.append('input')
     if not scoped:lines.append('export function instantiateScene(){')
     for i,shape in sorted(shapes.items()):
@@ -739,6 +852,9 @@ def compile_js(ir):
         if actions:lines.append('  controls.set(root,input);')
         if 'engine_state' in services_used:lines.append('  timings.set(root,scriptEngine);')
         if display_server:lines.append('  viewports.set(root,scriptViewport);')
+        if 'audio_server' in services_used:lines.append('  mixers.set(root,scriptAudio);')
+        if 'translation' in services_used:lines.append('  locales.set(root,scriptLocale);')
+        if 'instance_scope' in services_used:lines.append('  scopes.set(root,instances);')
         lines.extend(['  return root;', '}', 'export function entryNode(root){return root;}',
                       'export function createGame(root,readImage,display,audio){',
                       '  if(root===undefined) root=instantiateScene(readImage,display,audio);'])
@@ -751,6 +867,15 @@ def compile_js(ir):
         if 'engine_state' in services_used:
             lines.append('  const scriptEngine=timings.get(root);')
             lines.append('  if(!scriptEngine)throw Error("Expected a root from instantiateScene()");')
+        if 'audio_server' in services_used:
+            lines.append('  const scriptAudio=mixers.get(root);')
+            lines.append('  if(!scriptAudio)throw Error("Expected a root from instantiateScene()");')
+        if 'instance_scope' in services_used:
+            lines.append('  const instances=scopes.get(root);')
+            lines.append('  if(!instances)throw Error("Expected a root from instantiateScene()");')
+        if 'translation' in services_used:
+            lines.append('  const scriptLocale=locales.get(root);')
+            lines.append('  if(!scriptLocale)throw Error("Expected a root from instantiateScene()");')
         lines.extend(['  return new '+runner+'(root,config.fps,{'+','.join(services)+'});','}'])
     else:
         definitions=[]
@@ -778,8 +903,25 @@ def compile_js(ir):
                 fields.append('create:()=>shape'+str(ir['rectangles'][path]['id']))
             elif info['kind']=='Texture2D':
                 image=ir['textures'][path]
-                fields.extend(k+':'+q(v) for k,v in sorted(image.items()) if k not in ('gradient','gradient1d'))
-                if 'gradient' in image:
+                fields.extend(k+':'+q(v) for k,v in sorted(image.items()) if k not in ('gradient','gradient1d','canvas'))
+                if 'format' in image:fields.append('readPixels:display?.readPixels')
+                if 'canvas' in image:
+                    maps=image['canvas']
+                    props=['texture_filter:'+q(maps['filter']),'texture_repeat:'+q(image.get('repeat',0)),
+                           'specular_color:new '+imp('Color')+'(...'+q(maps['color'])+')',
+                           'specular_shininess:'+q(maps['shine'])]
+                    for slot in ('diffuse','normal','specular'):
+                        if slot not in maps:continue
+                        dep=maps[slot]
+                        if dep in ir['textures']:
+                            value='resources.load('+resource_path(dep)+')'
+                        else:
+                            args=[q(dep),q(image['asset']),q(image['width']),q(image['height'])]
+                            if 'format' in image:args.extend(['0',q(image['format']),'display?.readPixels'])
+                            value='new '+imp('Texture2D')+'('+','.join(args)+')'
+                        props.append(slot+'_texture:'+value)
+                    fields.append('create:()=>Object.assign(new '+imp('CanvasTexture')+'('+q(path)+'),{'+','.join(props)+'})')
+                elif 'gradient' in image:
                     ramp=image['gradient']
                     args=[q(path),q(image['asset']),q(image['width']),q(image['height']),
                           'resources.load('+resource_path(ramp['path'])+')',q(ramp['shape'])]
@@ -798,11 +940,11 @@ def compile_js(ir):
         loader='PackagedResourceLoader' if manifest else 'ResourceLoader'
         lines.append('  const resources=new '+imp(loader)+'({\n    '+',\n    '.join(definitions)+
                      '\n  },'+aliases+(',packages);' if manifest else ',readImage,assets);'))
+        if 'resourceIndex' in ir:
+            lines.append('  resources.linkIndex('+q(ir['resourceIndex'])+');')
         lines.append('  const project=new '+imp('ProjectTree')+'(resources,config.fps,{'+','.join(services)+'});')
         if 'resource_scope' in cfg:
             lines.append('  const resourceScope=new '+imp('ResourceScope')+'(resources,config.resource_scope);')
-        if any(k.startswith('Engine.get_main_loop@') for k in ir['bindings']):
-            lines.append('  scriptEngine.attachMainLoop(project);')
         # Scene loads recursively prime serialized dependencies. Only script
         # autoloads have no owning scene that could prime their constants.
         eager=set()
@@ -827,6 +969,13 @@ def compile_js(ir):
     # ES modules keep the full public surface. A closed, linked game may use
     # the smaller implementation if no script, scene or track uses extensions.
     active={f['id'] for f in ir['features']}
+    if 'native_names' in ir:
+        aliases={'Object':'GDObject','SceneTree':'ProjectTree'}
+        tags=[]
+        for name,bases in ir['native_names'].items():
+            symbol=aliases.get(name,name)
+            if symbol in imports:tags.append('['+symbol+','+q(bases)+']')
+        if tags:lines.insert(0,imp('registerNativeTypes')+'(['+','.join(tags)+']);')
     for name,feature,subset in (('Sprite2D','sprite_sheet','WholeSprite2D'),
                                  ('CharacterBody2D','physics','EmptyCharacterBody2D')):
         if name in imports and feature not in active:

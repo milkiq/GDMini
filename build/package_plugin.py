@@ -148,6 +148,7 @@ def assemble_plugin(stage_addon: Path, version: str, api_path: Path | None) -> N
     copy_dir(HOME / 'skills/gdmini-adapt', sdk / 'skills/gdmini-adapt')
     copy_file(HOME / 'docs/spatial-editor.md', sdk / 'docs/spatial-editor.md')
     copy_file(HOME / 'docs/packages.md', sdk / 'docs/packages.md')
+    copy_file(HOME / 'docs/compression.md', sdk / 'docs/compression.md')
 
     # Build scripts & codecs (exclude C++ recorder build sources & __pycache__)
     copy_dir(
@@ -172,6 +173,11 @@ def assemble_plugin(stage_addon: Path, version: str, api_path: Path | None) -> N
     # WeChat syntax preflight runs in Node, outside the game bundle.
     for name in ('package.json', 'dist/acorn.mjs', 'LICENSE'):
         copy_file(nm / 'acorn' / name, sdk_nm / 'acorn' / name)
+
+    # Synchronous codecs for linked saves and archives. The bundler reads
+    # the combined MIT and Zlib notice from the build directory.
+    for name in ('package.json', 'dist/pako.mjs', 'LICENSE'):
+        copy_file(nm / 'pako' / name, sdk_nm / 'pako' / name)
 
     # planck (only package.json + dist/planck.mjs = ~0.38 MB)
     copy_file(nm / 'planck/package.json', sdk_nm / 'planck/package.json')

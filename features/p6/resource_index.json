@@ -1,0 +1,11 @@
+{
+  "id":"resource_index",
+  "depends":["resources"],
+  "types":{},
+  "members":{
+    "ResourceLoader.get_resource_type":"resource_index",
+    "ResourceLoader.get_dependencies":"resource_index",
+    "ResourceLoader.list_directory":"resource_index"
+  },
+  "limits":["Resource directory entries and dependency strings refer to linked assets. Unlinked files, editor metadata and addon code are not exposed."]
+}

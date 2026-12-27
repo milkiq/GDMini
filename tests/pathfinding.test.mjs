@@ -85,5 +85,5 @@ test('invalid bounds, modes and costs fail at the public API boundary',()=>{
   g.region=box(0,0,2,2);g.update()
   assert.throws(()=>g.set_point_weight_scale(id(),-1),RangeError)
   assert.throws(()=>g.get_id_path(id(),id(2,2)),RangeError)
-  assert.throws(()=>{g.jumping_enabled=true},/Jump/)
+  assert.throws(()=>g.set_point_weight_scale(id(),NaN),RangeError)
 })

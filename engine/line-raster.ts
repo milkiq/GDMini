@@ -72,7 +72,7 @@ export class LineRaster<Image> {
     const generated=(typeof GDMINI_GRADIENT_TEXTURE==='undefined'||GDMINI_GRADIENT_TEXTURE)?
       texture?.runtimePixels?.():undefined
     const image=generated??(texture&&this.#texture(texture.asset,texture.width,texture.height))
-    const repeat=texture?.repeat===2
+    const repeat=(texture?.texture_repeat??texture?.repeat)===2
     const src=texture?.source,clip=src&&texture?.filterClip!==false
     const [u0,v0,du,dv]=src??[0,0,image?.width??1,image?.height??1]
     const padU=Math.min(1,du)/2,padV=Math.min(1,dv)/2

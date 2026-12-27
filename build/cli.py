@@ -89,6 +89,8 @@ def tree_hash(roots=('engine','build','features','hosts','addons','dist','templa
     return sha(json.dumps(result,sort_keys=True).encode()),result
 
 def check_renderer(target,ir,renderer):
+    if renderer=='canvas2d' and target!='module' and any(f['id']=='lights' for f in ir['features']):
+        raise Unsupported('LIGHT_RENDERER','project.godot','Light2D','choose --renderer webgl2')
     if renderer=='canvas2d' and target!='module' and any(f['id']=='shaders' for f in ir['features']):
         path=next((p for p,v in ir.get('catalog',{}).items() if v['kind']=='Shader'),'project.godot')
         raise Unsupported('SHADER_RENDERER',path,'ShaderMaterial','choose --renderer webgl2')
@@ -192,9 +194,16 @@ def project_build(src,work,target,disabled=(),only_check=False,seed=None,touch_l
         if renderer=='webgl3d':
             import spatial
             info.update(profile='spatial',physics='none')
-            check(not disabled and physics=='planck' and touch_layout is None and 'resource_scope' not in scope,
+            data=scope.pop('resource_scope',None)
+            check(not disabled and physics=='planck' and touch_layout is None and
+                  (data is None or (set(data)<={'version','dataFiles','resources','includeLinked'} and
+                   data.get('dataFiles') and not data.get('resources') and not data.get('includeLinked'))),
                   'SPATIAL_OPTIONS','webgl3d','2D feature, physics, touch-layout and resource overrides are unavailable')
+            if data is not None:
+                from p6_script_resources import resource_scope
+                data=resource_scope(data)
             raw,events,issues=spatial.extract(src,trusted_plugins=trusted_plugins,**scope)
+            if raw and data is not None:raw['resourceScope']=data
         else:
             check(compact_3d is not True,'SPATIAL_OPTIONS','--compact-3d','choose --renderer webgl3d')
             raw,events,issues=extract(src,trusted_plugins=trusted_plugins,**scope)

@@ -78,6 +78,8 @@ class Packaging(Tools):
                      'dist/packages.js', 'dist/scene-change.js', 'build/spatial_dependencies.py',
                      'dist/spatial/runtime.js', 'hosts/spatial.mjs', 'build/spatial_read.gd',
                      'node_modules/acorn/package.json', 'node_modules/acorn/dist/acorn.mjs', 'node_modules/acorn/LICENSE',
+                     'node_modules/pako/package.json', 'node_modules/pako/dist/pako.mjs', 'node_modules/pako/LICENSE',
+                     'build/Pako-MIT-Zlib.txt', 'build/FastLZ-MIT.txt', 'docs/compression.md',
                      'node_modules/planck/package.json',
                      'node_modules/planck/dist/planck.mjs', 'node_modules/@dimforge/rapier2d/package.json',
                      'node_modules/@dimforge/rapier2d/dist/rapier2d.mjs',
@@ -99,7 +101,9 @@ class Packaging(Tools):
             with zipfile.ZipFile(self.out / f'gdmini-godot-plugin-v1.10.0{variant}-win64.zip') as archive:
                 for name in ('docs/spatial-editor.md', 'docs/packages.md', 'dist/packages.js', 'dist/scene-change.js',
                              'build/spatial_dependencies.py', 'dist/spatial/runtime.js', 'hosts/spatial.mjs', 'build/spatial_read.gd',
-                             'node_modules/acorn/package.json', 'node_modules/acorn/dist/acorn.mjs', 'node_modules/acorn/LICENSE'):
+                             'node_modules/acorn/package.json', 'node_modules/acorn/dist/acorn.mjs', 'node_modules/acorn/LICENSE',
+                             'node_modules/pako/package.json', 'node_modules/pako/dist/pako.mjs', 'node_modules/pako/LICENSE',
+                             'build/Pako-MIT-Zlib.txt', 'build/FastLZ-MIT.txt', 'docs/compression.md'):
                     self.assertIn(sdk + name, archive.namelist())
                 prefix = sdk + 'tools/fonttools/'
                 actual = {p[len(prefix):] for p in archive.namelist() if p.startswith(prefix)}
@@ -277,6 +281,28 @@ class Packaging(Tools):
         with patch.object(setup.urllib.request, 'urlopen', return_value=response), self.assertRaisesRegex(SystemExit, 'SHA-256'):
             setup.download_verified('https://fixture.invalid/release.zip', archive, '0' * 64)
         self.assertEqual(snapshot(self.tools), before)
+
+    def test_web_and_legacy_recorder_pairs_are_indivisible_and_installed_separately(self):
+        previous = self.pin['legacy_recorder']
+        archive = self.root / 'legacy.zip'
+        with zipfile.ZipFile(archive, 'w') as zf:
+            for name in self.pin['binaries']:
+                payload = 'previous-' + name
+                zf.writestr('gdmini-recorder-4.8/' + name, payload)
+                previous['binaries'][name] = toolchain.sha256_file(write(self.root / 'input' / name, payload))
+        write(self.lock, json.dumps(self.pin))
+        current = snapshot(self.rec)
+        self.assertEqual(self.setup_command('recorder', '--recorder-zip', archive), 0)
+        old = self.tools / previous['recorder_dir']
+        self.assertEqual(snapshot(self.rec), current)
+        self.assertTrue(toolchain.verify_recorder(self.pin, self.rec))
+        self.assertFalse(toolchain.verify_recorder(self.pin, old))
+        self.assertEqual(toolchain.recorder_dir(self.pin, self.tools), self.rec)
+        first = next(iter(self.pin['binaries']))
+        (old / first).write_bytes((self.rec / first).read_bytes())
+        with self.assertRaisesRegex(toolchain.ToolError, 'TOOL_VERSION'):
+            toolchain.verify_recorder(self.pin, old)
+        self.assertEqual(snapshot(self.rec), current)
 
     def test_preset_recorder_zip_is_verified_before_install(self):
         self.package('--with-recorder')

@@ -18,18 +18,36 @@ func encode(reader,v,loc):
     var surface = v
     var meta = {"width":v.get_width(), "height":v.get_height()}
     if v is CanvasTexture:
-        if v.diffuse_texture == null or v.normal_texture != null or v.specular_texture != null:
-            reader.problem(loc,"CanvasTexture requires diffuse only")
-            return null
-        if v.texture_filter != CanvasItem.TEXTURE_FILTER_PARENT_NODE or v.texture_repeat not in [0,1,2]:
-            reader.problem(loc,"CanvasTexture requires inherited filter and non-mirrored repeat")
+        if v.texture_repeat not in [0,1,2]:
+            reader.problem(loc,"CanvasTexture requires non-mirrored repeat")
             return null
         surface = v.diffuse_texture
-        if surface.get_script() != null or surface.resource_local_to_scene:
-            reader.problem(loc,"expected shared native CanvasTexture diffuse")
-            return null
         if v.texture_repeat != 0:
             meta.repeat = v.texture_repeat
+        var spec = v.specular_color
+        meta.canvas = {"filter":v.texture_filter,"shine":v.specular_shininess,"color":[spec.r,spec.g,spec.b,spec.a]}
+        for channel in ["diffuse","normal","specular"]:
+            var tex = v.get(channel+"_texture")
+            if tex == null:
+                continue
+            if tex is CanvasTexture or tex is AtlasTexture or tex.get_script() != null or tex.resource_local_to_scene:
+                reader.problem(loc,"expected whole shared native CanvasTexture maps")
+                return null
+            meta.canvas[channel] = tex.resource_path
+            # Static wrappers retain their old, single-image package layout.
+            # If referenced independently, a diffuse resource is linked below.
+            if channel == "diffuse" and tex is CompressedTexture2D:
+                continue
+            var map = reader.value(tex,loc+"."+channel+"_texture")
+            if map == null or map.k != "Texture2D":
+                reader.problem(loc,"unsupported CanvasTexture "+channel+" map")
+                return null
+        if surface == null:
+            var white = Image.create(1,1,false,Image.FORMAT_RGB8)
+            white.fill(Color.WHITE)
+            meta.generated = {"kind":"canvas","png":Marshalls.raw_to_base64(white.save_png_to_buffer())}
+            reader.assets[path] = meta
+            return ref
         if surface is CompressedTexture2D and surface.resource_path.get_extension().to_lower() in ["png","jpg","jpeg"]:
             # Regular imported images retain their original encoded bytes.
             meta.generated = {"kind":"diffuse","path":surface.resource_path}

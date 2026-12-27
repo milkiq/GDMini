@@ -7,15 +7,32 @@ from pathlib import Path
 
 import source as _source
 from source import HERE, check, invoke, read, save, settings, sha
-from ui_text import collect_text, constructor_sources
+from ui_text import collect_text, constructor_sources, TEXT_CONSTRUCTORS
+from ui_rich import RichFonts, hints as rich_hints
 from custom_draw_bindings import add_jobs as add_draw_jobs
 
-TEXT_TYPES = ('Label', 'Button', 'RichTextLabel')
-STYLE_TYPES = (*TEXT_TYPES, 'Panel', 'PanelContainer', 'HBoxContainer', 'VBoxContainer', 'MarginContainer')
+TEXT_TYPES = TEXT_CONSTRUCTORS
+BUTTON_TYPES = ('Button', 'CheckBox', 'CheckButton','OptionButton')
+FLOW_TYPES = ('FlowContainer', 'HFlowContainer', 'VFlowContainer')
+STYLE_TYPES = (*TEXT_TYPES, 'Panel', 'PanelContainer', 'HBoxContainer', 'VBoxContainer', 'MarginContainer',
+               'GridContainer', *FLOW_TYPES, 'HSeparator', 'VSeparator', 'HSlider', 'VSlider',
+               'ScrollContainer', 'HScrollBar', 'VScrollBar')
 BUILTIN_FONT_SHA = '55809808749613ed9ef9ad4f61424a14d2aa265d74369ad43403b9761aa6bac4'
 MODES = {
-    'Label': {'horizontal_alignment': (0, 1, 2), 'vertical_alignment': (0, 1, 2)},
-    'Button': {'alignment': (0, 1, 2), 'action_mode': (0, 1)},
+    'Label': {'horizontal_alignment': (0, 1, 2), 'vertical_alignment': (0, 1, 2),
+              'autowrap_mode':tuple(range(4)), 'text_overrun_behavior':tuple(range(7)),
+              'visible_characters_behavior':tuple(range(5))},
+    **dict.fromkeys(BUTTON_TYPES, {'alignment': (0, 1, 2), 'action_mode': (0, 1),
+                                 'icon_alignment': (0, 1, 2), 'vertical_icon_alignment': (0, 1, 2)}),
+    'ProgressBar': {'fill_mode': (0, 1, 2, 3)},
+    'LineEdit': {'alignment': (0, 1, 2, 3), 'virtual_keyboard_type': tuple(range(8))},
+    'ItemList': {'select_mode': (0,1,2), 'icon_mode': (0,1)},
+    'TextEdit': {'wrap_mode': (0,1), 'autowrap_mode': (0,1,2,3), 'caret_type': (0,1)},
+    'HSlider': {'ticks_position': (0, 1, 2, 3)},
+    'VSlider': {'ticks_position': (0, 1, 2, 3)},
+    'ScrollContainer': {'horizontal_scroll_mode': tuple(range(6)), 'vertical_scroll_mode': tuple(range(6))},
+    'TabContainer': {'tab_alignment': (0,1,2), 'tab_sizing': (0,1,2,3), 'tabs_position': (0,1), 'tab_focus_mode': (0,1,2,3)},
+    'TabBar': {'tab_alignment': (0,1,2), 'tab_sizing': (0,1,2,3), 'tab_close_display_policy': (0,1,2)},
     'RichTextLabel': {'autowrap_mode': (0, 1, 2, 3), 'horizontal_alignment': (0, 1, 2, 3),
                       'visible_characters_behavior': (0, 1),
                       'vertical_alignment': (0, 1, 2)},
@@ -25,6 +42,9 @@ MODES = {
     'NinePatchRect': {'axis_stretch_horizontal': (0, 1, 2), 'axis_stretch_vertical': (0, 1, 2)},
     'HBoxContainer': {'alignment': (0, 1, 2)},
     'VBoxContainer': {'alignment': (0, 1, 2)},
+    'AspectRatioContainer': {'alignment_horizontal': (0, 1, 2), 'alignment_vertical': (0, 1, 2),
+                             'stretch_mode': (0, 1, 2, 3)},
+    **dict.fromkeys(FLOW_TYPES, {'alignment': (0, 1, 2), 'last_wrap_alignment': (0, 1, 2, 3)}),
 }
 
 _BAKE = """extends SceneTree
@@ -88,7 +108,8 @@ def _text_targets(events, scripts):
                 kind = e['target'].get('t')
             elif op == 'write_set_member' and e.get('name') == 'text':
                 kind = (scripts or {}).get(row.get('path'), {}).get('base', 'UnlinkedScript')
-            elif isinstance(method, dict) and method.get('name') in ('set_text', 'append_text'):
+            elif isinstance(method, dict) and method.get('name') in ('set_text', 'append_text','add_tab',
+                    'set_tab_title','add_item','add_icon_item','add_separator','set_item_text','set_placeholder'):
                 kind = method.get('class')
             else:
                 continue
@@ -96,42 +117,13 @@ def _text_targets(events, scripts):
                 # A typed, non-scene script record (e.g. an importer's line of
                 # source code) is not a runtime text widget.
                 kind = (scripts or {}).get(kind[7:], {}).get('base', 'UnlinkedScript')
-            if kind in TEXT_TYPES:
+            if kind == 'Button':
+                targets.setdefault(row.get('path'), set()).update(BUTTON_TYPES)
+            elif kind in TEXT_TYPES:
                 targets.setdefault(row.get('path'), set()).add(kind)
             elif kind in (None, '', 'Variant', 'Object', 'Node', 'Control', 'BaseButton'):
                 targets.setdefault(row.get('path'), set()).update(TEXT_TYPES)
     return targets
-
-
-def _rich_segments(text, enabled, where, effect_names=()):
-    if not enabled:
-        return [text]
-    result, start = [], 0
-    allowed_effects = set(effect_names)
-    for tag in re.finditer(r'\[([^\[\]]+)\]', text):
-        result.append(text[start:tag.start()])
-        start = tag.end()
-        token = tag[1].strip()
-        if re.fullmatch(r'color=#?[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?', token):
-            pass
-        elif token == '/color':
-            pass
-        elif re.fullmatch(r'bgcolor=#?[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?', token):
-            pass
-        elif token == '/bgcolor':
-            pass
-        elif token in ('lb', 'rb'):
-            result.append('[' if token == 'lb' else ']')
-        elif token == 'wave' or token.startswith('wave ') or token == '/wave':
-            pass
-        elif token.startswith('/') and token[1:] in allowed_effects:
-            pass
-        elif token.split(' ', 1)[0] in allowed_effects:
-            pass
-        else:
-            check(False, 'UI_BBCODE', where, token, 'supported markup: color, bgcolor, wave, custom_effects, lb, rb')
-    result.append(text[start:])
-    return result
 
 
 def extras(project, cfg):
@@ -267,12 +259,32 @@ def prepare(project, raw, reg, events=(), package_owners=None):
         return kind, props, style, script
     owners = package_owners or {}
     events = list(events)
+    # Visibility after shaping and wrapped fragments need TextServer cluster
+    # indices. Static captions keep the smaller three-field glyph records.
+    label_fields=('autowrap_mode','visible_characters','visible_ratio','visible_characters_behavior',
+                  'text_overrun_behavior','ellipsis_char','uppercase','lines_skipped','max_lines_visible')
+    labels={key for scene in raw['scenes'].values() for n in scene['nodes'] if n['type'] in ('Label','')
+            for key,_ in n['props'] if key in label_fields}
+    for row in events:
+        for e in row['events']:
+            method=e.get('method') if isinstance(e.get('method'),dict) else {}
+            name=method.get('name') or e.get('function_name') or e.get('name')
+            if isinstance(name,str) and name.removeprefix('set_') in label_fields:
+                labels.add(name.removeprefix('set_'))
+    theme_queries=raw.get('liveTheme',False) or any(
+        isinstance(e.get('method'),dict) and e['method'].get('name','').startswith(('get_theme_','has_theme_','remove_theme_','add_theme_'))
+        or isinstance(e.get('function_name'),str) and e['function_name'].startswith(('get_theme_','has_theme_','remove_theme_','add_theme_'))
+        for row in events for e in row['events'])
     resource_text = collect_text(raw,events,owners)
     constructors = {}
     dynamic = constructor_sources(raw,events)
+    rich_uses=rich_hints(events,owners,raw.get('project',{})) if (
+        any(kind=='RichTextLabel' for _,kind in dynamic)
+        or any(n['type']=='RichTextLabel' for scene in raw['scenes'].values() for n in scene['nodes'])) else {}
     copies_buttons = any(isinstance(e.get('method'),dict) and e['method'].get('class')=='Node'
                          and e['method'].get('name')=='duplicate' for row in events for e in row['events'])
     before_mount = []
+    label_jobs = []
 
     def add_constructors(startup):
         # Constructor calls have no SceneState item. Keep the font bound to
@@ -288,11 +300,18 @@ def prepare(project, raw, reg, events=(), package_owners=None):
             for text in resource_text(script,{'path':':new:'+kind},None):
                 job['required'].update(text.splitlines())
             constructors.setdefault(script,{})[kind]={'fontIndex':job['id'],'package':owner}
+            if kind=='Label':
+                label_jobs.append((owner,constructors[script][kind],job,None))
+            if theme_queries:
+                constructors[script][kind].update(themeType=kind,themeKeys=[])
+            if kind=='RichTextLabel':
+                RichFonts(jobs,kinds,rich_uses,owner,constructors[script][kind],job)
 
     add_constructors(True)
     for path, scene in raw['scenes'].items():
         for node in scene['nodes']:
-            if not node['type'] and (node.get('ui') or not node.get('instance') and 'text' in dict(node['props'])):
+            if not node['type'] and (node.get('ui') or 'label_settings' in dict(node['props'])
+                                     or not node.get('instance') and 'text' in dict(node['props'])):
                 views[id(node)] = effective(path,node['path'])
                 continue
             if 'instance' in node:
@@ -311,7 +330,19 @@ def prepare(project, raw, reg, events=(), package_owners=None):
                 continue
             where = path + '#' + node['path']
             node.pop('ui',None)
+            if theme_queries:
+                style['themeType']=kind
+                style.setdefault('themeKeys',[])
+            else:
+                style.pop('themeKeys',None)
+                style.pop('themeBase',None)
             check('gdmini_ui' not in props, 'UI_FIELD', where, 'private style slot')
+            if any(isinstance(v,dict) and ('widths' in v or 'corners' in v or 'expand' in v)
+                   for v in style.values()):
+                reg.feature('ui_asymmetric',where)
+            if kind in ('Label','RichTextLabel') and ('normal' in style or 'focus' in style):
+                reg.feature('ui_label_box',where)
+                if 'focus' in style:reg.feature('gui_focus',where)
             if 'slice' in style.get('panel', {}) and style['panel']['tint'] != [1, 1, 1, 1]:
                 reg.feature('tint', where)
             if kind in TEXT_TYPES:
@@ -324,6 +355,22 @@ def prepare(project, raw, reg, events=(), package_owners=None):
                 job = jobs.setdefault(key, dict(spec, id=len(jobs), size=size, outline=outline, where=where, required={''}))
                 kinds.setdefault(key, set()).add(kind)
                 texts = [(job, props.get('text', ''))]
+                if kind=='Label':
+                    settings_ref=props.get('label_settings')
+                    assigned=settings_ref.get('path') if isinstance(settings_ref,dict) else None
+                    label_jobs.append((key[0],style,job,assigned))
+                if kind=='Label' and props.get('ellipsis_char'):
+                    texts.append((job,props['ellipsis_char'][:1]))
+                rich={}
+                if kind=='RichTextLabel':
+                    rich[job['id']]=RichFonts(jobs,kinds,rich_uses,key[0],style,job)
+                if kind in ('OptionButton','TabBar','TabContainer','ItemList'):
+                    from ui_items import collect_items
+                    texts.extend((job,s) for s in collect_items(node,scene,kind,where))
+                if kind in ('LineEdit','TextEdit'):
+                    texts.append((job, props.get('placeholder_text', '')))
+                    if props.get('secret'):
+                        texts.append((job, props.get('secret_character', '•')[:1]))
                 texts.extend((job, text) for text in sorted(resource_text(path,node,script)))
                 if node['path'] == '.':
                     for owner, instance, text in overrides.get(path, ()):
@@ -337,10 +384,23 @@ def prepare(project, raw, reg, events=(), package_owners=None):
                                                             where=where, required={''}))
                         kinds.setdefault(other,set()).add(kind)
                         texts.append((local, text))
-                        instance['props'].insert(0, ['gdmini_ui', {'k':'UiStyle','v':dict(style,fontIndex=local['id'])}])
+                        other_style=dict(style,fontIndex=local['id'])
+                        if kind=='Label':
+                            label_jobs.append((owner,other_style,local,assigned))
+                        if kind=='RichTextLabel':
+                            main=rich[job['id']]
+                            other_style.pop('richFontIndices',None)
+                            for role,font in main.specs.items():
+                                if font:other_style[role+'_font']=font
+                            for role,value in main.sizes.items():
+                                other_style[role+'_font_size']=value
+                            rich[local['id']]=RichFonts(jobs,kinds,rich_uses,owner,other_style,local)
+                        instance['props'].insert(0, ['gdmini_ui', {'k':'UiStyle','v':other_style}])
                 for dest, text in texts:
+                    if kind == 'TextEdit' and isinstance(text,str):
+                        text=text.replace('\r','').expandtabs(4)
                     check(isinstance(text, str) and '\r' not in text and '\t' not in text
-                          and (kind != 'Button' or '\n' not in text), 'UI_TEXT', where, 'invalid text layout')
+                          and (kind not in BUTTON_TYPES or '\n' not in text), 'UI_TEXT', where, 'invalid text layout')
                     if kind == 'RichTextLabel':
                         effect_names = []
                         raw_effects = props.get('custom_effects')
@@ -350,9 +410,7 @@ def prepare(project, raw, reg, events=(), package_owners=None):
                                     tag = raw['catalog'][item['path']].get('bbcode')
                                     if tag:
                                         effect_names.append(tag)
-                        segments = _rich_segments(text, props.get('bbcode_enabled', False), where, effect_names)
-                        for part in segments:
-                            dest['required'].update(part.split('\n'))
+                        rich[dest['id']].add(text,props.get('bbcode_enabled',False),where,effect_names)
                     else:
                         dest['required'].update(text.split('\n'))
                 style['fontIndex'] = job['id']
@@ -363,6 +421,9 @@ def prepare(project, raw, reg, events=(), package_owners=None):
             if style:
                 node['props'].insert(0, ['gdmini_ui', {'k': 'UiStyle', 'v': style}])
     add_constructors(False)
+    if label_jobs:
+        from ui_label_settings import prepare as prepare_label_settings
+        prepare_label_settings(raw,events,owners,jobs,kinds,label_jobs)
     # A newly duplicated Button initially shapes text with its project theme.
     # Once inside the tree its local overrides take effect. Prefer the same
     # default table as Button.new. Additional measurements need no glyph PNG.
@@ -380,6 +441,9 @@ def prepare(project, raw, reg, events=(), package_owners=None):
     if jobs:
         reg.feature('fonts', 'shaped UI or custom text')
         more = extras(project, cfg)
+        localized = {line for catalog in raw.get('project', {}).get('translations', ())
+                     for _, forms in catalog['messages'] for value in ([forms] if isinstance(forms,str) else forms)
+                     for line in value.split('\n')}
         targets = _text_targets(events, raw.get('scripts')) if package_owners is not None else None
         for key, job in jobs.items():
             owner = key[0]
@@ -392,9 +456,31 @@ def prepare(project, raw, reg, events=(), package_owners=None):
                 optional, variants = optional_lines(row for row in events
                     if owners.get(row.get('path'), 'main') in ('main', owner)
                     and (targets is None or targets.get(row.get('path'), set()) & kinds[key]))
+            if 'ProgressBar' in kinds[key]:
+                # Percentage labels must work in strict exports too.
+                job['required'].update('0123456789-%')
+            if 'LineEdit' in kinds[key]:
+                job['required'].add('W')
+                optional.append('•')
+            if 'ItemList' in kinds[key]:
+                job['required'].add('…')
+            if 'TextEdit' in kinds[key]:
+                job['required'].add(' ')
+            if localized:
+                # Translation keys can be assembled in script. Include every
+                # configured form, even if the source message isn't a literal.
+                if strict_baked:
+                    job['required'].update(localized)
+                else:
+                    optional.extend(localized)
+            if labels and 'Label' in kinds[key]:
+                job['clusters']=True
+                if 'text_overrun_behavior' in labels:optional.append('…')
+                if 'uppercase' in labels:
+                    optional.extend({word.upper() for word in [*job['required'],*optional,*more]})
             job['required'] = sorted(job['required'].union(more))
             tokens = {part for line in job['required'] + optional for part in re.split('[0-9]+', line) if part}
-            if 'RichTextLabel' in kinds[key]:
+            if {'RichTextLabel', 'LineEdit', 'TextEdit'} & kinds[key] or job.get('clusters'):
                 job['clusters'] = True
                 tokens.update(ch for line in job['required'] + optional for ch in line)
             job['optional'] = sorted(tokens.union(optional,job.pop('measure',()),draw_words.get(job['id'],())) - set(job['required']))
@@ -412,12 +498,43 @@ def prepare(project, raw, reg, events=(), package_owners=None):
     return files
 
 
+def validate(path, spec, raw, reg):
+    check(spec.get('kind')=='ButtonGroup' and spec.get('dependencies')==[] and
+          type(spec.get('allow_unpress')) is bool and type(spec.get('local')) is bool,
+          'BUTTON_GROUP',path,'expected a native button group')
+
+
+def factory(path,spec,imp,q):
+    return 'new '+imp('ButtonGroup')+'('+q(path)+','+q(spec['allow_unpress'])+')'
+
+
 def validate_node(node, raw):
     loc = node['source']
     kind = node['type']
     props = dict(node['props'])
     for key, values in MODES.get(kind, {}).items():
         check(key not in props or type(props[key]) is int and props[key] in values, 'UI_MODE', loc, key)
+    if kind == 'GridContainer':
+        columns = props.get('columns', 1)
+        check(type(columns) is int and columns >= 1, 'UI_LAYOUT', loc, 'columns')
+    if kind in ('HSlider', 'VSlider'):
+        ticks = props.get('tick_count', 0)
+        check(type(ticks) is int and ticks >= 0, 'UI_LAYOUT', loc, 'tick_count')
+    if kind == 'LineEdit':
+        limit = props.get('max_length', 0)
+        check(type(limit) is int and limit >= 0, 'UI_LAYOUT', loc, 'max_length')
+    if kind == 'Label':
+        skipped=props.get('lines_skipped',0)
+        check(type(skipped) is int and skipped>=0,'UI_LAYOUT',loc,'lines_skipped')
+    if kind == 'ItemList':
+        for key in ('fixed_column_width','max_columns'):
+            value = props.get(key,0)
+            check(type(value) is int and value >= 0,'UI_LAYOUT',loc,key)
+        scale=props.get('icon_scale',1)
+        check(type(scale) in (int,float) and 0 < scale < float('inf'),'UI_LAYOUT',loc,'icon_scale')
+    if kind == 'AspectRatioContainer':
+        ratio = props.get('ratio', 1)
+        check(type(ratio) in (int, float) and 0 < ratio < float('inf'), 'UI_LAYOUT', loc, 'ratio')
     if kind == 'TextureProgressBar' and props.get('fill_mode') in (4, 5, 8):
         # Radial fills use textured triangles. Custom canvas shaders require quads.
         material = props.get('material')
@@ -430,9 +547,11 @@ def validate_node(node, raw):
         style = props.get('gdmini_ui', {}).get('v', {})
         index = style.get('fontIndex', -1)
         check(0 <= index < len(raw['ui']['fonts']), 'UI_FONT', loc, 'missing font')
+        for slot in style.get('richFontIndices',{}).values():
+            check(type(slot) is int and 0<=slot<len(raw['ui']['fonts']),'UI_FONT',loc,'invalid rich font')
         for key in ('line_spacing', 'paragraph_spacing'):
             check(isinstance(style.get(key, 0), int), 'UI_LAYOUT', loc, key)
-    for key in ('texture', 'texture_normal', 'texture_pressed', 'texture_disabled', 'texture_hover', 'gdmini_panel_texture'):
+    for key in ('texture', 'texture_normal', 'texture_pressed', 'texture_disabled', 'texture_hover', 'texture_focused', 'gdmini_panel_texture', 'icon'):
         value = props.get(key)
         if value is not None:
             check(isinstance(value, dict) and value.get('k') in ('Texture2D', 'AtlasTexture'), 'UI_TEXTURE', loc,
@@ -444,10 +563,12 @@ def validate_node(node, raw):
             x, y, width, height = box['region']
             check('gdmini_panel_texture' in props and min(left, top, right, bottom, x, y) >= 0 and
                   width >= left + right and height >= top + bottom, 'UI_SLICE', loc, 'invalid texture margins')
-    if kind == 'TextureButton' and 'gdmini_mask' in props:
-        w, h, bits = props['gdmini_mask']['v']
-        check(w >= 0 and h >= 0 and len(bits) == 2*((w*h+7)//8) and re.fullmatch('[0-9a-f]*', bits),
-              'UI_MASK', loc, 'invalid BitMap')
+    for key,expected in (('texture_click_mask','BitMap'),('button_group','ButtonGroup'),('label_settings','LabelSettings')):
+        value=props.get(key)
+        if value is not None:
+            check(isinstance(value,dict) and value.get('k')==expected and
+                  raw.get('catalog',{}).get(value.get('path'),{}).get('kind')==expected,
+                  'UI_RESOURCE',loc,key,'expected a linked '+expected)
     if kind in ('HBoxContainer', 'VBoxContainer'):
         value = props.get('gdmini_ui', {}).get('v', {}).get('separation', 4)
         check(value >= 0, 'UI_LAYOUT', loc, 'negative separation')

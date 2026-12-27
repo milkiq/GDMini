@@ -7,6 +7,9 @@ require an explicit project text table.
 from collections import defaultdict
 from posixpath import normpath
 
+TEXT_CONSTRUCTORS = ('Label', 'RichTextLabel', 'Button', 'CheckBox', 'CheckButton', 'ProgressBar', 'LineEdit',
+                     'TabBar', 'TabContainer', 'OptionButton', 'ItemList', 'TextEdit')
+
 
 def _slot(value):
     if not isinstance(value, dict) or 'm' not in value or 'i' not in value:
@@ -21,8 +24,8 @@ def _self(value):
 def _constructor(event):
     if (event['op']=='write_call' and event.get('function_name')=='new'
             and event.get('base',{}).get('t')=='GDScriptNativeClass'
-            and not event.get('arguments') and event.get('target',{}).get('t')=='Button'):
-        return 'Button'
+            and not event.get('arguments') and event.get('target',{}).get('t') in TEXT_CONSTRUCTORS):
+        return event['target']['t']
 
 
 def constructor_sources(raw,events):
@@ -61,12 +64,12 @@ def _bindings(events, scripts):
             method = e.get('method')
             name = method.get('name') if isinstance(method, dict) else None
             args = e.get('arguments', [])
-            if op in ('write_set_member', 'write_set_named') or name in ('set_text', 'append_text'):
+            if op in ('write_set_member', 'write_set_named') or name in ('set_text', 'append_text','add_text','parse_bbcode'):
                 if op == 'write_set_member' and e.get('name') == 'text':
                     widget, value = {'m':'self'}, e.get('value')
                 elif op == 'write_set_named' and e.get('name') == 'text':
                     widget, value = target, e.get('source')
-                elif args and name in ('set_text', 'append_text'):
+                elif args and name in ('set_text', 'append_text','add_text','parse_bbcode'):
                     widget, value = e.get('base', {}), args[0]
                 else:
                     continue

@@ -1,0 +1,18 @@
+{
+  "id":"ui_button_group",
+  "depends":["ui_button","resources"],
+  "types":{
+    "ButtonGroup":{
+      "constructible":true,
+      "properties":"allow_unpress",
+      "methods":"get_pressed_button get_buttons set_allow_unpress is_allow_unpress",
+      "signals":"pressed"
+    }
+  },
+  "members":{
+    "BaseButton.button_group":"ui_button_group",
+    "BaseButton.set_button_group":"ui_button_group",
+    "BaseButton.get_button_group":"ui_button_group"
+  },
+  "limits":["Native toggle-button groups. Scene-local groups are distinct for each PackedScene instance, shared groups keep resource identity."]
+}

@@ -1,7 +1,8 @@
 // GDScript 4.8 resumes a suspended call inside Signal.emit, in connection
 // order. A Promise/async function would defer even an immediate result.
-import {GDObject,Signal,alive,defer,CONNECT_ONE_SHOT,trackCallable,callableReceiver,callableValid,methodCallable,signalOwner,recordWrapper} from './object.js'
+import {GDObject,Signal,emptyCallable,alive,defer,CONNECT_ONE_SHOT,trackCallable,callableReceiver,callableValid,methodCallable,signalOwner,recordWrapper,nameCallable} from './object.js'
 declare const GDMINI_NODE_DUPLICATE:boolean
+declare const GDMINI_CALLABLE_INFO:boolean
 
 class Pending {
   readonly completed:Signal<[unknown]>
@@ -66,13 +67,14 @@ export function gdLambda(owner:GDObject|null,fn:Fn,...captures:unknown[]):Fn {
 }
 
 export function checkedCallable(value:unknown):Fn|null {
-  if(value===null)return null
+  if(value===null||value===emptyCallable)return emptyCallable
   if(typeof value!=='function')throw TypeError('Expected a Callable')
   const fn=value as Fn
   if(!counts.has(fn)&&!callableReceiver(fn))throw TypeError('Unlinked Callable')
   return fn
 }
-export function gdCount(fn:Fn):number {
+export function gdCount(fn:Fn|null):number {
+  if(fn==null||fn===emptyCallable)return 0
   if(!callableValid(fn))throw TypeError('Invalid Callable')
   const count=counts.get(fn)
   if(count!==undefined)return count
@@ -111,6 +113,25 @@ export function gdCallDeferred(owner:GDObject|null,fn:Fn,...args:unknown[]):null
   return null
 }
 
+// A bind after an unbind first fills the arguments that would have been
+// discarded. Any remaining arguments precede the previous bound values.
+const bindings=/* @__PURE__ */new WeakMap<Fn,{tail:unknown[],skip:number}>()
+export function recordBound(fn:Fn,source:Fn,added:unknown[],skip=0){
+  if(typeof GDMINI_CALLABLE_INFO==='undefined'||GDMINI_CALLABLE_INFO){
+    const prev=bindings.get(source)
+    const remaining=(prev?.skip??0)-added.length
+    bindings.set(fn,{tail:[...added.slice(0,Math.max(0,-remaining)),...prev?.tail??[]],
+      skip:Math.max(0,remaining)+skip})
+  }
+  return fn
+}
+export function gdBound(fn:Fn){return bindings.get(fn)?.tail.slice()??[]}
+export function gdBoundCount(fn:Fn){return bindings.get(fn)?.tail.length??0}
+export function gdUnboundCount(fn:Fn){return bindings.get(fn)?.skip??0}
+export function gdBindv(fn:Fn,args:unknown[]){
+  if(!Array.isArray(args))throw TypeError('Callable.bindv requires an Array')
+  return gdBind(fn,...args)
+}
 export function gdBind(fn:Fn,...tail:unknown[]):Fn {
   const count=gdCount(fn)-tail.length
   if(count<0)throw TypeError('Too many bound arguments')
@@ -119,18 +140,19 @@ export function gdBind(fn:Fn,...tail:unknown[]):Fn {
     recordWrapper(bound,fn,replacement=>gdBind(replacement,...tail))
   counts.set(bound,count)
   if(minimums.has(fn))minimums.set(bound,Math.max(0,minimums.get(fn)!-tail.length))
-  return bound
+  return recordBound(bound,fn,tail)
 }
 
 export function gdUnbind(fn:Fn,skip:number):Fn {
   const count=gdCount(fn)+skip
   if(!Number.isSafeInteger(skip)||skip<0)throw TypeError('Invalid unbind count')
+  if(!skip)return fn
   const bound=trackCallable((...args:unknown[])=>gdCall(fn,...args.slice(0,args.length-skip)),null,fn)
   if(typeof GDMINI_NODE_DUPLICATE==='undefined'||GDMINI_NODE_DUPLICATE)
     recordWrapper(bound,fn,replacement=>gdUnbind(replacement,skip))
   counts.set(bound,count)
   if(minimums.has(fn))minimums.set(bound,minimums.get(fn)!+skip)
-  return bound
+  return recordBound(bound,fn,[],skip)
 }
 
 type ScriptClass=abstract new(...args:never[])=>GDObject
@@ -179,6 +201,7 @@ export class MethodScope{
          args.some((arg,i)=>!accepts(params[i],arg)))throw TypeError('Invalid dynamic method arguments')
       return original(...args)
     },receiver)
+    nameCallable(checked,name)
     counts.set(checked,params.length)
     minimums.set(checked,minimum)
     methods.set(name,checked)

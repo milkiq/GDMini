@@ -12,6 +12,10 @@ GDMini incorporates or bundles the following third-party open-source components:
 - **Website**: https://github.com/piqnt/planck.js
 - **Usage**: Default pure-JavaScript 2D rigid-body physics backend (`--physics planck`).
 
+## Compression
+
+The runtime uses [pako](https://github.com/nodeca/pako) 3.0.3 for zlib, gzip and ZIP DEFLATE streams. Its MIT and Zlib notices are included in `build/Pako-MIT-Zlib.txt`. The FastLZ implementation follows the format of [FastLZ](https://github.com/ariya/FastLZ) by Ariya Hidayat, distributed under the MIT license in `build/FastLZ-MIT.txt`. The exporter includes these notices in games that request the corresponding codecs.
+
 ## Rapier2D (`@dimforge/rapier2d`)
 - **License**: Apache License 2.0
 - **Website**: https://github.com/dimforge/rapier

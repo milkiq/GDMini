@@ -51,7 +51,7 @@ def negatives(raw, trace):
         'shape-dependency': 'SHAPE_DEPENDENCIES', 'one-way': 'SHAPE_ONE_WAY',
         'slide-limit': 'MOTION_PARAMETER', 'up': 'MOTION_PARAMETER', 'margin': 'MOTION_PARAMETER',
         'mode': 'MOTION_PARAMETER', 'priority': 'COLLISION_PRIORITY', 'belt': 'MOVING_PLATFORM',
-        'rigid': 'MISSING_CLASS', 'physics': 'MODULE_DISABLED', 'areas': 'MODULE_DISABLED',
+        'joint': 'MISSING_CLASS', 'physics': 'MODULE_DISABLED', 'areas': 'MODULE_DISABLED',
     }.items():
         data = deepcopy(raw)
         nodes = {n['path']: n for n in data['scenes']['res://world.tscn']['nodes']}
@@ -67,7 +67,7 @@ def negatives(raw, trace):
         elif case == 'shape-dependency':
             data['catalog']['res://orb.tres']['dependencies'] = ['res://world.tscn::peg']
         elif case == 'one-way':
-            nodes['./Floor/Surface']['props'].append(['one_way_collision', True])
+            nodes['./Floor/Surface']['props'].append(['one_way_collision_margin', -1.0])
         elif case == 'slide-limit':
             actor.append(['max_slides', 0])
         elif case == 'up':
@@ -77,11 +77,11 @@ def negatives(raw, trace):
         elif case == 'mode':
             actor.append(['motion_mode', 2])
         elif case == 'priority':
-            wall.append(['collision_priority', 2.0])
+            wall.append(['collision_priority', 0.0])
         elif case == 'belt':
-            wall.append(['constant_linear_velocity', {'k': 'Vector2', 'v': [1, 0]}])
-        elif case == 'rigid':
-            nodes['./Wall']['type'] = 'RigidBody2D'
+            wall.append(['constant_linear_velocity', {'k': 'Vector2', 'v': ['bad', 0]}])
+        elif case == 'joint':
+            nodes['./Wall']['type'] = 'PinJoint2D'
         else:
             disabled = (case,)
         try:

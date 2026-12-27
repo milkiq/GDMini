@@ -1,16 +1,28 @@
 import type {GL,Handle} from './graphics-port.js'
-import {Color,Vector2,Vector3} from '../value.js'
+import {Color} from '../value.js'
 import type {Affine} from '../ports.js'
-import {Transform2D} from '../affine.js'
 import {parts} from './values.js'
 import {shaderIdentifier,type ShaderSource} from './shader.js'
-import {Texture,type MultiMesh,type Surface} from './resources.js'
+import {Texture,type Surface} from './resources.js'
+import type {MultiMesh} from './multi-mesh.js'
+import {InstanceDevice} from './instance-gpu.js'
+import {SkinDevice} from './skin-gpu.js'
+import type {Palette} from './skeleton.js'
+import type {SkyFrame} from './sky-render.js'
+import {HDRTexture,uploadHDR} from './hdr.js'
+declare const GDMINI_SPATIAL_SKIN:boolean
+declare const GDMINI_SPATIAL_MORPH:boolean
+declare const GDMINI_SPATIAL_INSTANCING:boolean
+declare const GDMINI_SPATIAL_SKY:boolean
+declare const GDMINI_SPATIAL_HDR:boolean
+declare const GDMINI_SPATIAL_ENVIRONMENT:boolean
 
 export type {GL} from './graphics-port.js'
 export const white=new Color(1,1,1,1)
 const uv=[0,0,1,1]
 const identity=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1])
-const channels=[[0,3],[1,3],[4,2],[5,2],[3,4]] as const
+const channels=[[0,3,0],[1,3,1],[4,2,2],[5,2,3],[3,4,4],[2,4,11]] as const
+const noFog=Array(12).fill(0)
 export function matrix2([a,b,c,d,x,y]:Affine){
   return new Float32Array([a,b,0,0,c,d,0,0,0,0,1,0,x,y,0,1])
 }
@@ -33,13 +45,16 @@ export interface Frame {
   projection:Float32Array
   view?:Float32Array
   eye?:Float32Array
+  camera?:Float32Array
   width:number
   height:number
   viewport:[number,number,number,number]
   time:number
-  sun?:Vector3
-  light?:number[]
   ambient?:number[]
+  fog?:number[]
+  exposure?:number
+  tone?:number[]
+  sky?:SkyFrame
   shadow?:{depth:Handle,matrix:Float32Array,bias:number[]}
 }
 export interface Draw {
@@ -53,14 +68,17 @@ export interface Draw {
   rect?:number[]
   bounds?:number[]
   opacity?:number
+  lights?:number[]
   multi?:MultiMesh|null
+  skin?:Palette
   path?:string
 }
-type Buffers={vao:Handle,list:Handle[],vertices:number,indices:number,frame:number}
+type ChannelStream={slot:0|1|2,buffer:Handle,data:Float32Array}
+type Buffers={vao:Handle,list:Handle[],vertices:number,indices:number,frame:number,
+  streams?:ChannelStream[],revision?:number}
 type Sample={texture:Handle,frame:number}
-type InstanceBuffer={buffer:Handle,frame:number,values:Float32Array}
 type Uniforms=Record<string,Handle>
-type Program={p:Handle,uniforms:Uniforms,lengths:Record<string,number>,frame?:Frame}
+type Program={p:Handle,uniforms:Uniforms,lengths:Record<string,number>,frame?:Frame,lights?:number[]}
 // A linked program can be reused by materials with differently sized arrays.
 // Cover every active element on each draw, including the unset tail.
 function uniformArray(values:number[],length:number){
@@ -74,7 +92,7 @@ function program(gl:GL,source:ShaderSource,depth:boolean,path:string):Program{
   const p=must(gl.createProgram())
   for(const [stage,text] of [
     [gl.VERTEX_SHADER,source.vertex],
-    [gl.FRAGMENT_SHADER,depth?'#version 300 es\nprecision highp float;\nvoid main(){}':source.fragment]
+    [gl.FRAGMENT_SHADER,depth?source.depthFragment??'#version 300 es\nprecision highp float;\nvoid main(){}':source.fragment]
   ] as const){
     const shader=must(gl.createShader(stage))
     gl.shaderSource(shader,text)
@@ -110,13 +128,16 @@ export class Device {
   private colorPrograms=new Map<ShaderSource,Program>()
   private depthPrograms=new Map<ShaderSource,Program>()
   private meshes=new Map<Surface,Buffers>()
-  private instances=new Map<MultiMesh,InstanceBuffer>()
+  private readonly instances?:InstanceDevice
   private samples=[new Map<any,Sample>(),new Map<any,Sample>()]
   private readonly samplers=new Map<string,Handle>()
   private readonly shadowSlot:number
+  private readonly skin?:SkinDevice
   draws=0
   triangles=0
   constructor(readonly gl:GL){
+    if(typeof GDMINI_SPATIAL_INSTANCING==='undefined'||GDMINI_SPATIAL_INSTANCING)this.instances=new InstanceDevice(gl)
+    if(typeof GDMINI_SPATIAL_SKIN==='undefined'||GDMINI_SPATIAL_SKIN)this.skin=new SkinDevice(gl)
     this.shadowSlot=Number(gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS))-1
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false)
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false)
@@ -124,21 +145,20 @@ export class Device {
     gl.frontFace(gl.CW)
     gl.vertexAttrib4f(4,1,1,1,1)
     gl.vertexAttrib3f(1,0,0,1)
+    gl.vertexAttrib4f(11,1,0,0,1)
   }
   begin(){this.frame++;this.draws=this.triangles=0}
   finish(dispose=false){
     const gl=this.gl,cutoff=dispose?Infinity:this.frame-90
     gl.bindVertexArray(null)
     if(!dispose&&this.frame%30!==0)return
+    this.skin?.finish(cutoff)
     for(const [key,item] of this.meshes)if(item.frame<cutoff){
       gl.deleteVertexArray(item.vao)
       for(const b of item.list)gl.deleteBuffer(b)
       this.meshes.delete(key)
     }
-    for(const [key,item] of this.instances)if(item.frame<cutoff){
-      gl.deleteBuffer(item.buffer)
-      this.instances.delete(key)
-    }
+    this.instances?.finish(cutoff)
     for(const samples of this.samples)for(const [key,item] of samples)if(item.frame<cutoff){
       gl.deleteTexture(item.texture)
       samples.delete(key)
@@ -158,63 +178,54 @@ export class Device {
     let entry=this.meshes.get(surface)
     if(!entry){
       const list:Handle[]=[],vao=must(gl.createVertexArray())
+      let streams:ChannelStream[]|undefined
       gl.bindVertexArray(vao)
       const vertices=surface[0].length/3,indices=surface[12]?.length??0
       if(!vertices||!Number.isInteger(vertices))throw Error('Invalid vertex buffer')
-      for(let i=0;i<channels.length;i++){
-        const [slot,width]=channels[i],data=surface[slot]
+      for(const [slot,width,i] of channels){
+        const data=surface[slot]
         if(!data?.length)continue
         if(data.length!==vertices*width)throw Error('Invalid mesh channel '+slot)
         const buffer=must(gl.createBuffer());list.push(buffer)
         gl.bindBuffer(gl.ARRAY_BUFFER,buffer)
-        gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STATIC_DRAW)
+        const values=new Float32Array(data)
+        if((typeof GDMINI_SPATIAL_MORPH==='undefined'||GDMINI_SPATIAL_MORPH)&&
+            surface.streamVersion!==undefined&&(slot===0||slot===1||slot===2)){
+          (streams??=[]).push({slot,buffer,data:values})
+          gl.bufferData(gl.ARRAY_BUFFER,values,gl.DYNAMIC_DRAW)
+        }else gl.bufferData(gl.ARRAY_BUFFER,values,gl.STATIC_DRAW)
         gl.enableVertexAttribArray(i)
         gl.vertexAttribPointer(i,width,gl.FLOAT,false,0,0)
       }
+      this.skin?.attributes(surface,list)
       if(indices){
         if(surface[12]!.some(i=>i<0||i>=vertices||!Number.isInteger(i)))throw Error('Triangle index out of range')
         const buffer=must(gl.createBuffer());list.push(buffer)
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,buffer)
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint32Array(surface[12]!),gl.STATIC_DRAW)
       }
-      entry={list,vao,vertices,indices,frame:this.frame}
+      entry={list,vao,vertices,indices,frame:this.frame,streams,revision:surface.streamVersion}
       this.meshes.set(surface,entry)
     }else{
       entry.frame=this.frame
       gl.bindVertexArray(entry.vao)
+      if((typeof GDMINI_SPATIAL_MORPH==='undefined'||GDMINI_SPATIAL_MORPH)&&
+          entry.streams&&entry.revision!==surface.streamVersion){
+        for(const {slot,buffer,data} of entry.streams){
+          data.set(surface[slot]!)
+          gl.bindBuffer(gl.ARRAY_BUFFER,buffer)
+          gl.bufferSubData(gl.ARRAY_BUFFER,0,data)
+        }
+        entry.revision=surface.streamVersion
+      }
     }
     return entry
-  }
-  private bindInstances(multi:MultiMesh){
-    const gl=this.gl,n=multi.instance_count
-    let item=this.instances.get(multi)
-    if(!item){
-      item={frame:-1,buffer:must(gl.createBuffer()),values:new Float32Array(n*24)}
-      this.instances.set(multi,item)
-    }
-    gl.bindBuffer(gl.ARRAY_BUFFER,item.buffer)
-    if(item.frame!==this.frame){
-      item.frame=this.frame
-      if(item.values.length!==n*24)item.values=new Float32Array(n*24)
-      for(let i=0;i<n;i++){
-        const t=multi.$poses[i],offset=i*24
-        item.values.set(t instanceof Transform2D?matrix2(t.affine):t.matrix(),offset)
-        item.values.set(parts(multi.$colors[i]),offset+16)
-        item.values.set(parts(multi.$custom[i]),offset+20)
-      }
-      gl.bufferData(gl.ARRAY_BUFFER,item.values,gl.DYNAMIC_DRAW)
-    }
-    for(let i=0;i<6;i++){
-      gl.enableVertexAttribArray(5+i)
-      gl.vertexAttribPointer(5+i,4,gl.FLOAT,false,96,i*16)
-      gl.vertexAttribDivisor(5+i,1)
-    }
   }
   private texture(unit:number,tex:Texture|null|undefined,srgb:boolean,hints:string[]){
     const gl=this.gl
     gl.activeTexture(gl.TEXTURE0+unit)
     const external=tex?.$viewport?.$target?.color
-    const repeat=hints.includes('repeat_enable'),nearest=hints.includes('filter_nearest')
+    const repeat=hints.includes('repeat_enable'),nearest=hints.some(h=>h.startsWith('filter_nearest'))
     const mip=!external&&hints.some(h=>h.includes('mipmap'))
     const key=[repeat,nearest,mip].join()
     let sampler=this.samplers.get(key)
@@ -223,7 +234,8 @@ export class Device {
       gl.samplerParameteri(sampler,gl.TEXTURE_WRAP_S,repeat?gl.REPEAT:gl.CLAMP_TO_EDGE)
       gl.samplerParameteri(sampler,gl.TEXTURE_WRAP_T,repeat?gl.REPEAT:gl.CLAMP_TO_EDGE)
       gl.samplerParameteri(sampler,gl.TEXTURE_MAG_FILTER,nearest?gl.NEAREST:gl.LINEAR)
-      gl.samplerParameteri(sampler,gl.TEXTURE_MIN_FILTER,mip?gl.LINEAR_MIPMAP_LINEAR:nearest?gl.NEAREST:gl.LINEAR)
+      gl.samplerParameteri(sampler,gl.TEXTURE_MIN_FILTER,mip?(nearest?gl.NEAREST_MIPMAP_LINEAR:gl.LINEAR_MIPMAP_LINEAR):
+        nearest?gl.NEAREST:gl.LINEAR)
       this.samplers.set(key,sampler)
     }
     gl.bindSampler(unit,sampler)
@@ -236,6 +248,10 @@ export class Device {
     }
     item={texture:must(gl.createTexture()),frame:this.frame}
     map.set(id,item);gl.bindTexture(gl.TEXTURE_2D,item.texture)
+    if((typeof GDMINI_SPATIAL_HDR==='undefined'||GDMINI_SPATIAL_HDR)&&tex instanceof HDRTexture){
+      uploadHDR(gl,tex,image?.rgba8)
+      return
+    }
     const fmt=srgb?gl.SRGB8_ALPHA8:gl.RGBA8
     if(image?.rgba8){
       gl.texImage2D(gl.TEXTURE_2D,0,fmt,image.width,image.height,0,gl.RGBA,gl.UNSIGNED_BYTE,image.rgba8)
@@ -251,15 +267,20 @@ export class Device {
     const gl=this.gl,u=p.uniforms
     if(u.VIEW_MATRIX)gl.uniformMatrix4fv(u.VIEW_MATRIX,false,f.view??identity)
     if(u.INV_VIEW_MATRIX)gl.uniformMatrix4fv(u.INV_VIEW_MATRIX,false,f.eye??identity)
+    if(u.MAIN_CAM_INV_VIEW_MATRIX)gl.uniformMatrix4fv(u.MAIN_CAM_INV_VIEW_MATRIX,false,f.camera??f.eye??identity)
     if(u.PROJECTION_MATRIX)gl.uniformMatrix4fv(u.PROJECTION_MATRIX,false,f.projection)
     if(u.TIME)gl.uniform1f(u.TIME,f.time%3600)
     const [x,y,w,h]=f.viewport
     if(u.VIEWPORT_SIZE)gl.uniform2f(u.VIEWPORT_SIZE,f.width,f.height)
     if(u._gdOrigin)gl.uniform2f(u._gdOrigin,x,y)
     if(u._gdScale)gl.uniform2f(u._gdScale,1/w,1/h)
-    if(u._gdSun&&f.sun)gl.uniform3f(u._gdSun,f.sun.x,f.sun.y,f.sun.z)
-    if(u._gdLight)gl.uniform3fv(u._gdLight,f.light??[1,1,1])
     if(u._gdAmbient)gl.uniform3fv(u._gdAmbient,f.ambient??[.25,.25,.25])
+    if(u._gdExposure)gl.uniform1f(u._gdExposure,f.exposure??1)
+    if((typeof GDMINI_SPATIAL_ENVIRONMENT==='undefined'||GDMINI_SPATIAL_ENVIRONMENT)&&u._gdTone)
+      gl.uniform4fv(u._gdTone,f.tone??[0,1,0,0])
+    if(u._gdFog)gl.uniform4fv(u._gdFog,f.fog??noFog)
+    if((typeof GDMINI_SPATIAL_SKY==='undefined'||GDMINI_SPATIAL_SKY)&&u._gdSky)
+      gl.uniform4fv(u._gdSky,f.sky?uniformArray(f.sky.data,p.lengths._gdSky*4):[0,0,0,0])
     if(u._gdDepth){
       gl.activeTexture(gl.TEXTURE0+this.shadowSlot)
       gl.bindSampler(this.shadowSlot,null)
@@ -271,7 +292,8 @@ export class Device {
     p.frame=f
   }
   draw(f:Frame,cmd:Draw,depth=false){
-    const gl=this.gl,{shader,surface,multi}=cmd
+    const gl=this.gl,{shader,surface}=cmd
+    const multi=(typeof GDMINI_SPATIAL_INSTANCING==='undefined'||GDMINI_SPATIAL_INSTANCING)?cmd.multi:null
     const count=multi?(multi.visible_instance_count<0?multi.instance_count:
         Math.min(multi.instance_count,multi.visible_instance_count)):1
     if(!count)return
@@ -284,6 +306,11 @@ export class Device {
     if(this.bound!==p){gl.useProgram(p.p);this.bound=p}
     if(p.frame!==f)this.setFrame(p,f)
     const u=p.uniforms,target=cmd.texture,paint=cmd.tint??white
+    if(u._gdLightCount&&p.lights!==cmd.lights){
+      p.lights=cmd.lights
+      gl.uniform1i(u._gdLightCount,(cmd.lights?.length??0)/16)
+      if(u._gdLights&&cmd.lights?.length)gl.uniform4fv(u._gdLights,cmd.lights)
+    }
     if(u._gdModel)gl.uniformMatrix4fv(u._gdModel,false,cmd.model)
     if(u._gdTint)gl.uniform4f(u._gdTint,paint.r,paint.g,paint.b,paint.a)
     if(u._gdUVRect)gl.uniform4fv(u._gdUVRect,cmd.rect??uv)
@@ -292,6 +319,12 @@ export class Device {
     if(u._gdInstanced)gl.uniform1i(u._gdInstanced,multi?1:0)
     if(u.TEXTURE_PIXEL_SIZE)gl.uniform2f(u.TEXTURE_PIXEL_SIZE,1/(target?.get_width()||1),1/(target?.get_height()||1))
     let unit=0
+    if(cmd.skin&&u._gdSkeleton)this.skin?.bind(unit++,u._gdSkeleton,cmd.skin,this.frame)
+    if((typeof GDMINI_SPATIAL_SKY==='undefined'||GDMINI_SPATIAL_SKY)&&u._gdSkyMap){
+      this.texture(unit,f.sky?.texture,true,[f.sky?.nearest?'filter_nearest':'filter_linear_mipmap',
+        'repeat_enable','hint_default_black'])
+      gl.uniform1i(u._gdSkyMap,unit++)
+    }
     if(u.TEXTURE){
       this.texture(unit,target,!shader.canvas,[])
       gl.uniform1i(u.TEXTURE,unit++)
@@ -325,13 +358,18 @@ export class Device {
       }
     }
     const {vertices,indices}=this.buffers(surface)
+    const type=surface.primitive??3
+    const mode=type===3?gl.TRIANGLES:[gl.POINTS,gl.LINES,gl.LINE_STRIP,gl.TRIANGLES,gl.TRIANGLE_STRIP][type]
+    if(mode==null)throw Error('Unsupported mesh primitive '+type)
     if(multi){
-      this.bindInstances(multi)
-      if(indices)gl.drawElementsInstanced(gl.TRIANGLES,indices,gl.UNSIGNED_INT,0,count)
-      else gl.drawArraysInstanced(gl.TRIANGLES,0,vertices,count)
+      this.instances!.bind(multi,count,this.frame)
+      if(indices)gl.drawElementsInstanced(mode,indices,gl.UNSIGNED_INT,0,count)
+      else gl.drawArraysInstanced(mode,0,vertices,count)
       for(let i=5;i<11;i++)gl.disableVertexAttribArray(i)
-    }else if(indices)gl.drawElements(gl.TRIANGLES,indices,gl.UNSIGNED_INT,0)
-    else gl.drawArrays(gl.TRIANGLES,0,vertices)
-    this.draws++;this.triangles+=(indices||vertices)/3*count
+    }else if(indices)gl.drawElements(mode,indices,gl.UNSIGNED_INT,0)
+    else gl.drawArrays(mode,0,vertices)
+    this.draws++
+    if(type===3)this.triangles+=Math.floor((indices||vertices)/3)*count
+    else if(type===4)this.triangles+=Math.max(0,(indices||vertices)-2)*count
   }
 }

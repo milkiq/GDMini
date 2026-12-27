@@ -3,9 +3,14 @@
   "depends":["ui_button"],
   "types":{
     "TextureButton":{
-      "properties":"texture_normal texture_pressed texture_hover texture_disabled ignore_texture_size stretch_mode flip_h flip_v",
-      "methods":"set_texture_normal set_texture_pressed set_texture_hover set_texture_disabled set_ignore_texture_size set_stretch_mode set_flip_h is_flipped_h set_flip_v is_flipped_v get_texture_normal get_texture_pressed get_texture_hover get_texture_disabled get_ignore_texture_size get_stretch_mode"
+      "constructible":true,
+      "properties":"texture_normal texture_pressed texture_hover texture_disabled texture_focused texture_click_mask ignore_texture_size stretch_mode flip_h flip_v",
+      "methods":"set_texture_normal set_texture_pressed set_texture_hover set_texture_disabled set_texture_focused set_click_mask set_ignore_texture_size set_stretch_mode set_flip_h is_flipped_h set_flip_v is_flipped_v get_texture_normal get_texture_pressed get_texture_hover get_texture_disabled get_texture_focused get_click_mask get_ignore_texture_size get_stretch_mode"
     }
   },
-  "limits":["Touch input, static BitMap click mask and normal/pressed/disabled textures. Hover is used only as the pressed-state fallback. Focus rings and mutable click masks are unavailable."]
+  "members":{
+    "TextureButton.texture_click_mask":"bitmap","TextureButton.set_click_mask":"bitmap","TextureButton.get_click_mask":"bitmap",
+    "TextureButton.texture_hover":"mouse_input","TextureButton.set_texture_hover":"mouse_input"
+  },
+  "limits":["Focus overlay, disabled, hover and pressed textures. Click masks use live BitMap pixels independent of the texture flip flags."]
 }

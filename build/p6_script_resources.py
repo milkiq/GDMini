@@ -14,7 +14,8 @@ _SETTING=re.compile(r'[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)+\Z')
 _BIND=('write_call_method_bind','write_call_method_bind_validated')
 _FIELDS=('target','variable','dst','address')
 _ASSETS={'tscn','scn','tres','res','png','webp','jpg','jpeg','svg','wav','ogg','mp3','po'}
-_TEXT={'json','txt','csv','cfg','ini','xml','dat','md','yaml','yml'}
+BINARY_DATA=('.bin','.zip','.gz','.gzip','.zlib','.deflate','.fastlz','.gcpf')
+_TEXT={'json','txt','csv','cfg','ini','xml','dat','md','yaml','yml'}|{ext[1:] for ext in BINARY_DATA}
 
 def text_path(key):
     return isinstance(key,str) and key.startswith('res://') and key.rpartition('.')[2].lower() in _TEXT
@@ -22,7 +23,7 @@ def text_path(key):
 def data_path(key,where):
     valid_path(key,where)
     check(text_path(key) and not any(c in key[6:] for c in ':*?<>|"') and not any(ord(c)<32 for c in key),
-          'FILE_PATH',where,key,'expected a canonical res:// text file path')
+          'FILE_PATH',where,key,'expected a canonical res:// data file path')
     return key
 
 def resource_scope(spec):
@@ -102,7 +103,7 @@ def _literal(address,constants):
 
 def _query(e,constants):
     if e['op'] not in _BIND or e['method']['class']!='ProjectSettings' or e['method']['name'] not in (
-            'get_setting','has_setting') or not e['arguments']:return None
+            'get_setting','has_setting','get_setting_with_override','get_setting_with_override_and_custom_features') or not e['arguments']:return None
     base=e['base']
     if base['m']!='const' or constants.get(base['i'])!={'t':'Object','singleton':'ProjectSettings'}:return None
     key=_literal(e['arguments'][0],constants)

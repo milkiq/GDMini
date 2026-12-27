@@ -122,8 +122,12 @@ assert.throws(()=>garden.rebuild(true),/static source geometry changed/)
 slab.disabled=false
 garden.rebuild(true)
 assert.throws(()=>garden.rebuild(true),/already in progress/)
-assert.throws(()=>{slab.build_mode=1},/BUILD_SOLIDS/)
-assert.throws(()=>{slab.polygon=room.get_node('Wall/Notch').polygon},/partition/)
+assert.throws(()=>{slab.build_mode=2},/build mode/)
+const previousContour=slab.polygon
+const notch=room.get_node('Wall/Notch').polygon
+slab.polygon=notch
+assert.deepEqual(slab.polygon,notch)
+slab.polygon=previousContour
 corridor.set_navigation_layer_value(32,true)
 assert.ok(corridor.get_navigation_layer_value(32))
 assert.throws(()=>corridor.get_navigation_layer_value(33),RangeError)

@@ -1,13 +1,23 @@
 {
   "id":"file_access",
-  "depends":["resources"],
+  "depends":[
+    "resources",
+    "packed_bytes",
+    "packed_strings"
+  ],
   "types":{
-    "FileAccess":{"abstract":true,"statics":"file_exists open get_file_as_string","methods":"get_as_text close get_length store_string"},
-    "JSON":{"abstract":true,"statics":"parse_string stringify"}
+    "FileAccess":{
+      "abstract":true,
+      "statics":"file_exists open open_compressed get_file_as_string get_file_as_bytes get_open_error get_size",
+      "properties":"big_endian",
+      "methods":"resize flush get_path get_path_absolute is_open seek seek_end get_position get_length eof_reached get_8 get_16 get_32 get_64 get_half get_float get_double get_real get_buffer get_line get_csv_line get_as_text is_big_endian set_big_endian get_error store_8 store_16 store_32 store_64 store_half store_float store_double store_real store_buffer store_line store_csv_line store_string store_pascal_string get_pascal_string close store_var get_var"
+    }
   },
   "limits":[
-    "Project text files are read-only UTF-8. open on res:// requires a provable FileAccess.READ mode.",
-    "Declare dynamic res:// text paths in gdmini.resources.json dataFiles. No globs, ignored files or host filesystem access."
+    "Project files are read-only. Binary data can use .bin, .zip, .gz, .gzip, .zlib, .deflate, .fastlz, .gcpf or a literal get_file_as_bytes call. open on res:// requires a provable FileAccess.READ mode.",
+    "Declare dynamic res:// paths in gdmini.resources.json dataFiles. No globs, ignored files or host filesystem access."
   ],
-  "members":{"FileAccess.store_string":"user_storage"}
+  "members":{
+    "FileAccess.store_string":"user_storage"
+  }
 }

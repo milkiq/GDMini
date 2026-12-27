@@ -28,11 +28,13 @@ def portable():
     for method in ['file_exists','get_file_as_string','open']:
         result=call(method,'user://run_1.a-2.json',1 if method=='open' else None)
         assert result.get('user_file') and not result.get('data_files')
-        for name in ['','./save','../save','a/b','a\\b','a..b','hidden.','.cfg','C:save','x\n','a'*97]:
+        for name in ['','./save','../save','a//b','a/../b','a\\b','a..b','hidden.','.cfg','C:save','x\n','a'*97]:
             rejected('FILE_PATH',method,'user://'+name,1 if method=='open' else None)
     assert used=={'user_storage'}
     assert call('open','user://save.json',2)['user_file']
-    for flags in [0,3,7,dict(kind='arg',type='int',id=1)]:
+    for flags in [1,2,3,7]:
+        assert call('open','user://玩家/slot-1.bin',flags)['user_file']
+    for flags in [0,4,5,6,dict(kind='arg',type='int',id=1)]:
         rejected('FILE_MODE','open','user://save.json',flags)
     rejected('FILE_MODE','open','res://save.json',2)
     rejected('FILE_MODE','open',dict(kind='arg',type='String',id=0),2)

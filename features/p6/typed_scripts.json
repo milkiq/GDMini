@@ -1,0 +1,18 @@
+{
+  "id":"typed_scripts",
+  "depends":[
+    "collection_types",
+    "scripts"
+  ],
+  "types":{},
+  "builtins":{
+    "Array.get_typed_script":1460142086,
+    "Dictionary.get_typed_key_script":1460142086,
+    "Dictionary.get_typed_value_script":1460142086
+  },
+  "helpers":{
+    "Array.get_typed_script":"keyScript",
+    "Dictionary.get_typed_key_script":"keyScript",
+    "Dictionary.get_typed_value_script":"valueScript"
+  }
+}

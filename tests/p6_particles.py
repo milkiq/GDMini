@@ -114,10 +114,10 @@ def check_events(work):
                           ('grid','PARTICLE_FRAMES'),('lighting','MATERIAL_MODE')]:
         bad=deepcopy(raw)
         props=bad['scenes']['res://view.tscn']['nodes'][1]['props']
-        if name=='shape':props.append(['emission_shape',6])
+        if name=='shape':props.append(['emission_shape',7])
         if name=='curve':props.append(['scale_amount_curve',{'k':'Curve','path':'res://frames.png'}])
         if name=='grid':bad['catalog']['res://view.tscn::Sheet']['sheet'][0]=0
-        if name=='lighting':bad['catalog']['res://view.tscn::Sheet']['light_mode']=2
+        if name=='lighting':bad['catalog']['res://view.tscn::Sheet']['light_mode']=3
         try:errors=link(project,bad,events,['particle_motion'] if name=='pruned' else ())[2]
         except Unsupported as e:errors=[e.issue]
         assert any(e['code']==expected for e in errors),(name,expected,errors)

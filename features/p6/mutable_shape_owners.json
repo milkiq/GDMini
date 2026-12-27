@@ -1,0 +1,21 @@
+{
+  "id":"mutable_shape_owners",
+  "depends":["shape_owners","one_way","convex_shape"],
+  "types":{},
+  "members":{
+    "CollisionObject2D.create_shape_owner":"mutable_shape_owners",
+    "CollisionObject2D.remove_shape_owner":"mutable_shape_owners",
+    "CollisionObject2D.shape_owner_set_transform":"mutable_shape_owners",
+    "CollisionObject2D.shape_owner_set_disabled":"mutable_shape_owners",
+    "CollisionObject2D.shape_owner_set_one_way_collision":"mutable_shape_owners",
+    "CollisionObject2D.is_shape_owner_one_way_collision_enabled":"mutable_shape_owners",
+    "CollisionObject2D.shape_owner_set_one_way_collision_margin":"mutable_shape_owners",
+    "CollisionObject2D.get_shape_owner_one_way_collision_margin":"mutable_shape_owners",
+    "CollisionObject2D.get_shape_owner_one_way_collision_direction":"mutable_shape_owners",
+    "CollisionObject2D.shape_owner_set_one_way_collision_direction":"mutable_shape_owners",
+    "CollisionObject2D.shape_owner_add_shape":"mutable_shape_owners",
+    "CollisionObject2D.shape_owner_remove_shape":"mutable_shape_owners",
+    "CollisionObject2D.shape_owner_clear_shapes":"mutable_shape_owners",
+    "PhysicsServer2D.body_set_shape_disabled":"mutable_shape_owners"
+  }
+}

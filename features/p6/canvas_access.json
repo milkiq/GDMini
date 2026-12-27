@@ -1,0 +1,23 @@
+{
+  "id": "canvas_access",
+  "depends": [
+    "canvas"
+  ],
+  "types": {},
+  "members": {
+    "CanvasItem.set_visible": "canvas_access",
+    "CanvasItem.is_visible": "canvas_access",
+    "CanvasItem.set_modulate": "canvas_access",
+    "CanvasItem.get_modulate": "canvas_access",
+    "CanvasItem.set_self_modulate": "canvas_access",
+    "CanvasItem.get_self_modulate": "canvas_access",
+    "CanvasItem.set_z_index": "canvas_access",
+    "CanvasItem.get_z_index": "canvas_access",
+    "CanvasItem.set_z_as_relative": "canvas_access",
+    "CanvasItem.is_z_relative": "canvas_access",
+    "CanvasItem.set_draw_behind_parent": "canvas_access",
+    "CanvasItem.is_draw_behind_parent_enabled": "canvas_access",
+    "CanvasItem.set_texture_filter": "canvas_access",
+    "CanvasItem.get_texture_filter": "canvas_access"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "id":"custom_shapes",
+  "depends":["custom_paint"],
+  "types":{},
+  "members":{
+    "CanvasItem.draw_dashed_line":"custom_shapes",
+    "CanvasItem.draw_multiline":"custom_shapes",
+    "CanvasItem.draw_polyline_colors":"custom_shapes",
+    "CanvasItem.draw_multiline_colors":"custom_shapes",
+    "CanvasItem.draw_ellipse":"custom_shapes",
+    "CanvasItem.draw_ellipse_arc":"custom_shapes",
+    "CanvasItem.draw_primitive":"custom_shapes"
+  },
+  "limits":["Up to 65536 path points or dash endpoints. Negative widths and one- or two-point primitives use one-pixel triangle meshes. Edge coverage can differ from GPU point and line rules."]
+}

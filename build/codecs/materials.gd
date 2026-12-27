@@ -14,8 +14,8 @@ func encode(reader, v, loc):
     if v.blend_mode not in [CanvasItemMaterial.BLEND_MODE_MIX, CanvasItemMaterial.BLEND_MODE_ADD]:
         reader.problem(loc, "CanvasItemMaterial.blend_mode requires MIX or ADD")
         return null
-    if v.light_mode not in [CanvasItemMaterial.LIGHT_MODE_NORMAL,CanvasItemMaterial.LIGHT_MODE_UNSHADED] or v.next_pass != null or v.render_priority != 0:
-        reader.problem(loc, "CanvasItemMaterial requires default lighting or unshaded, no next pass or priority")
+    if v.light_mode not in [CanvasItemMaterial.LIGHT_MODE_NORMAL,CanvasItemMaterial.LIGHT_MODE_UNSHADED,CanvasItemMaterial.LIGHT_MODE_LIGHT_ONLY] or v.next_pass != null or v.render_priority != 0:
+        reader.problem(loc, "CanvasItemMaterial requires a valid light mode, no next pass or priority")
         return null
     if v.particles_animation and (v.particles_anim_h_frames < 1 or v.particles_anim_v_frames < 1):
         reader.problem(loc, "CanvasItemMaterial requires positive particle frame counts")

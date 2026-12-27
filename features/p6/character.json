@@ -1,0 +1,8 @@
+{
+  "id":"character",
+  "types":{"CharacterBody2D":{
+    "constructible":true,
+    "properties":"platform_on_leave platform_floor_layers platform_wall_layers",
+    "methods":"set_platform_floor_layers get_platform_floor_layers set_platform_wall_layers get_platform_wall_layers set_platform_on_leave get_platform_on_leave get_platform_velocity"
+  }}
+}

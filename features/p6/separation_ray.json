@@ -1,0 +1,8 @@
+{
+  "id":"separation_ray",
+  "depends":["physics","transform_2d"],
+  "types":{
+    "SeparationRayShape2D":{"constructible":true,"properties":"length slide_on_slope","methods":"get_length set_length get_slide_on_slope set_slide_on_slope"}
+  },
+  "limits":["A directional separation probe for recovery, floor snap and supported movement tests. No interior and no direct ray-to-ray hits."]
+}

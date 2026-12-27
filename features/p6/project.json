@@ -2,8 +2,8 @@
   "id":"project",
   "types":{"SceneTree":{
     "readonly":"root",
-    "signals":"physics_frame process_frame",
-    "properties":"paused physics_interpolation",
-    "methods":"create_timer set_pause is_paused change_scene_to_node unload_current_scene get_nodes_in_group get_first_node_in_group get_node_count_in_group has_group set_physics_interpolation_enabled is_physics_interpolation_enabled get_root"
+    "signals":"physics_frame process_frame tree_changed node_added node_removed node_renamed",
+    "properties":"multiplayer_poll paused physics_interpolation",
+    "methods":"get_multiplayer set_multiplayer set_multiplayer_poll_enabled is_multiplayer_poll_enabled quit call_group call_group_flags set_group set_group_flags notify_group notify_group_flags get_node_count get_frame get_processed_tweens queue_delete get_current_scene set_current_scene create_timer set_pause is_paused change_scene_to_node unload_current_scene get_nodes_in_group get_first_node_in_group get_node_count_in_group has_group set_physics_interpolation_enabled is_physics_interpolation_enabled get_root"
   }}
 }

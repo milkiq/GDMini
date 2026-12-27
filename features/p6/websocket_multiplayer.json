@@ -1,0 +1,12 @@
+{
+  "id":"websocket_multiplayer",
+  "depends":["multiplayer_peer","websocket"],
+  "types":{
+    "WebSocketMultiplayerPeer":{
+      "constructible":true,
+      "properties":"supported_protocols handshake_headers inbound_buffer_size outbound_buffer_size handshake_timeout max_queued_packets",
+      "methods":"create_client create_server get_peer get_peer_address get_peer_port get_supported_protocols set_supported_protocols get_handshake_headers set_handshake_headers get_inbound_buffer_size set_inbound_buffer_size get_outbound_buffer_size set_outbound_buffer_size get_handshake_timeout set_handshake_timeout set_max_queued_packets get_max_queued_packets"
+    }
+  },
+  "limits":["Godot 4.8 WebSocket client. Server listening is unavailable on Web and mini-game hosts. WebSocket delivers ordered reliable packets over channel zero."]
+}

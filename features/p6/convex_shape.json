@@ -1,0 +1,6 @@
+{
+  "id":"convex_shape",
+  "depends":["physics"],
+  "types":{"ConvexPolygonShape2D":{"constructible":true,"properties":"points","methods":"get_points set_points set_point_cloud"}},
+  "limits":["Ordered convex contours or a convex hull computed by set_point_cloud. No concave primitive approximation."]
+}

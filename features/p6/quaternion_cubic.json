@@ -1,0 +1,15 @@
+{
+  "id":"quaternion_cubic",
+  "depends":[
+    "quaternion_math"
+  ],
+  "types":{},
+  "builtins":{
+    "Quaternion.spherical_cubic_interpolate":2150967576,
+    "Quaternion.spherical_cubic_interpolate_in_time":1436023539
+  },
+  "helpers":{
+    "Quaternion.spherical_cubic_interpolate":"quaternionCubic",
+    "Quaternion.spherical_cubic_interpolate_in_time":"quaternionCubicTime"
+  }
+}

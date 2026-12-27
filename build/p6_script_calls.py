@@ -111,7 +111,7 @@ def lambda_table(path,traces,owner=None):
                               ('write_call_self','write_call_self_async','write_super_call','write_get_member',
                                'write_set_member') or event.get('use_self') for event in events),
                       'LAMBDA_SELF',where,'missing instance capture')
-            table[serial]=dict(id=ident,use_self=e['use_self'],callable_name='@lambda'+str(ident),
+            table[serial]=dict(id=ident,use_self=e['use_self'],lambda_name=ref['name'],callable_name='@lambda'+str(ident),
                   callable_params=params[len(captures):],callable_result=start['return_type'],
                   callable_suspends=any(event['op']=='write_await' for event in events))
     return table
@@ -160,6 +160,9 @@ def callable_op(reg,path,base,method,args,where,awaited,used):
     link,ty=reg.builtin('Callable',method,args,where)
     call=dict(kind='call',base=base,name=method,args=args,link=link,type=ty)
     meta=metadata(base,reg,path)
+    if reg.builtins['Callable.'+method][0]=='callable_info':
+        call['helper']=reg.features['callable_info']['helpers']['Callable.'+method]
+        if method=='bindv':call['callable_copy']=True
     if method in ('bind','unbind'):
         check(meta is not None,'CALLABLE_TARGET',where,method,'static callable required')
         params=meta['callable_params']

@@ -14,7 +14,7 @@
     "CollisionShape2D":{"properties":"shape disabled"},
     "RectangleShape2D":{"abstract":true,"properties":"size"}
   },
-  "limits":["Discrete Area2D vs Area2D sensors, direct child rectangles only",
-            "No rigid or character contacts, shape index signals or continuous sweeps",
+  "limits":["Discrete monitoring reports shape pairs at the physics query flush.",
+            "Shape events count server shapes. A concave segment chain has one shape index.",
             "Rectangle resources are shared per game, never local to scene or scripted"]
 }

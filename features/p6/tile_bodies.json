@@ -1,0 +1,13 @@
+{
+  "id": "tile_bodies",
+  "depends": [
+    "tiles",
+    "physics",
+    "rid"
+  ],
+  "types": {},
+  "members": {
+    "TileMapLayer.get_coords_for_body_rid": "tile_bodies",
+    "TileMapLayer.has_body_rid": "tile_bodies"
+  }
+}

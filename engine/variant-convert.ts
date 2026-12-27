@@ -1,6 +1,6 @@
 // GDScript's convert(value, type) dispatches through Variant::construct.
 // This subset deliberately has no lookup by JS constructor or property name.
-import {Vector2,Vector2i,Vector3,Vector3i,markPacked,packedType,safeInteger} from './value.js'
+import {Vector2,Vector2i,Vector3,Vector3i,Vector4,markPacked,packedType,safeInteger} from './value.js'
 import {collectionArray,collectionDictionary,collectionNumber,packedInts,packedVectors,packedStrings,packedFloats,packedColors,
         checkedInteger} from './collections.js'
 import {stringToFloat,stringToInt} from './script-string.js'
@@ -35,6 +35,7 @@ export function gdConvert(value:unknown,type:number):unknown{
       const items=collectionArray(value)
       return packedType(items)===28?items:items.slice()
     }
+    case 29:return markPacked(collectionArray(value).map(v=>checkedInteger(v)&255),29)
     case 30:return packedInts(value)
     case 31:return markPacked(collectionArray(value).map(checkedInteger),31)
     case 32:return packedFloats(value)
@@ -43,6 +44,10 @@ export function gdConvert(value:unknown,type:number):unknown{
     case 35:return packedVectors(value)
     case 36:return markPacked(collectionArray(value).map(vector3),36)
     case 37:return packedColors(value)
+    case 38:return markPacked(collectionArray(value).map(v=>{
+      if(!(v instanceof Vector4))throw TypeError('Expected Vector4')
+      return v
+    }),38)
   }
   throw TypeError('Unsupported Variant conversion to type '+type)
 }

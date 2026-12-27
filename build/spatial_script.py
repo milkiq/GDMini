@@ -9,14 +9,22 @@ import math
 import re
 
 from source import PIN, Unsupported, check
+from variant_bindings import check_data_call
+from rid_defaults import empty_rid_constants
 
 META = {'write_start', 'set_initial_line', 'write_end', 'clear_temporaries', 'start_block',
         'end_block', 'is_local_dirty', 'pop_temporary', 'add_temporary', 'add_local',
         'add_parameter', 'start_for', 'start_parameters', 'end_parameters'}
 VECTOR_SIZE = {'Vector2': 2, 'Vector2i': 2, 'Vector3': 3, 'Vector3i': 3, 'Vector4': 4,
                'Vector4i': 4, 'Rect2': 4, 'Rect2i': 4, 'Quaternion': 4, 'Color': 4,
-               'Transform2D': 6, 'Transform3D': 12, 'Basis': 9, 'AABB': 6}
+               'Transform2D': 6, 'Transform3D': 12, 'Basis': 9, 'AABB': 6, 'Plane': 4, 'Projection': 16}
 NUMBERS = {'int', 'float'}
+CSG_FIELDS = set("""
+operation autosmooth smoothing_angle snap calculate_tangents flip_faces size material mesh radius height sides
+cone smooth_faces radial_segments rings inner_radius outer_radius ring_sides polygon mode depth spin_degrees
+spin_sides use_collision path_node path_interval_type path_interval path_simplify_angle path_rotation
+path_rotation_accurate path_local path_continuous_u path_u_distance path_joined
+""".split())
 CALLS = {'write_call', 'write_call_async', 'write_call_method_bind',
          'write_call_method_bind_validated', 'write_call_builtin_type'}
 STATIC = {'write_call_native_static', 'write_call_native_static_validated', 'write_call_builtin_type_static'}
@@ -60,8 +68,8 @@ def literal(c, loc):
         if 'special' not in c:
             return component(v, loc)
         return {'k': t, 'v': [component(c['special'][0], loc)]}
-    if t == 'Callable' and c.get('empty'):
-        return None
+    if t in ('Callable', 'Signal') and c.get('empty'):
+        return {'k': t, 'v': []}
     if t in VECTOR_SIZE:
         v = c.get('special', v)
         check(isinstance(v, list) and len(v) == VECTOR_SIZE[t], 'LITERAL', loc, t)
@@ -75,6 +83,17 @@ def literal(c, loc):
     raise Unsupported('LITERAL', loc, t)
 
 
+def has_projection(value):
+    # Constructors, type tests, nested constants and typed containers may
+    # require Projection without calling any of its built-in methods.
+    if isinstance(value, dict):
+        return any(has_projection(x) for x in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(has_projection(x) for x in value)
+    return isinstance(value, str) and (value == 'Projection' or 'Projection(' in value or
+           value.startswith(('Array[', 'Dictionary[')) and 'Projection' in value)
+
+
 class Compiler:
     def __init__(self, scene, records):
         self.scripts = scene['scripts']
@@ -84,8 +103,46 @@ class Compiler:
         self.values = {}
         self.natives = set()
         self.bindings = set()
+        self.value_calls = set()
+        self.projection = any(
+            has_projection(node.get('props', ())) for item in scene.get('scenes', {}).values() for node in item['nodes'])
+        self.tween_features = set()
+        self.tween_linker = None
+        self.tween_nodes = {n['type'] for spec in scene.get('scenes', {}).values() for n in spec['nodes'] if 'type' in n}
+        # Import only the text helpers named by the recorded program. String,
+        # StringName and NodePath share the primitive string representation.
+        from registry import manifests, symbol
+        self.helpers = set()
+        self.collection_methods = {}
+        self.callable_methods = {}
+        self.signal_methods = {}
+        self.text_statics = {}
+        self.text_methods = {}
+        for module in manifests().values():
+            for key, helper in module.get('helpers', {}).items():
+                owner, _, name = key.partition('.')
+                if module['id'] in ('variant_hash','deep_copy','typed_scripts'):
+                    if owner in ('Dictionary','Array'):
+                        self.collection_methods[name] = symbol(helper, key)
+                    continue
+                if module['id'] == 'collection_types' or (module['id'] == 'collection_search' and name in ('bsearch', 'bsearch_custom', 'find_custom', 'rfind_custom')):
+                    self.collection_methods[name] = symbol(helper, key)
+                if module['id'] == 'callable_info' and name not in ('bindv','create'):
+                    self.callable_methods[name] = symbol(helper,key)
+                if module['id'] == 'signal_info' and name != 'get_connections':
+                    self.signal_methods[name] = symbol(helper,key)
+                if owner not in ('String', 'StringName', 'NodePath'):
+                    continue
+                helper = symbol(helper, key)
+                if key in module.get('static_builtins', ()):
+                    self.text_statics[key] = helper
+                else:
+                    self.text_methods[name] = helper
         self.singletons = set()
         self.files = set()
+        self.binary_files = set()
+        self.file_probes = set()
+        self.variant_binary = False
         self.rows = []
         self.fields = {}
         self.metadata = []
@@ -94,6 +151,9 @@ class Compiler:
             path = row['path']
             if path not in self.scripts:
                 continue
+            # The spatial reader's own Recorder events mention every value type.
+            # Only project scripts and scene properties can require the feature.
+            self.projection = self.projection or has_projection(row['events'])
             key = self.classes.get((path, row['owner']))
             check(key and row['format'] == PIN['protocol'], 'PROTOCOL', path, row['owner'])
             grouped[key].append(row['events'])
@@ -103,6 +163,11 @@ class Compiler:
             self.natives.add(spec['base'])
             meta = dict(path=path, base=spec['base'], methods={}, static={}, signals=spec['signals'],
                         fields=spec['fields'], variables=spec.get('static_vars', []), access={}, refs={})
+            for tag in ('tool', 'abstract'):
+                if spec.get(tag):
+                    meta[tag] = True
+            if spec['base'] == 'Resource':
+                meta['storage'] = spec['exports']
             for key, ref in {**spec.get('inner_classes', {}), **spec.get('script_refs', {})}.items():
                 check(ref in self.index, 'MISSING_SCRIPT', path, ref)
                 meta['refs'][safe(key, path)] = self.index[ref]
@@ -190,7 +255,8 @@ class Compiler:
             return call('make', js(ty), expr) if ty in ('int', 'float', 'bool', 'String', 'StringName', *VECTOR_SIZE) else expr
 
         defaults = []
-        for e in events:
+        empty_rids = empty_rid_constants(self.scripts[path], events)
+        for index, e in enumerate(events):
             op = e['op']
             if op in META: continue
             if op == 'write_newline':
@@ -198,7 +264,7 @@ class Compiler:
                 loc = f'{path}:{line}'
                 continue
             if op in ('add_or_get_constant', 'add_local_constant'):
-                pool[e['out']] = self.constant(e['constant'], loc)
+                pool[e['out']] = call('make', js('RID')) if index in empty_rids else self.constant(e['constant'], loc)
                 continue
             if op == 'clear_address':
                 ty = e['address']['t']
@@ -236,6 +302,11 @@ class Compiler:
                 key = addr(e['index']) if op == 'write_get' else js(safe(e['name'], loc))
                 val = call('get', obj, key)
             elif op in ('write_set_named', 'write_set', 'write_set_member'):
+                receiver = self.scripts[path]['base'] if op == 'write_set_member' else dst.get('t', '')
+                if e.get('name')=='allow_object_decoding' and receiver in ('MultiplayerAPI','SceneMultiplayer'):
+                    raise Unsupported('VARIANT_OBJECTS',loc,'SceneMultiplayer.allow_object_decoding')
+                if receiver.startswith('CSG') and e.get('name') in CSG_FIELDS:
+                    raise Unsupported('CSG_STATIC', loc, 'cannot change baked geometry: ' + e['name'])
                 obj = 'this' if op == 'write_set_member' else addr(dst)
                 key = addr(e['index']) if op == 'write_set' else js(safe(e['name'], loc))
                 expr = call('set', obj, key, addr(e['value'] if op == 'write_set_member' else e['source']))
@@ -249,13 +320,18 @@ class Compiler:
                     code.append(val + '=' + addr(e['value']) + ';')
                     continue
             elif op == 'write_type_test':
+                if e['type'] == 'Tween' or e['type'].endswith('Tweener'):
+                    self.tween_features.add('tween')
                 val = call('is', addr(e['source']), js(e['type']))
             elif op == 'write_construct':
                 val = call('make', js(e['type']), *args)
             elif op in ('write_construct_array', 'write_construct_typed_array'):
                 val = call('array', js(dst['t']), '[' + ','.join(args) + ']')
-            elif op in ('write_construct_dictionary', 'write_construct_typed_dictionary'):
+            elif op == 'write_construct_dictionary':
                 val = call('dict', *args)
+            elif op == 'write_construct_typed_dictionary':
+                ty = 'Dictionary[' + e['key_type'] + ',' + e['value_type'] + ']'
+                val = call('typedDict', js(ty), *args)
             elif op == 'write_binary_operator':
                 x, y, operator = e['left_operand'], e['right_operand'], e['operator']
                 check(operator in OPERATORS, 'SPATIAL_SCRIPT', loc, operator)
@@ -263,28 +339,117 @@ class Compiler:
                 if x['t'] in NUMBERS and y['t'] in NUMBERS and operator in ('+', '-', '*', '/', '%', '<', '>', '<=', '>=', '==', '!='):
                     val = '(' + a + ' ' + operator + ' ' + b + ')'
                     if operator == '/' and dst['t'] == 'int': val = 'Math.trunc(' + val + ')'
+                elif operator in ('*', '/') and 'float' in (x['t'], y['t']):
+                    val = call('binary', js(operator), a, b, 'true')
                 else: val = call('binary', js(operator), a, b)
             elif op == 'write_unary_operator':
                 val = call('unary', js(e['operator']), addr(e['left_operand']))
             elif op in CALLS:
                 method_name = safe(name or e.get('function_name'), loc)
-                val = call('call', addr(e['base']), js(method_name), *args)
+                if method_name == 'new' and addr(e['base']).startswith('r.native("CSG'):
+                    raise Unsupported('CSG_STATIC', loc, 'runtime CSG construction requires a geometry kernel')
+                receiver = method['class'] if isinstance(method, dict) else e['base'].get('t', '')
+                if method_name=='set_allow_object_decoding' and receiver in ('MultiplayerAPI','SceneMultiplayer'):
+                    raise Unsupported('VARIANT_OBJECTS',loc,'SceneMultiplayer.set_allow_object_decoding')
+                if receiver.startswith('CSG') and (method_name == 'bake_collision_shape' or
+                        method_name.startswith('set_') and method_name[4:] in CSG_FIELDS):
+                    raise Unsupported('CSG_STATIC', loc, 'cannot change baked geometry: ' + method_name)
+                self.value_calls.add((e['base'].get('t', 'Variant'), method_name))
+                if (method_name == 'create_tween' or
+                        receiver in ('Tween', 'PropertyTweener', 'Variant') and method_name in (
+                            'tween_await', 'tween_subtween', 'tween_callback', 'tween_interval',
+                            'tween_property', 'tween_method', 'set_custom_interpolator')):
+                    from tween_bindings import SpatialTweens
+                    if self.tween_linker is None:
+                        self.tween_linker = SpatialTweens(self)
+                    self.tween_linker.call(path, method_name, e, args, loc, events, index)
+                    if method_name == 'tween_property':
+                        self.helpers.add('linkedTweenProperty')
+                        assign(dst, 'h_linkedTweenProperty(' + ','.join([addr(e['base']), *args]) + ')')
+                        continue
+                if method_name in ('get_var', 'store_var', 'put_var', 'variant_to_base64', 'base64_to_variant',
+                                   'encode_var', 'decode_var', 'decode_var_size', 'has_encoded_var'):
+                    owner = method['class'] if isinstance(method, dict) else e['base'].get('t', 'Variant')
+                    check_data_call(owner, method_name, args, loc)
+                    self.variant_binary = True
+                    if method_name in ('store_var', 'put_var', 'variant_to_base64', 'encode_var'):
+                        offset = 1 if method_name == 'encode_var' else 0
+                        if len(args) == offset + 1:
+                            args.append('false')
+                        if len(e.get('arguments', ())) > offset:
+                            args.append(js(e['arguments'][offset]['t']))
+                if (method_name == 'load' and args and args[0].startswith('"res://') and
+                        (e['base']['t'] == 'ConfigFile' or isinstance(method, dict) and method['class'] == 'ConfigFile')):
+                    self.files.add(json.loads(args[0]))
+                if method_name == 'open' and args:
+                    owner = method['class'] if isinstance(method, dict) else e['base']['t']
+                    if owner in ('ZIPReader', 'ZIPPacker'):
+                        from compression_bindings import spatial_archive
+                        spatial_archive(self,owner,args,loc)
+                if method_name == 'hash' and e['base']['t'] == 'NodePath':
+                    self.helpers.add('nodePathHash')
+                    val = 'h_nodePathHash(' + addr(e['base']) + ')'
+                else:
+                    val = call('call', addr(e['base']), js(method_name), *args)
             elif op in STATIC:
                 ty = method['class'] if isinstance(method, dict) else e.get('type', e.get('class'))
                 self.bindings.add(ty + '.' + name)
-                if ty == 'FileAccess' and name in ('get_file_as_string', 'open', 'file_exists') and args and args[0].startswith('"res://'):
-                    self.files.add(json.loads(args[0]))
-                val = call('staticCall', js(ty), js(safe(name, loc)), *args)
+                if ty == 'Tween':
+                    from tween_bindings import SpatialTweens
+                    check(name == 'interpolate_value', 'STATIC_METHOD', loc, 'Tween.' + name)
+                    if self.tween_linker is None:
+                        self.tween_linker = SpatialTweens(self)
+                    self.tween_linker.call(path, name, e, args, loc)
+                    self.helpers.add('Tween')
+                    assign(dst, 'h_Tween.interpolate_value(' + ','.join(args) + ')')
+                    continue
+                if ty == 'FileAccess' and name == 'open_compressed':
+                    from compression_bindings import spatial_archive
+                    spatial_archive(self,ty,args,loc)
+                if ty in ('FileAccess', 'DirAccess') and args and args[0].startswith('"res://'):
+                    path_arg = json.loads(args[0])
+                    if ty == 'FileAccess' and name == 'file_exists':
+                        self.file_probes.add(path_arg)
+                    elif (ty == 'FileAccess' and name in ('open', 'get_file_as_string', 'get_file_as_bytes', 'get_size')
+                          or ty == 'DirAccess' and name == 'copy_absolute'):
+                        self.files.add(path_arg)
+                        if name == 'get_file_as_bytes':
+                            self.binary_files.add(path_arg)
+                if ty == 'JSON':
+                    check_data_call(ty,name,args,loc)
+                    if name in ('from_native','stringify'):
+                        defaults = ['false'] if name == 'from_native' else ['""','true','false']
+                        args.extend(defaults[len(args)-1:])
+                        args.append(js(e['arguments'][0]['t']))
+                if ty + '.' + name in self.text_statics:
+                    helper = self.text_statics[ty + '.' + name]
+                    self.helpers.add(helper)
+                    val = 'h_' + helper + '(' + ','.join(args) + ')'
+                else:
+                    val = call('staticCall', js(ty), js(safe(name, loc)), *args)
             elif op in ('write_call_self', 'write_call_self_async'):
                 val = call('call', 'this', js(safe(e['function_name'], loc)), *args)
             elif op in ('write_call_utility', 'write_call_gdscript_utility'):
+                self.bindings.add('@GlobalScope.' + e['function'])
+                if e['function'] == 'type_convert' and len(args) == 2 and args[1] == '19':
+                    self.projection = True
+                if e['function'] in ('var_to_str', 'var_to_bytes', 'type_convert', 'hash', 'typeof'):
+                    args.append(js(e['arguments'][0]['t']))
+                if e['function'] == 'is_same':
+                    args.extend(js(a['t']) for a in e['arguments'])
+                if e['function'] in ('str','printt','prints','printraw','print_rich'):
+                    for pos, arg in enumerate(e['arguments']):
+                        if arg['t'] == 'float':
+                            self.helpers.add('formatReal')
+                            args[pos] = 'h_formatReal(' + args[pos] + ')'
                 val = call('utility', js(safe(e['function'], loc)), *args)
             elif op == 'write_super_call':
                 val = call('superCall', 'this', str(owner), js(safe(e['function_name'], loc)), *args)
             elif op == 'write_lambda':
                 idx = self.serial.get(e['function']['serial'])
                 check(idx is not None, 'SPATIAL_SCRIPT', loc, 'missing lambda')
-                val = call('lambda', 'this' if e['use_self'] else 'null', f'f[{idx}]', *map(addr, e['captures']))
+                val = call('lambda', 'this' if e['use_self'] else 'null', f'f[{idx}]', js(e['function']['name']),
+                           *map(addr, e['captures']))
             elif op == 'write_await':
                 val = '(yield ' + addr(e['operand']) + ')'
             elif op == 'write_return':
@@ -356,6 +521,26 @@ class Compiler:
     def compile(self):
         functions = [self.function(*row) for row in self.rows]
         values = '[' + ','.join(self.values) + ']'
-        return ('export const classes=' + js(self.metadata) + '\n'
-                'export function bind(r){const s=r.scripts,g=r.globals,c=' + values +
+        def bind_methods(slot, owners, methods):
+            used = sorted({name for ty, name in self.value_calls
+                           if ty.split('[', 1)[0] in owners and name in methods})
+            if not used:
+                return ''
+            mapping = []
+            for name in used:
+                helper = methods[name]
+                self.helpers.add(helper)
+                target = 'h_' + helper
+                if helper in ('keyScript','valueScript','keyClassName','valueClassName'):
+                    target = 'item=>' + target + '(item,r.scripts)'
+                mapping.append(js(name) + ':' + target)
+            return 'r.' + slot + '=Object.assign(Object.create(null),{' + ','.join(mapping) + '});'
+        text = bind_methods('textMethods', ('String', 'StringName', 'NodePath', 'Variant'), self.text_methods)
+        text += bind_methods('collectionMethods', ('Array', 'Dictionary', 'Variant'), self.collection_methods)
+        text += bind_methods('callableMethods', ('Callable', 'Variant'), self.callable_methods)
+        text += bind_methods('signalMethods', ('Signal', 'Variant'), self.signal_methods)
+        imports = ','.join(h + ' as h_' + h for h in sorted(self.helpers))
+        header = 'import {' + imports + '} from "@gdmini/engine2d"\n' if imports else ''
+        return (header + 'export const classes=' + js(self.metadata) + '\n'
+                'export function bind(r){' + text + 'const s=r.scripts,g=r.globals,c=' + values +
                 '.map(v=>r.decode(v)),f=[\n' + ',\n'.join(functions) + '];return f}\n')

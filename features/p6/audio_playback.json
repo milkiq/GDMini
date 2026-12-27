@@ -1,0 +1,10 @@
+{
+  "id":"audio_playback",
+  "depends":["audio"],
+  "types":{
+    "AudioStreamPlayback":{"abstract":true,"methods":"start stop seek is_playing get_loop_count get_playback_position mix_audio"},
+    "AudioStreamPlaybackResampled":{"abstract":true,"methods":"begin_resample"}
+  },
+  "members":{"AudioStreamPlayback.mix_audio":"audio_mix","AudioStreamPlaybackResampled.begin_resample":"audio_mix"},
+  "limits":["Stereo output. Live playback follows the host clock. Manual mixing uses a separate playback instance."]
+}

@@ -97,17 +97,15 @@ def negatives(tmp,build,staged,report):
         check(before in old,before)
         file.write_text(old.replace(before,after,1),'utf8',newline='\n')
         return path
-    # P6 links native segments and capsules through a separate optional module.
-    # Keep positive and disabled cases as well as genuinely unsupported shapes.
-    for kind,geometry in [('SegmentShape2D','b = Vector2(10,10)'),('CapsuleShape2D','height = 40.0')]:
+    # Each additional shape family is independently selectable and removable.
+    for kind,geometry,feature in [('SegmentShape2D','b = Vector2(10,10)','segment_shapes'),
+                                  ('CapsuleShape2D','height = 40.0','segment_shapes'),
+                                  ('WorldBoundaryShape2D','distance = 3.0','world_boundary'),
+                                  ('SeparationRayShape2D','length = 11.0','separation_ray')]:
         src=scene(kind,'type="RectangleShape2D" id="r"]\nsize = Vector2(20,20)',f'type="{kind}" id="r"]\n'+geometry)
         result=build('enabled-'+kind,src)
-        check({'segment_shapes','physics'}<=set(result['features']),kind)
-        build('disabled-'+kind,src,expected='MODULE_DISABLED',disabled=('segment_shapes',))
-    for kind,geometry in [('SeparationRayShape2D','length = 11.0'),('WorldBoundaryShape2D','distance = 3.0')]:
-        src=scene(kind,'type="RectangleShape2D" id="r"]\nsize = Vector2(20,20)',f'type="{kind}" id="r"]\n'+geometry)
-        build('unsupported-'+kind,src,expected='SCENE_FEATURE')
-        check(any(kind in e.get('feature','') for e in report['blocked']['unsupported-'+kind]),kind)
+        check({feature,'physics'}<=set(result['features']),kind)
+        build('disabled-'+kind,src,expected='MODULE_DISABLED',disabled=(feature,))
     src=scene('local','size = Vector2(20,20)','resource_local_to_scene = true\nsize = Vector2(20,20)')
     build('local-resource',src,expected='SCENE_FEATURE')
     # P5 supports the former negative examples. Verify success, unavailable

@@ -208,6 +208,12 @@ class GDMiniTraceGenerator final : public GDScriptByteCodeGenerator {
                 else { d["unsupported"] = true; }
                 break;
             }
+            case Variant::SIGNAL: {
+                const Signal signal = v;
+                if (signal.is_null()) { d["empty"] = true; }
+                else { d["unsupported"] = true; }
+                break;
+            }
             case Variant::STRING_NAME:
             case Variant::NODE_PATH: d["v"] = String(v); break;
             case Variant::TRANSFORM2D: {
@@ -223,7 +229,11 @@ class GDMiniTraceGenerator final : public GDScriptByteCodeGenerator {
             }
             case Variant::QUATERNION: {
                 Quaternion x = v;
-                if (!x.is_finite()) { d["unsupported"] = true; d["reason"] = "non-finite"; break; }
+                if (!x.is_finite()) {
+                    Array values;
+                    for (int i = 0; i < 4; ++i) { values.push_back(component(x[i])); }
+                    d["unsupported"] = true; d["reason"] = "non-finite"; d["special"] = values; break;
+                }
                 Array parts; parts.push_back(x.x); parts.push_back(x.y); parts.push_back(x.z); parts.push_back(x.w);
                 d["v"] = parts;
                 break;
@@ -299,6 +309,27 @@ class GDMiniTraceGenerator final : public GDScriptByteCodeGenerator {
             case Variant::VECTOR3I: {
                 const Vector3i x = v;
                 Array a; a.push_back(x.x); a.push_back(x.y); a.push_back(x.z);
+                d["v"] = a;
+                break;
+            }
+            case Variant::PLANE: {
+                const Plane plane = v;
+                Array a;
+                a.push_back(component(plane.normal.x));
+                a.push_back(component(plane.normal.y));
+                a.push_back(component(plane.normal.z));
+                a.push_back(component(plane.d));
+                d["v"] = a;
+                break;
+            }
+            case Variant::PROJECTION: {
+                const Projection projection = v;
+                Array a;
+                for (int col = 0; col < 4; ++col) {
+                    for (int row = 0; row < 4; ++row) {
+                        a.push_back(component(projection[col][row]));
+                    }
+                }
                 d["v"] = a;
                 break;
             }

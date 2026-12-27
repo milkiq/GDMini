@@ -5,6 +5,21 @@ func accepts(v):
     return v is AnimationLibrary or v is Animation
 
 func property(reader, item, key, v, loc):
+    if (key.begins_with("next/") or key=="blend_times") and reader.effective_node_type(item,loc)=="AnimationPlayer":
+        var config = {}
+        if key=="blend_times":
+            if not v is Array or v.size()%3:
+                reader.problem(loc, "expected AnimationPlayer blend triplets")
+                return true
+            if v.is_empty():
+                return true
+            config.blends = []
+            for i in range(0,v.size(),3):
+                config.blends.append([str(v[i]),str(v[i+1]),v[i+2]])
+        else:
+            config.next = [key.trim_prefix("next/"),str(v)]
+        item.props.append(["gdmini_playback",{"k":"Data","v":config}])
+        return true
     if (key != "libraries" and not key.begins_with("libraries/")) or reader.effective_node_type(item,loc) not in ["AnimationPlayer","AnimationTree"]:
         return false
     var table = v if key == "libraries" else {key.trim_prefix("libraries/"):v}
@@ -47,13 +62,20 @@ func encode(reader, v, loc):
         return ref
     spec.length = v.length
     spec.loop = v.loop_mode
+    spec.step = v.step
+    spec.markers = []
+    for marker in v.get_marker_names():
+        var color = v.get_marker_color(marker)
+        spec.markers.append([marker,v.get_marker_time(marker),[color.r,color.g,color.b,color.a]])
     spec.tracks = []
     for i in v.get_track_count():
-        if not v.track_is_enabled(i) or v.track_get_key_count(i)==0:
-            continue
         var track = {"path":str(v.track_get_path(i)),"update":0,
             "interpolation":v.track_get_interpolation_type(i),"wrap":v.track_get_interpolation_loop_wrap(i),
             "times":[],"transitions":[],"values":[],"kinds":[]}
+        if not v.track_is_enabled(i):
+            track.enabled = false
+        if v.track_is_imported(i):
+            track.imported = true
         var type = v.track_get_type(i)
         match type:
             Animation.TYPE_VALUE:

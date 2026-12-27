@@ -1,0 +1,55 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="scene"]
+
+[sub_resource type="WorldBoundaryShape2D" id="floor"]
+distance = 3.0
+
+[sub_resource type="WorldBoundaryShape2D" id="wall"]
+normal = Vector2(1, 0)
+distance = 6.0
+
+[sub_resource type="CircleShape2D" id="ball"]
+radius = 2.0
+
+[sub_resource type="RectangleShape2D" id="sensor"]
+size = Vector2(5, 4)
+
+[node name="Stage" type="Node2D"]
+script = ExtResource("scene")
+
+[node name="Floor" type="StaticBody2D" parent="."]
+position = Vector2(0, 20)
+
+[node name="Surface" type="CollisionShape2D" parent="Floor"]
+shape = SubResource("floor")
+
+[node name="Wall" type="StaticBody2D" parent="."]
+position = Vector2(-20, 0)
+collision_layer = 2
+
+[node name="Side" type="CollisionShape2D" parent="Wall"]
+shape = SubResource("wall")
+
+[node name="Actor" type="CharacterBody2D" parent="."]
+collision_layer = 4
+collision_mask = 3
+
+[node name="Ball" type="CollisionShape2D" parent="Actor"]
+shape = SubResource("ball")
+
+[node name="Zone" type="Area2D" parent="."]
+position = Vector2(0, 18)
+collision_layer = 8
+collision_mask = 3
+
+[node name="Trigger" type="CollisionShape2D" parent="Zone"]
+shape = SubResource("sensor")
+
+[node name="Half" type="Area2D" parent="."]
+position = Vector2(-20, 0)
+collision_layer = 16
+collision_mask = 8
+
+[node name="Edge" type="CollisionShape2D" parent="Half"]
+shape = SubResource("wall")

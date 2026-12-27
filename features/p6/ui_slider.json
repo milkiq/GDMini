@@ -1,0 +1,15 @@
+{
+  "id": "ui_slider",
+  "depends": ["ui_extra", "gui_focus"],
+  "types": {
+    "Slider": {
+      "abstract": true,
+      "properties": "editable scrollable tick_count ticks_on_borders ticks_position",
+      "methods": "set_ticks get_ticks get_ticks_on_borders set_ticks_on_borders get_ticks_position set_ticks_position set_editable is_editable set_scrollable is_scrollable",
+      "signals": "drag_started drag_ended"
+    },
+    "HSlider": {"constructible": true},
+    "VSlider": {"constructible": true}
+  },
+  "limits": ["Touch, mouse and keyboard. Built-in 16 px grabber, no custom icons."]
+}

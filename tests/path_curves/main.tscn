@@ -1,0 +1,23 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="1"]
+
+[sub_resource type="Curve2D" id="road"]
+bake_interval = 3.5
+_data = {
+"points": PackedVector2Array(0, 0, 15, -18, 3, 17, -12, -11, 0, 0, 48, 24, 0, 0, 0, 0, 48, 49, 0, 0, 0, 0, 6, 49)
+}
+point_count = 4
+
+[node name="Room" type="Node2D"]
+script = ExtResource("1")
+
+[node name="Road" type="Path2D" parent="."]
+position = Vector2(7, 15)
+curve = SubResource("road")
+
+[node name="Cart" type="PathFollow2D" parent="Road"]
+progress = 9.0
+h_offset = 1.0
+v_offset = 2.0
+scale = Vector2(2, 3)

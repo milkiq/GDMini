@@ -1,0 +1,32 @@
+{
+  "id":"signal_info",
+  "depends":[
+    "script_services"
+  ],
+  "types":{},
+  "members":{
+    "Object.disconnect":"signal_info",
+    "Object.is_connected":"signal_info",
+    "Object.has_connections":"signal_info",
+    "Object.get_signal_connection_list":"signal_info",
+    "Object.get_incoming_connections":"signal_info",
+    "Object.set_block_signals":"signal_info",
+    "Object.is_blocking_signals":"signal_info"
+  },
+  "builtins":{
+    "Signal.get_object":4008621732,
+    "Signal.get_object_id":3173160232,
+    "Signal.get_name":1825232092,
+    "Signal.is_null":3918633141,
+    "Signal.get_connections":4144163970,
+    "Signal.has_connections":3918633141
+  },
+  "helpers":{
+    "Signal.get_object":"signalObject",
+    "Signal.get_object_id":"signalObjectId",
+    "Signal.get_name":"signalName",
+    "Signal.is_null":"signalIsNull",
+    "Signal.get_connections":"signalConnectionsList",
+    "Signal.has_connections":"signalHasConnections"
+  }
+}

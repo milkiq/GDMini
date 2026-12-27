@@ -1,6 +1,7 @@
 // Narrow-phase contacts and swept motion powered by Planck.js (Box2D GJK/Manifold)
 // or optional @dimforge/rapier2d Wasm backend.
 import {Vector2} from './value.js'
+import {bracket,core,pairs,sweep} from './physics-sweep.js'
 import {
   ensurePlanck,getPlanckGeom,getRapierGeom,isConvex,isRapierRuntime,segmentShapes,
   type Boundary2D,type PlanckGeom
@@ -9,6 +10,8 @@ import * as P from 'planck'
 import type * as RAPIER from '@dimforge/rapier2d'
 
 declare const GDMINI_RAPIER:boolean
+declare const GDMINI_WORLD_BOUNDARY:boolean
+declare const GDMINI_SEPARATION_RAY:boolean
 
 const f=Math.fround
 const zero=new Vector2()
@@ -22,11 +25,16 @@ export function intersects(a:Range2D,b:Range2D){
 
 export function translateShape(a:Boundary2D,v:Vector2):Boundary2D{
   if(!v.x&&!v.y)return a
+  if((typeof GDMINI_WORLD_BOUNDARY==='undefined'||GDMINI_WORLD_BOUNDARY)&&'plane' in a&&a.plane){
+    const {normal:n,distance}=a.plane
+    return {...a,x:a.x+v.x,y:a.y+v.y,plane:{normal:n,distance:distance+n.x*v.x+n.y*v.y}}
+  }
   if(segmentShapes&&isConvex(a)&&a.capsule){
     const {m}=a.capsule
     a={...a,capsule:{...a.capsule,m:[m[0],m[1],m[2],m[3],f(m[4]+v.x),f(m[5]+v.y)]}}
   }
-  if(isConvex(a))return {...a,points:a.points.map(p=>p.plus(v)),x:f(a.x+v.x),y:f(a.y+v.y),
+  if('points' in a)
+    return {...a,points:a.points.map(p=>p.plus(v)),x:f(a.x+v.x),y:f(a.y+v.y),
     minX:a.minX+v.x,minY:a.minY+v.y,maxX:a.maxX+v.x,maxY:a.maxY+v.y}
   return {...a,x:f(a.x+v.x),y:f(a.y+v.y),minX:a.minX+v.x,minY:a.minY+v.y,maxX:a.maxX+v.x,maxY:a.maxY+v.y}
 }
@@ -257,12 +265,22 @@ function rapierCastMotionAt(a:Boundary2D,offsetA:Vector2,b:Boundary2D,motion:Vec
 }
 
 export function contactsAt(a:Boundary2D,offsetA:Vector2,b:Boundary2D,margin:number):Pair[]{
+  if(((typeof GDMINI_WORLD_BOUNDARY==='undefined'||GDMINI_WORLD_BOUNDARY)&&('plane' in a||'plane' in b))||
+     ((typeof GDMINI_SEPARATION_RAY==='undefined'||GDMINI_SEPARATION_RAY)&&('separation' in a||'separation' in b)))
+    return pairs(core(translateShape(a,offsetA),zero,margin),core(b)).map(hit=>[hit.a,hit.b])
   return (typeof GDMINI_RAPIER!=='undefined'?GDMINI_RAPIER:isRapierRuntime())
     ? rapierContactsAt(a,offsetA,b,margin)
     : planckContactsAt(a,offsetA,b,margin)
 }
 
 export function castMotionAt(a:Boundary2D,offsetA:Vector2,b:Boundary2D,motion:Vector2){
+  if(((typeof GDMINI_WORLD_BOUNDARY==='undefined'||GDMINI_WORLD_BOUNDARY)&&('plane' in a||'plane' in b))||
+     ((typeof GDMINI_SEPARATION_RAY==='undefined'||GDMINI_SEPARATION_RAY)&&('separation' in a||'separation' in b))){
+    const start=core(translateShape(a,offsetA)),target=core(b)
+    if(pairs(start,target).length)return {safe:0,unsafe:0}
+    const hit=sweep(start,target,motion)
+    return hit?bracket(hit.fraction,!!(start.plane||target.plane)):null
+  }
   return (typeof GDMINI_RAPIER!=='undefined'?GDMINI_RAPIER:isRapierRuntime())
     ? rapierCastMotionAt(a,offsetA,b,motion)
     : planckCastMotionAt(a,offsetA,b,motion)

@@ -1,5 +1,12 @@
 {
   "id":"paths",
-  "depends":["canvas","curves"],
-  "types":{"Path2D":{"properties":"curve","methods":"set_curve get_curve"}}
+  "depends":["canvas","curves","resource_changed","transform_2d"],
+  "types":{
+    "Path2D":{"constructible":true,"properties":"curve","methods":"set_curve get_curve"},
+    "PathFollow2D":{
+      "constructible":true,
+      "properties":"progress progress_ratio h_offset v_offset rotates cubic_interp loop",
+      "methods":"set_progress get_progress set_h_offset get_h_offset set_v_offset get_v_offset set_progress_ratio get_progress_ratio set_rotates is_rotating set_cubic_interpolation get_cubic_interpolation set_loop has_loop"
+    }
+  }
 }

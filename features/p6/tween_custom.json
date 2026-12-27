@@ -1,0 +1,7 @@
+{
+  "id":"tween_custom",
+  "depends":["tween"],
+  "members":{"PropertyTweener.set_custom_interpolator":"tween_custom"},
+  "types":{},
+  "limits":["Custom property interpolators take and return a float."]
+}

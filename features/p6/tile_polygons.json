@@ -1,0 +1,8 @@
+{
+  "id": "tile_polygons",
+  "depends": [
+    "tile_metadata",
+    "physics"
+  ],
+  "types": {}
+}

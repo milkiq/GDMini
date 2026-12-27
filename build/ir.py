@@ -4,6 +4,7 @@ Addresses in emitted IR are symbolic fields or function-local registers. No nati
 from collections import defaultdict
 from source import Unsupported,check
 from registry import symbol,accessor,DANGEROUS
+from ui_text import TEXT_CONSTRUCTORS
 from p6_script_calls import FACTS,awaitable_locals,lambda_table,metadata,signature as callback_spec,callable_op,native_call,check_arguments
 import p6_script_collections as containers
 import p6_script_bindings as services
@@ -13,22 +14,28 @@ from p6_script_resources import configured_operand,scoped_operand
 import p6_script_methods as scoped_methods
 import p6_script_reflection as reflection
 import p6_script_fields as fields
+import space_values as space
 import native_calls
+from variant_bindings import check_data_call
+from rid_defaults import empty_rid_constants
 import class_scope
 META={'write_start','set_initial_line','write_end','clear_temporaries','start_block','end_block',
       'add_local','add_temporary','is_local_dirty','pop_temporary'}
 NUMBERS={'int','float'}
 VECTORS={'Vector2','Vector2i'}
+ALL_VECTORS=VECTORS | {'Vector3','Vector3i','Vector4','Vector4i'}
 RECTS={'Rect2':'Vector2','Rect2i':'Vector2i'}
 VALUE_FIELDS={'Quaternion':'xyzw','Vector2':'xy','Vector2i':'xy','Vector3':'xyz','Vector3i':'xyz','Vector4':'xyzw','Vector4i':'xyzw','Color':'rgba'}
 VALUE_MODULES={'Quaternion':'quaternion','Vector3':'vector3_values','Vector3i':'vector3_values','Vector4':'vector4','Vector4i':'vector4','Transform2D':'transform_2d'}
+VALUE_MODULES.update(dict.fromkeys(space.WIDTH,'space_values'))
+VALUE_MODULES['Projection']='projection'
+CAST_VALUES=VALUE_FIELDS.keys() | space.WIDTH.keys()
 VARIANT_FIELDS=('x','y','z','r','g','b','a','position','size')
 def can_construct(ty,args):
     kinds=[a['type'] for a in args]
     numeric=all(k in NUMBERS for k in kinds)
     if not kinds:return ty in (*NUMBERS,'bool','String','RID',*VALUE_FIELDS,*RECTS,'Transform2D')
     if ty in VECTORS:return (len(args)==2 and numeric) or (len(args)==1 and kinds[0] in VECTORS)
-    if ty=='Quaternion':return (len(args)==4 and numeric) or kinds==['Quaternion']
     if ty in ('Vector3','Vector3i'):return (len(args)==3 and numeric) or (len(args)==1 and kinds[0] in ('Vector3','Vector3i'))
     if ty in ('Vector4','Vector4i'):return (len(args)==4 and numeric) or (len(args)==1 and kinds[0] in ('Vector4','Vector4i'))
     if ty=='Transform2D':
@@ -109,9 +116,12 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                 return dict(kind='resource',type=native,path=key)
             if ty=='Object' and 'singleton' in c:
                 single=symbol(c['singleton'],loc)
-                check(single in ('Input','InputMap','ResourceLoader','NavigationServer2D','Engine','Time','ProjectSettings','DisplayServer','TranslationServer','OS'),'SINGLETON',loc,single)
+                check(single in ('Input','InputMap','ResourceLoader','ResourceSaver','NavigationServer2D','PhysicsServer2D','Geometry2D','AudioServer','Engine','Time','ProjectSettings','DisplayServer','TranslationServer','OS','Marshalls'),'SINGLETON',loc,single)
                 reg.use(single,loc)
                 return dict(kind='singleton',name=single,type=single)
+            if c=={'t':'Signal','empty':True}:
+                reg.feature('signal_info',loc)
+                return dict(kind='nil',type='Signal')
             if c=={'t':'Callable','empty':True}:
                 reg.feature('async',loc)
                 return dict(kind='nil',type='Callable')
@@ -136,20 +146,22 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                 data=c['special']
                 check(set(c)=={'t','special','unsupported','reason'} and c['unsupported'] is True and
                       c['reason']=='non-finite' and isinstance(data,list) and
-                      len(data)=={'float':1,'Vector2':2,'Vector3':3,'Vector4':4}.get(ty) and
+                      len(data)=={'float':1,'Vector2':2,'Vector3':3,'Vector4':4,'Quaternion':4}.get(ty) and
                       any(v in ('+inf','-inf','nan') for v in data) and
                       all(v in ('+inf','-inf','nan') or type(v) in (float,int) and abs(v)<float('inf') for v in data),
                       'LITERAL',loc,ty,'unsupported non-finite encoding')
                 if ty in VALUE_MODULES:reg.feature(VALUE_MODULES[ty],loc)
                 return dict(kind='special_number',type=ty,parts=data)
-            check(not c.get('unsupported') and ty in ['Nil','int','float','String','StringName','NodePath','bool',*VALUE_FIELDS,*RECTS,'Transform2D'],'LITERAL',loc,ty)
+            check(not c.get('unsupported') and ty in ['Nil','int','float','String','StringName','NodePath','bool',*CAST_VALUES,*RECTS,'Transform2D'],'LITERAL',loc,ty)
             scalar={'String':str,'StringName':str,'NodePath':str,'bool':bool,'Nil':type(None)}.get(ty)
             if scalar:check(type(val) is scalar,'LITERAL',loc,ty)
             if ty=='float':check(type(val) in (float,int) and abs(val)<float('inf'),'LITERAL',loc,ty)
             if ty in VALUE_MODULES:reg.feature(VALUE_MODULES[ty],loc)
-            if ty in (*VALUE_FIELDS,*RECTS,'Transform2D'):
-                check(isinstance(val,list) and len(val)==(2 if ty in VECTORS else 3 if ty in ('Vector3','Vector3i') else 6 if ty=='Transform2D' else 4)
-                      and all(type(x) in (int,float) and abs(x)<float('inf') for x in val)
+            if ty in (*CAST_VALUES,*RECTS,'Transform2D'):
+                width=space.WIDTH.get(ty,2 if ty in VECTORS else 3 if ty in ('Vector3','Vector3i') else 6 if ty=='Transform2D' else 4)
+                check(isinstance(val,list) and len(val)==width
+                      and all(type(x) in (int,float) and abs(x)<float('inf') or
+                              ty in space.WIDTH and x in ('+inf','-inf','nan') for x in val)
                       and (ty not in ('Vector2i','Vector3i','Vector4i','Rect2i') or all(type(x)==int and -2**31<=x<2**31 for x in val)),
                       'LITERAL',loc,ty)
             if ty=='int':
@@ -175,6 +187,8 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
         return {'kind':'register','id':used[key],**fact,'type':refined.get(key,fact.get('type',t))}
     def truth(value):
         if value['type']=='bool':return value
+        if value['type'] in space.TYPES:
+            return space.binary(reg,'!=',value,space.construct(reg,value['type'],[],loc),loc)
         if 'Node' in reg.lineage(value['type']):
             return dict(kind='utility',name='is_instance_valid',type='bool',args=[value])
         reg.feature('collections',loc)
@@ -206,6 +220,7 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                 facts[target['id']]={'type':object_writes[event_index]}
         emit('do' if target['kind']=='nil' else 'store',dst=target,expr=value)
     enumerations,class_loads,class_constructors=class_scope.sites(events) if reg.dynamic_classes is not None else ((),(),())
+    empty_rids=empty_rid_constants(info,events)
     for index,e in enumerate(events):
         event_index=index
         op=e['op']
@@ -264,7 +279,8 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
             check(optional and not stack and prologue is None,'DEFAULT_PARAMETER',loc,name)
             prologue=body;body=[];continue
         if op=='write_assign_default_parameter':
-            dst=e['dst'];src=operand(e['src'])
+            dst=e['dst']
+            src=dict(kind='nil',type='RID') if index-1 in empty_rids else operand(e['src'])
             check(prologue is not None and optional and not stack and dst['m']=='arg'
                   and dst['i']==optional.pop(0),'DEFAULT_PARAMETER',loc,name)
             if e['use_conversion']:
@@ -314,6 +330,12 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
             key=owner+'.'+method
             module=reg.builtins[key][0]
             helper=reg.features[module]['helpers'][key]
+            if key=='Callable.create':
+                check(len(args2)==2 and args2[0]['kind']=='self' and args2[1]['kind']=='literal' and
+                      args2[1]['type'] in ('StringName','String') and symbol(args2[1]['value'],loc) in signatures,
+                      'CALLABLE_TARGET',loc,key,'a statically linked script method is required')
+                store(e['target'],dict(kind='method',type='Callable',**callback_spec(reg,path,args2[1]['value'])))
+                continue
             store(e['target'],dict(kind='static_builtin',link=link,type=ty,helper=helper,args=args2))
             continue
         if op=='write_super_call':
@@ -334,7 +356,7 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
             if e['function']=='convert':
                 a=[operand(v) for v in e['arguments']]
                 check(len(a)==2 and a[1]['type']=='int' and (a[1]['kind']!='literal' or
-                      a[1]['value'] in (1,2,3,5,6,9,10,27,28,30,31,32,33,34,35,36,37)),
+                      a[1]['value'] in (1,2,3,5,6,9,10,27,28,29,30,31,32,33,34,35,36,37,38)),
                       'VARIANT_CONVERSION',loc,'convert','unsupported constructor target')
                 reg.feature('script_convert',loc)
                 store(e['target'],dict(kind='collection',helper='gdConvert',type='Variant',args=a))
@@ -352,7 +374,10 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                 continue
             check(e['function']=='load' and len(e['arguments'])==1,'GDSCRIPT_UTILITY',loc,e['function'])
             src=operand(e['arguments'][0])
-            if e.get('resource_settings'):
+            saved=src.get('kind')=='literal' and src.get('value') in getattr(reg,'saved_slots',{})
+            if saved:
+                ty='Resource'
+            elif e.get('resource_settings'):
                 src,ty,_=configured_operand(reg,e,src,loc)
             elif reg.resource_scope and e['arguments'][0]['m'] in ('temp','local','member','arg'):
                 src=scoped_operand(reg,src,loc)
@@ -366,7 +391,7 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
             check(sig,'MISSING_METHOD',loc,'ResourceLoader.load')
             ref=reg.method(dict(name='load',signature=sig['hash'],argc=len(sig['arguments']),**{'class':'ResourceLoader'}),1,loc)
             store(e['target'],dict(kind='call',type=ty,
-                base=dict(kind='singleton',name='ResourceLoader'),name='load',link=ref,args=[src]))
+                base=dict(kind='singleton',name='ResourceSaver' if saved else 'ResourceLoader'),name='load',link=ref,args=[src]))
             continue
         # Keep compiler order. A for source runs once before the loop. The
         # statements producing a while condition run again after continue.
@@ -663,15 +688,22 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                 helper='scriptArray' if ty=='Array' else 'collectionDictionary'
                 store(e['target'],dict(kind='collection',helper=helper,type=ty,args=[src]))
                 continue
+            if ty=='RID' and src['type'] in ('Variant','RID'):
+                reg.feature('rid',loc)
+                store(e['target'],dict(kind='collection',helper='checkedRID',type=ty,args=[src]))
+                continue
             if ty=='Callable' and src['type'] in ('Variant','Callable'):
                 reg.feature('async',loc)
                 store(e['target'],dict(kind='collection',helper='checkedCallable',type=ty,args=[src],
                                        callable_copy=True,**(metadata(src,reg,path) or {})))
                 continue
-            if ty in VALUE_FIELDS and src['type'] in (ty,'Variant'):
+            if ty in CAST_VALUES and src['type'] in (ty,'Variant'):
                 if ty in VALUE_MODULES:reg.feature(VALUE_MODULES[ty],loc)
                 reg.feature('collections',loc)
                 store(e['target'],dict(kind='value_cast',type=ty,source=src))
+                continue
+            if containers.spatial_collection(ty) and e['target']['t']==ty:
+                store(e['target'],containers.check_spatial_collection(reg,ty,src,loc))
                 continue
             if ty in ('Array[Dictionary]','Array[Array]') and e['target']['t']==ty and src['type'] in (ty,'Variant'):
                 reg.feature('collections',loc)
@@ -688,9 +720,10 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                 continue
             origins=src['type'].split(',')
             check((ty in reg.classes or reg.script(ty)) and ty==e['target']['t'] and
-                  (reg.script(ty) or any(t in ('Node','Resource','AudioStreamPlayback') for t in reg.lineage(ty))) and
+                  (reg.script(ty) or any(t in ('Node','Resource','AudioStreamPlayback','Tween','Tweener',
+                                              'PacketPeer','MultiplayerAPI','WebRTCPeerConnection') for t in reg.lineage(ty))) and
                   all(t in ('Nil','Variant') or 'Object' in reg.lineage(t) for t in origins),
-                  'NATIVE_CAST',loc,str(ty),'expected a linked Node, Resource or AudioStreamPlayback class')
+                  'NATIVE_CAST',loc,str(ty),'expected a linked node, resource, playback, tween or multiplayer class')
             reg.use(reg.script(ty)['base'] if reg.script(ty) else ty,loc)
             if 'Resource' in reg.lineage(ty):reg.feature('resources',loc)
             store(e['target'],dict(kind='native_as',source=src,type=ty,nullable=True));continue
@@ -723,13 +756,18 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                     reg.feature('collections',loc)
                     helper='checkedArrays' if ty=='Array[Array]' else 'checkedDictionaries'
                     src=dict(kind='collection',helper=helper,type=ty,args=[src])
-                elif ty in VALUE_FIELDS and src['type']=='Variant':
+                elif containers.spatial_collection(ty):
+                    src=containers.check_spatial_collection(reg,ty,src,loc)
+                elif ty in CAST_VALUES and src['type']=='Variant':
                     reg.feature('collections',loc)
                     if ty in VALUE_MODULES:reg.feature(VALUE_MODULES[ty],loc)
                     src=dict(kind='value_cast',type=ty,source=src)
                 elif ty.startswith('Array[script:') and reg.script(ty[6:-1]) and src['type'] in ('Array','Variant',ty):
                     reg.feature('collections',loc)
                     src=dict(kind='object_array',type=ty,element=ty[6:-1],source=src)
+                elif ty=='RID' and src['type'] in ('Variant','RID'):
+                    reg.feature('rid',loc)
+                    src=dict(kind='collection',helper='checkedRID',type=ty,args=[src])
                 elif src['type']=='Variant' and ty in ('String','StringName','bool'):
                     reg.feature('collections',loc)
                     helper='checkedBool' if ty=='bool' else 'checkedString'
@@ -742,7 +780,7 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                     src=dict(src,type=ty)
                 elif ty==src['type']=='Callable':
                     pass
-                elif ty==src['type'] and ty in (*VALUE_FIELDS,*RECTS):
+                elif ty==src['type'] and ty in (*CAST_VALUES,*RECTS,'Transform2D'):
                     # An operation such as lerp returns Variant in ClassDB but
                     # its concrete argument types already prove a value type.
                     pass
@@ -774,6 +812,9 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                 check(a[1]['type'] in ('Variant','String','StringName'),'METHOD_SCOPE',loc,'Callable')
                 reg.feature('script_methods',loc)
                 store(dst,dict(kind='scoped_method',action='callable',type='Callable',args=a,targets=reg.dynamic_methods))
+                continue
+            if ty in space.TYPES:
+                store(dst,space.construct(reg,ty,a,loc))
                 continue
             if ty in VALUE_MODULES:reg.feature(VALUE_MODULES[ty],loc)
             if ty=='Transform2D' and len(a) in (2,4):
@@ -834,6 +875,19 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                 else:src=a[0]
                 store(dst,dict(kind='convert',type=ty,source=src))
                 continue
+            if ty=='Signal':
+                if not a:
+                    store(dst,dict(kind='nil',type='Signal'));continue
+                if len(a)==1 and a[0]['type']=='Signal':
+                    store(dst,a[0]);continue
+                check(len(a)==2 and a[1]['kind']=='literal' and a[1]['type'] in ('String','StringName'),
+                      'SIGNAL_TARGET',loc,ty,'literal signal name required')
+                owner='script:'+path if a[0]['kind']=='self' else a[0]['type']
+                key=symbol(a[1]['value'],loc)
+                arity=reg.signal(owner,key,loc)
+                store(dst,dict(kind='get',base=a[0],name=key,type='Signal',signal_arity=arity,
+                               signal_owner=owner,signal_name=key))
+                continue
             if ty=='Callable':
                 reg.feature('async',loc)
                 if not a:
@@ -853,6 +907,11 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
             store(dst,{'kind':'construct','type':ty,'args':a});continue
         if op=='write_binary_operator':
             a=operand(e['left_operand']);b=operand(e['right_operand']);operator=e['operator']
+            if a['type'] in space.TYPES or b['type'] in space.TYPES:
+                operation=space.binary(reg,operator,a,b,loc)
+                if operation:
+                    store(e['target'],operation)
+                    continue
             if operator in ('==','!=','<','>','<=','>=') and 'int' in (a['type'],b['type']):
                 # ClassDB keeps native enum names on MethodBind return types,
                 # while the compiler emits numeric literals for their values.
@@ -895,6 +954,14 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                 reg.feature('script_math',loc)
                 store(e['target'],dict(kind='collection',helper='colorProduct',type='Color',args=[a,b]))
                 continue
+            if (a['type']==b['type']=='Color' and operator in ('+','-','/') or
+                    a['type']=='Color' and b['type'] in NUMBERS and operator in ('*','/') or
+                    a['type'] in NUMBERS and b['type']=='Color' and operator=='*'):
+                reg.feature('color_math',loc)
+                left,right=(a,b) if a['type']=='Color' else (b,a)
+                store(e['target'],dict(kind='collection',type='Color',helper='colorBinary',
+                                      args=[left,right,dict(kind='literal',type='String',value=operator)]))
+                continue
             if operator=='/' and a['type']=='Vector2' and b['type'] in NUMBERS:
                 reg.feature('script_math',loc)
                 store(e['target'],dict(kind='collection',helper='vectorDivide',type='Vector2',args=[a,b]))
@@ -904,8 +971,25 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                 store(e['target'],dict(kind='collection',helper='vectorRatio' if operator=='/' else 'vectorProduct',
                                        type='Vector2',args=[a,b]))
                 continue
-            if (operator in ('+','==','!=') and containers.family(a['type'])=='Array'
-                    and containers.family(b['type'])=='Array'):
+            if a['type'] in ALL_VECTORS or b['type'] in ALL_VECTORS:
+                left,right=(b,a) if a['type'] in NUMBERS and operator=='*' else (a,b)
+                lt,rt=left['type'],right['type']
+                if lt==rt and operator in ('<','>','<=','>='):
+                    reg.feature('vector_math',loc)
+                    store(e['target'],dict(kind='collection',type='bool',helper='vecCompare',
+                        args=[left,right,dict(kind='literal',type='String',value=operator)]))
+                    continue
+                if (lt in ALL_VECTORS and (lt not in VECTORS or operator in ('/','%') or lt==rt and operator=='*')
+                        and (lt==rt and operator in ('+','-','*','/') or rt in NUMBERS and operator in ('*','/')
+                             or lt.endswith('i') and rt in ('int',lt) and operator=='%')):
+                    reg.feature('vector_math',loc)
+                    promote=lt.endswith('i') and rt=='float'
+                    store(e['target'],dict(kind='collection',type=lt[:-1] if promote else lt,helper='vecBinary',
+                        args=[left,right,dict(kind='literal',type='String',value=operator),
+                              dict(kind='literal',type='bool',value=promote)]))
+                    continue
+            if (operator in ('+','==','!=') and ((containers.family(a['type'])=='Array' and containers.family(b['type'])=='Array')
+                    or a['type']==b['type'] and a['type'] in containers.PACKED)):
                 reg.feature('collections',loc)
                 helper='arrayJoinCopy' if operator=='+' else 'arrayEquals'
                 ty=(a['type'] if a['type']==b['type'] else 'Array') if operator=='+' else 'bool'
@@ -983,7 +1067,9 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                   (operator in ('==','!=') and {a['type'],b['type']}=={'String','StringName'}) or
                   (a['type'] in VECTORS and ((b['type']==a['type'] and operator in ['+','-']) or (b['type'] in NUMBERS and operator=='*'))) or
                   (operator in ['==','!='] and a['type']==b['type'] in (*VALUE_FIELDS,*RECTS)) or
-                  (operator in ['==','!='] and (a['type']==b['type'] in ('bool','String','StringName','NodePath')
+                  (operator in ['==','!='] and (a['type']==b['type'] in ('bool','String','StringName','NodePath','RID')
+                   or {a['type'],b['type']} <= {'Nil','Signal'}
+                   or {a['type'],b['type']} <= {'Nil','Callable'}
                    or all(ty=='Nil' or 'Object' in reg.lineage(ty) for ty in (a['type'],b['type'])))),'OPERATOR',loc,a['type']+operator+b['type'])
             ty=e['target']['t']
             if operator in ('>','<','>=','<=','==','!='):ty='bool'
@@ -994,6 +1080,19 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
             store(e['target'],{'kind':'binary','left':a,'right':b,'operator':operator,'type':ty});continue
         if op=='write_unary_operator':
             a=operand(e['left_operand'])
+            if a['type'] in ('Quaternion','Plane') and e['operator'] in ('unary-','unary+'):
+                space.feature(reg,a['type'],loc)
+                helper='planeNegative' if a['type']=='Plane' else 'quaternionNegative'
+                store(e['target'],a if e['operator']=='unary+' else space.helper(a['type'],helper,a))
+                continue
+            if e['operator']=='unary-' and a['type']=='Color':
+                reg.feature('color_math',loc)
+                store(e['target'],dict(kind='collection',helper='colorNegative',type='Color',args=[a]))
+                continue
+            if e['operator']=='unary-' and a['type'] in ALL_VECTORS-VECTORS:
+                reg.feature('vector_math',loc)
+                store(e['target'],dict(kind='collection',helper='vecNegate',type=a['type'],args=[a]))
+                continue
             if e['operator']=='unary-' and a['type'] in ('Variant','Vector2','Vector2i'):
                 reg.feature('collections',loc)
                 store(e['target'],dict(kind='collection',helper='variantNegate',type=a['type'],args=[a]))
@@ -1008,6 +1107,11 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
             store(e['target'],{'kind':'unary','type':a['type'],'operator':e['operator'],'source':a});continue
         if op=='write_type_test':
             ty=e['type'];a=operand(e['source']);target=operand(e['target'])
+            if ty in space.TYPES and target['kind']=='register':
+                space.feature(reg,ty,loc)
+                if e['source']['m'] in ('arg','local'):guards[target['id']]=((e['source']['m'],e['source']['i']),ty)
+                store(e['target'],dict(kind='is',source=a,test=ty,type='bool'))
+                continue
             if index in unavailable_tests:
                 store(e['target'],dict(kind='literal',type='bool',value=False))
                 continue
@@ -1025,7 +1129,9 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                 store(e['target'],value)
                 continue
             check((reg.script(ty) or native=='InputEventScreenTouch' or native in reg.classes and
-                  ('Node' in reg.lineage(native) or 'InputEvent' in reg.lineage(native) or 'Resource' in reg.lineage(native))) and
+                  (native=='Tween' or 'Tweener' in reg.lineage(native) or 'Node' in reg.lineage(native) or
+                   'InputEvent' in reg.lineage(native) or 'Resource' in reg.lineage(native) or
+                   native=='WebRTCPeerConnection' or 'PacketPeer' in reg.lineage(native) or 'MultiplayerAPI' in reg.lineage(native))) and
                   target['kind']=='register' and (a['type'] in ('Variant','Nil') or 'Object' in reg.lineage(a['type'])),
                   'TYPE_TEST',loc,ty)
             reg.use(native,loc)
@@ -1105,9 +1211,19 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                 if write:emit('do',expr=operation)
                 else:store(e['target'],operation)
                 continue
+            if base['type'] in space.WIDTH:
+                store(e['target'],space.component(reg,base,key,operand(e['source']) if write else None,loc))
+                continue
             if base['type'] in RECTS:
-                check(not write and key in ('position','size','end'),'RECT_FIELD',loc,key)
-                store(e['target'],dict(kind='get',base=base,name=key,type=RECTS[base['type']]))
+                check(key in ('position','size','end'),'RECT_FIELD',loc,key)
+                if write:
+                    value=operand(e['source'])
+                    check(value['type']==RECTS[base['type']],'RECT_FIELD',loc,key)
+                    reg.feature('rect_math',loc)
+                    store(e['target'],dict(kind='collection',type=base['type'],helper='rectUpdate',
+                        args=[base,dict(kind='literal',type='String',value=key),value]))
+                else:
+                    store(e['target'],dict(kind='get',base=base,name=key,type=RECTS[base['type']]))
                 continue
             if base['type']=='Transform2D':
                 reg.feature('transform_2d',loc)
@@ -1117,6 +1233,17 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                     check(value['type']=='Vector2','TRANSFORM_FIELD',loc,key)
                     store(e['target'],dict(kind='component',type='Transform2D',base=base,name=key,value=value))
                 else:store(e['target'],dict(kind='get',base=base,name=key,type='Vector2'))
+                continue
+            if base['type']=='Color' and key in ('h','s','v','r8','g8','b8','a8'):
+                reg.feature('color_math',loc)
+                args2=[base,dict(kind='literal',type='String',value=key)]
+                if write:
+                    value=operand(e['source'])
+                    check(value['type'] in NUMBERS,'VECTOR_WRITE',loc,key)
+                    store(e['target'],dict(kind='collection',type='Color',helper='colorUpdate',args=args2+[value]))
+                else:
+                    store(e['target'],dict(kind='collection',type='int' if key.endswith('8') else 'float',
+                                           helper='colorField',args=args2))
                 continue
             if base['type'] in VALUE_FIELDS:
                 if base['type'] in VALUE_MODULES:reg.feature(VALUE_MODULES[base['type']],loc)
@@ -1206,12 +1333,19 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                 value=operand(e['value'] if op.endswith('member') else e['source'])
                 if base.get('type')=='Engine' and key=='physics_jitter_fix':
                     check(value['type'] in NUMBERS,'JITTER_TYPE',loc,key)
+                if base.get('type')=='Input' and key=='mouse_mode':
+                    from input_bindings import display_usage
+                    display_usage('set_mouse_mode',[value],loc)
+                if key=='action' and base.get('type') in ('TouchScreenButton','InputEventAction'):
+                    from input_bindings import written_action
+                    written_action(reg,base['type'],value,loc)
                 if targets:check(value['type']==prop_type,'SCRIPT_FIELD_TYPE',loc,key,prop_type)
                 if key=='blend_mode' and base.get('type')=='CanvasItemMaterial' and value['kind']=='literal':
                     check(value['type']=='int' and value['value'] in (0,1),'MATERIAL_MODE',loc,key,'expected MIX or ADD')
                 emit('set',base=base,name=key,value=value)
             else:
                 recorded=trace_type(e['target']['t'])
+                prop_type=trace_type(prop_type)
                 if prop_type in ('Dictionary','Array') and containers.family(recorded)==prop_type and recorded!=prop_type:
                     containers.element_types(reg,recorded,loc)
                     prop_type=recorded
@@ -1227,13 +1361,17 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                 check(all(v['type'] in NUMBERS for v in a),'CLAMP_TYPE',loc,'numeric operands required')
                 ty='float' if any(v['type']=='float' for v in a) else 'int'
             if fn=='seed':check(a[0]['type']=='int','SEED_TYPE',loc,fn)
-            if fn in ('mini','maxi','clampi','absi','signi','randi_range','posmod'):
+            if fn in ('mini','maxi','clampi','absi','signi','randi_range','posmod','nearest_po2','wrapi','error_string','type_string','rand_from_seed'):
                 if any(v['type']=='Variant' for v in a):
                     reg.feature('collections',loc)
                     a=[dict(kind='collection',helper='checkedInteger',type='int',args=[v])
                        if v['type']=='Variant' else v for v in a]
                 check(all(v['type']=='int' for v in a),'INTEGER_UTILITY',loc,fn)
-            if fn in ('sin','cos','sqrt','asin','acos','atan','atan2','exp','log','fmod','signf',
+            if fn in ('tan','tanh','sinh','cosh','asinh','acosh','atanh','snappedi','is_nan','is_inf','is_finite',
+                      'ease','step_decimals','cubic_interpolate','cubic_interpolate_in_time','cubic_interpolate_angle',
+                      'cubic_interpolate_angle_in_time','bezier_interpolate','bezier_derivative','angle_difference',
+                      'inverse_lerp','remap','rotate_toward','wrap','pingpong','randfn',
+                      'sin','cos','sqrt','asin','acos','atan','atan2','exp','log','fmod','signf',
                       'deg_to_rad','rad_to_deg','is_equal_approx','is_zero_approx','smoothstep','move_toward',
                       'fposmod','snappedf','ceilf','ceili','floorf','roundf','wrapf',
                       'abs','absf','minf','maxf','clampf','floori','roundi','lerpf','lerp_angle','randf_range','pow','min','max'):
@@ -1243,6 +1381,8 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                        if v['type']=='Variant' else v for v in a]
                 check(all(v['type'] in NUMBERS for v in a),'NUMERIC_UTILITY',loc,fn)
                 if fn=='abs':ty=a[0]['type']
+                if fn=='wrap':ty='int' if all(v['type']=='int' for v in a) else 'float'
+                if fn=='snappedi':check(a[1]['type']=='int','INTEGER_UTILITY',loc,fn)
                 if fn in ('min','max'):
                     check(len(a)>=2,'ARGC',loc,fn)
                     ty='float' if any(v['type']=='float' for v in a) else 'int'
@@ -1258,16 +1398,40 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                     reg.feature('collections',loc)
                     a[2]=dict(kind='collection',helper='collectionNumber',type='float',args=[a[2]])
                     weight='float'
+                if left==right and left in space.LERP and weight in NUMBERS:
+                    reg.feature(VALUE_MODULES[left],loc)
+                    store(e['target'],space.helper(left,space.LERP[left],*a))
+                    continue
                 check(weight in NUMBERS and (left in (*NUMBERS,'Variant') and right in (*NUMBERS,'Variant') or
                       left in ('Vector2','Color','Variant') and right in ('Vector2','Color','Variant')),'LERP_TYPE',loc,fn)
                 ty='float' if left in NUMBERS or right in NUMBERS else (left if left!='Variant' else right)
-            if fn in ('str','print','printerr','prints','print_rich','push_error','push_warning'):
-                check(all(v['type'] in ('Nil','bool','String','StringName','int','float','Variant') or
+            if fn in ('str','print','printerr','prints','print_rich','printraw','print_verbose','printt','push_error','push_warning'):
+                plain=('Nil','bool','String','StringName','NodePath','int','float')
+                if any(v['type'] in ('Callable','Signal') for v in a):
+                    reg.feature('callable_info',loc)
+                    reg.feature('native_names',loc)
+                    reg.feature('scripts',loc)
+                check(all(v['type'] in (*plain,'Variant','Callable','Signal',*CAST_VALUES,*RECTS,'Transform2D',*containers.PACKED) or
                           containers.family(v['type']) for v in a),
-                      'STRING_FORMAT',loc,fn,'scalar or linked collection required')
-            if fn=='is_instance_valid':
-                check(a[0]['type'] in ('Nil','Object','Variant','RefCounted') or 'Node' in reg.lineage(a[0]['type']) or
-                      'InputEvent' in reg.lineage(a[0]['type']) or reg.script(a[0]['type']),
+                      'STRING_FORMAT',loc,fn,'scalar, built-in value or linked collection required')
+                if any(v['type'] not in plain for v in a):reg.feature('value_text',loc)
+            if fn=='type_convert':
+                check(a[1]['type'] in ('int','Variant'),'CONVERT_TARGET',loc,fn)
+                if a[1]['kind']=='literal':
+                    tag=a[1]['value']
+                    check(type(tag)==int and 0<=tag<len(reg.variant_names) and tag!=23,
+                          'CONVERT_TARGET',loc,fn,'expected a supported Variant type')
+                    ty=reg.variant_names[tag]
+                    if ty in space.TYPES:space.feature(reg,ty,loc)
+                    if ty in containers.PACKED:reg.feature(containers.PACKED[ty].feature,loc)
+            if fn=='weakref':
+                reg.use('WeakRef',loc)
+                ty='WeakRef'
+            if fn in ('instance_from_id','is_instance_id_valid'):
+                check(a[0]['type'] in ('int','Variant'),'OBJECT_DOMAIN',loc,fn,'an instance ID is required')
+            if fn in ('is_instance_valid','weakref'):
+                check(a[0]['type'] in ('Nil','Object','Variant','RefCounted') or 'Object' in reg.lineage(a[0]['type']) or
+                      reg.script(a[0]['type']),
                       'OBJECT_DOMAIN',loc,fn,'tracked runtime objects or null required')
             store(e['target'],dict(kind='utility',type=ty,name=fn,args=a))
             continue
@@ -1301,6 +1465,15 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                 axis=dict(kind='collection',helper='checkedInteger',type='int',args=[axis])
             emit('do',expr=dict(kind='collection',type='Nil',helper=packed.write,args=[base,axis,item]))
             continue
+        if op=='write_set' and operand(e['target'])['type'] in ('Basis','Quaternion','Projection'):
+            store(e['target'],space.component(reg,operand(e['target']),operand(e['index']),operand(e['source']),loc))
+            continue
+        if op=='write_set' and operand(e['target'])['type'] in ('Vector2i','Vector4','Vector4i'):
+            item=operand(e['source']);axis=operand(e['index']);base=operand(e['target'])
+            check(axis['type'] in ('int','Variant') and item['type'] in (*NUMBERS,'Variant'),'VECTOR_INDEX',loc,base['type'])
+            reg.feature('vector_math',loc)
+            store(e['target'],dict(kind='collection',helper='vecSet',type=base['type'],args=[base,axis,item]))
+            continue
         if op=='write_set' and operand(e['target'])['type'] in ('Vector3','Vector3i'):
             item=operand(e['source']);axis=operand(e['index']);base=operand(e['target'])
             check(axis['type'] in ('int','Variant') and item['type'] in (*NUMBERS,'Variant'),'VECTOR_INDEX',loc,base['type'])
@@ -1315,6 +1488,9 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
             continue
         if op=='write_get':
             base=operand(e['source']);index=operand(e['index']);kind=base['type']
+            if kind in ('Basis','Projection'):
+                store(e['target'],space.component(reg,base,index,None,loc))
+                continue
             if kind=='Variant' and index['type'] in (*containers.KEYS,'Variant'):
                 reg.feature('collections',loc)
                 store(e['target'],dict(kind='collection',helper='variantElement',type='Variant',args=[base,index]))
@@ -1405,7 +1581,7 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                     e['function_name'] in s['methods'] for s in reg.scripts.values()):
                 narrow='Node'
                 resolved=native_call(reg,narrow,e['function_name'],loc)
-            if proven=='Variant' and e['function_name'] in ('tween_property','tween_callback','tween_method','parallel','chain','set_ease','set_trans','kill','is_running') and not any(
+            if proven=='Variant' and e['function_name'] in ('tween_property','tween_callback','tween_method','tween_interval','tween_subtween','tween_await','parallel','chain','set_parallel','set_ease','set_trans','kill','is_running','custom_step','has_tweeners','get_total_elapsed_time','get_loops_left') and not any(
                     e['function_name'] in s['methods'] for s in reg.scripts.values()):
                 narrow='Tween'
                 resolved=native_call(reg,narrow,e['function_name'],loc)
@@ -1470,11 +1646,12 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                       and reg.native[native_name].get('is_instantiable') and not e['arguments'],
                       'NATIVE_CONSTRUCTOR',loc,str(native_name),'requires a statically linked zero-argument constructor')
                 reg.use(native_name,loc)
+                if native_name in ('Animation','AnimationLibrary'):reg.feature('timeline_events',loc)
                 if native_name=='Expression':
                     check(reg.script_metadata,'METADATA_SCOPE',loc,'Expression','declare scriptMetadata and finite fields and methods')
                     reg.metadata_sites.add(loc+'::Expression')
                 value=dict(kind='new_native',type=native_name)
-                if native_name=='Button':value['constructor_script']=path
+                if native_name in TEXT_CONSTRUCTORS:value['constructor_script']=path
                 store(e['target'],value)
                 continue
             base=operand(e['base'])
@@ -1508,7 +1685,7 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                     if helper:
                         reg.feature('collections',loc)
                         a[n]=dict(kind='collection',type=formal,helper=helper,args=[a[n]])
-                    elif formal in VALUE_FIELDS:
+                    elif formal in CAST_VALUES:
                         reg.feature('collections',loc)
                         if formal in VALUE_MODULES:reg.feature(VALUE_MODULES[formal],loc)
                         a[n]=dict(kind='value_cast',type=formal,source=a[n])
@@ -1549,37 +1726,62 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                 base=dict(kind='collection',helper='collectionVector',type='Vector2',args=[base])
             if base['type']=='Callable':
                 check(e.get('type','Callable')=='Callable','BUILTIN_METHOD',loc,'Callable.'+str(method))
-                store(e['target'],callable_op(reg,path,base,method,a,loc,awaited,e['target']['m']!='nil'))
+                call=callable_op(reg,path,base,method,a,loc,awaited,e['target']['m']!='nil')
+                if method=='bindv' and metadata(base,reg,path):
+                    array=a[0]
+                    if (array['kind']=='register' and body and body[-1].get('dst',{}).get('id')==array['id']
+                            and body[-1]['expr']['kind']=='array'):
+                        array=body[-1]['expr']
+                    if array['kind'] in ('array','constant_collection'):
+                        bound=callable_op(reg,path,base,'bind',array['args'],loc,False,True)
+                        call.update(metadata(bound,reg,path))
+                store(e['target'],call)
+                continue
+            if base['type']=='Signal' and 'Signal.'+method in reg.features['signal_info']['builtins']:
+                link,ty=reg.builtin('Signal',method,a,loc)
+                helper=reg.features['signal_info']['helpers']['Signal.'+method]
+                store(e['target'],dict(kind='call',base=base,name=method,link=link,type=ty,helper=helper,args=a))
                 continue
             collection=containers.family(base['type'])
             if collection and (collection,method)!=('Array','size'):
                 check(e.get('type',collection)==collection,'BUILTIN_METHOD',loc,method)
-                if collection=='Array' and method in ('map','filter','any','all','reduce'):
+                if collection=='Array' and method in ('map','filter','any','all','reduce','find_custom','rfind_custom'):
                     meta=metadata(a[0],reg,path) if a else None
                     expected=2 if method=='reduce' else 1
                     check(meta and len(meta['callable_params'])==expected,
                           'ARRAY_CALLABLE',loc,method,'matching callback arity required')
-                if collection=='Array' and method=='sort_custom':
-                    meta=metadata(a[0],reg,path) if len(a)==1 else None
+                if collection=='Array' and method in ('sort_custom','bsearch_custom'):
+                    fn=0 if method=='sort_custom' else 1
+                    meta=metadata(a[fn],reg,path) if len(a)>fn else None
                     check(meta and len(meta['callable_params'])==2 and not meta['callable_suspends'] and
                           meta['callable_result'] in ('bool','Variant'),'SORT_CALLABLE',loc,method)
                 store(e['target'],containers.method_call(reg,base,method,a,loc))
                 continue
-            if base['kind']=='singleton' and base['type']=='NavigationServer2D':
-                # Godot's concrete server is named GodotNavigationServer2D. The
-                # recorder identifies its singleton by pointer equality. Bind
-                # against the public interface, never against the method alone.
+            if base['kind']=='singleton' and base['type'] in ('NavigationServer2D','PhysicsServer2D','Geometry2D'):
+                # The recorder identifies concrete servers by pointer equality.
+                # Bind against the public interface and its exact signature.
                 owner=base['type']
                 signature=reg.methods.get((owner,method))
                 check(signature,'MISSING_METHOD',loc,owner+'.'+method)
                 desc={'class':owner,'name':method,'signature':signature['hash'],'argc':len(signature.get('arguments',[]))}
                 link=reg.method(desc,len(a),loc)
                 for v,arg in zip(a,signature.get('arguments',[])):
-                    check(v['type']==arg['type'],'NAVIGATION_ARG',loc,method,arg['name']+' requires '+arg['type'])
-                store(e['target'],dict(kind='call',base=base,name=method,link=link,args=a,type=signature.get('return_value',{}).get('type','Nil')))
+                    expected=arg['type']
+                    if owner in ('PhysicsServer2D','Geometry2D'):
+                        actual=v['type']
+                        check(expected=='Variant' or actual in (expected,'Variant') or
+                              (actual=='int' and (expected=='float' or expected.startswith('enum::'))) or
+                              (expected=='PackedVector2Array' and containers.family(actual)=='Array') or
+                              (actual=='Nil' and arg.get('default_value')=='null'),
+                              'PHYSICS_ARG' if owner=='PhysicsServer2D' else 'GEOMETRY_ARG',
+                              loc,method,arg['name']+' requires '+expected)
+                    else:check(v['type']==expected,'NAVIGATION_ARG',loc,method,arg['name']+' requires '+expected)
+                result_type=trace_type(signature.get('return_value',{}).get('type','Nil'))
+                if result_type.startswith('enum::'):result_type='int'
+                store(e['target'],dict(kind='call',base=base,name=method,link=link,args=a,type=result_type))
                 continue
             if collection or (op=='write_call_builtin_type' and base['type']!='Signal') or (
-                    base['type'] in ('Vector2','Vector2i','String','StringName','NodePath','Color',*containers.PACKED,'Rect2','Transform2D') and base['type']+'.'+method in reg.builtins):
+                    base['type'] in (*CAST_VALUES,*RECTS,'String','StringName','NodePath',*containers.PACKED,'Transform2D') and base['type']+'.'+method in reg.builtins):
                 ty=base['type']
                 if ty.startswith('Array['):ty='Array'
                 check(e.get('type',ty)==ty,'BUILTIN_METHOD',loc,ty+'.'+method)
@@ -1595,9 +1797,10 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                         if helper and a[n]['type']=='Variant':
                             reg.feature('collections',loc)
                             a[n]=dict(kind='collection',type=formal['type'],helper=helper,args=[a[n]])
-                if key=='String.join' and len(a)==1 and containers.family(a[0]['type'])=='Array':
+                if key in ('String.join','StringName.join') and len(a)==1 and containers.family(a[0]['type'])=='Array':
                     reg.feature('packed_strings',loc)
                     a=[dict(kind='collection',type='PackedStringArray',helper='packedStrings',args=a)]
+                check_data_call(ty,method,a,loc)
                 link,ty=reg.builtin(ty,method,a,loc)
                 call=dict(kind='call',base=base,name=method,link=link,args=a,type=ty)
                 helper=reg.features[reg.builtins[key][0]].get('helpers',{}).get(key)
@@ -1628,12 +1831,13 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                     continue
             check('signal_arity' in base and method in ('connect','disconnect','emit','is_connected'),
                   'DYNAMIC_CALL',loc,str(method),'only statically resolved signal operations are enabled')
-            call=dict(kind='call',base=base,name=method,link='Signal.'+method,args=a)
+            link,ty=reg.builtin('Signal',method,a,loc)
+            call=dict(kind='call',base=base,name=method,link=link,type=ty,args=a)
             if method=='emit':
                 check(len(a)==base['signal_arity'] or base['signal_arity']==0,'SIGNAL_ARGS',loc,method)
             else:
                 check(len(a)==1 or (method=='connect' and len(a)==2 and a[1]['kind']=='literal'
-                    and a[1]['type']=='int' and 0<=a[1]['value']<=7),'CONNECTION_FLAGS',loc,method)
+                    and a[1]['type']=='int' and 0<=a[1]['value']<=15),'CONNECTION_FLAGS',loc,method)
                 handler=a[0].get('callable_name')
                 meta=metadata(a[0],reg,path)
                 check(meta and (method!='connect' or len(meta['callable_params'])==base['signal_arity'] or base['signal_arity']==0),
@@ -1655,6 +1859,7 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                 base={'kind':'self','type':info['base']};link='self.'+method
             else:
                 desc=e['method'];method=desc['name'];base=operand(e['base'])
+                check_data_call(desc['class'],method,a,loc)
                 guard_receiver(base,method)
                 if narrow:base=dict(kind='convert',type=narrow,source=base)
                 if desc['class']=='Object' and method in ('get','set') and services.parameter_owner(reg,base):
@@ -1678,7 +1883,30 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                 link=reg.method(desc,len(a),loc)
                 check(desc['class'] in reg.lineage(base['type']),'RECEIVER',loc,base['type']+'.'+method)
                 owner=desc['class']
+                if owner in ('ZIPReader','ZIPPacker') and method=='open':
+                    from compression_bindings import archive_call
+                    archive_call(reg,owner,a,loc,body,extra)
+                if owner=='ConfigFile' and method in ('load','save'):
+                    from audio_storage_bindings import user_prefix
+                    from p6_script_resources import data_path
+                    a[0]=native_calls.file_operand(a[0],body)
+                    if not user_prefix(a[0],body):
+                        check(method=='load','FILE_MODE',loc,'ConfigFile.save','write under user://')
+                        if a[0]['kind']=='literal':
+                            data_path(a[0]['value'],loc)
+                            extra['link_file']=True
+                        else:
+                            check((reg.resource_scope or {}).get('dataFiles'),'FILE_SCOPE',loc,'ConfigFile.load')
+                            extra['declared_config']=True
                 if (owner,method)==('Texture2D','get_size'):extra['helper']='textureSize'
+                if owner=='Image':
+                    from image_files import image_arguments
+                    image_arguments(method,a,loc)
+                if owner=='RichTextLabel':
+                    if method=='push_paragraph':
+                        check(len(a)==1,'UI_BBCODE',loc,method,'only alignment is supported')
+                    if method=='push_font_size' and a and a[0]['kind']=='literal':
+                        check(type(a[0]['value']) is int and 1<=a[0]['value']<=128,'FONT_SIZE',loc,method)
                 if (owner,method)==('Font','get_string_size'):extra['helper']='fontStringSize'
                 if (owner,method)==('CanvasItem','draw_rect') and len(a)>=5:reg.feature('custom_paint',loc)
                 if owner=='Node' and method=='move_child':
@@ -1697,11 +1925,12 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                 if resolved:
                     extra['type']=trace_type(reg.methods[owner,method].get('return_value',{}).get('type','Nil'))
                 if owner in ('Engine','ProjectSettings'):
-                    if (owner=='ProjectSettings' and method in ('get_setting','has_setting') and a and
+                    if (owner=='ProjectSettings' and method in ('get_setting','has_setting','get_setting_with_override',
+                            'get_setting_with_override_and_custom_features') and a and
                             a[0]['kind']=='literal' and a[0]['type'] in ('String','StringName') and
                             a[0]['value'] in reg.missing_settings and a[0]['value'] not in services.SETTINGS):
                         value=(dict(kind='literal',type='bool',value=False) if method=='has_setting' else
-                               a[1] if len(a)>1 else dict(kind='nil',type='Nil'))
+                               a[1] if method=='get_setting' and len(a)>1 else dict(kind='nil',type='Nil'))
                         store(e['target'],value)
                         continue
                     if owner=='ProjectSettings' and (path,name) in reg.setting_wrappers:
@@ -1714,8 +1943,11 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                 if owner=='RegEx' and method=='search':extra.update(type='RegExMatch',nullable=True)
                 if owner=='RegEx' and method=='search_all':extra['type']='Array[RegExMatch]'
                 if owner=='DisplayServer':
-                    check(not a or a[0]['kind']=='literal' and a[0]['type']=='int' and a[0]['value']==0,
-                          'DISPLAY_WINDOW',loc,method,'main window only')
+                    from input_bindings import display_usage
+                    display_usage(method,a,loc)
+                if owner in ('TouchScreenButton','InputEventAction') and method=='set_action':
+                    from input_bindings import written_action
+                    written_action(reg,owner,a[0],loc)
                 if owner=='GDScript' and method=='new':
                     check(base['kind']=='script_ref' and
                           e['target']['t'] in ('Variant','script:'+base['path']),
@@ -1735,7 +1967,8 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                     extra['type']='script:'+base['path']
                 if owner=='Object' and method=='get_script':
                     extra['type']='GDScript'
-                if owner=='Object' and method in ('set_deferred','has_method','connect','emit_signal'):
+                if owner=='Object' and method in ('set_deferred','has_method','connect','emit_signal','disconnect',
+                                                  'is_connected','has_connections','get_signal_connection_list'):
                     if (method=='has_method' and a[0]['kind']=='literal' and a[0]['type'] in ('String','StringName')
                             and absent_method(reg,a[0]['value'])):
                         symbol(a[0]['value'],loc)
@@ -1745,6 +1978,9 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                     base=services.service(reg,path,base,method,a,loc,extra)
                 if owner=='Object' and method in ('set_meta','get_meta','has_meta','remove_meta'):
                     check(a[0]['type'] in ('String','StringName'),'METADATA_KEY',loc,method)
+                if owner=='Theme' and 'theme_item' in method and a and a[0]['kind']=='literal':
+                    check(a[0]['value'] in (0,1,3,5),'UI_THEME',loc,method,
+                          'expected color, constant, font size or style box category')
                 if owner=='Node' and method=='duplicate':
                     check(not a or a[0]['kind']=='literal' and a[0]['type']=='int' and a[0]['value'] in (7,15),
                           'NODE_DUPLICATE_FLAGS',loc,method,'expected constant 7 or 15')
@@ -1754,61 +1990,41 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                     if native in reg.classes:
                         check(supported(native),'NODE_DUPLICATE_TYPE',loc,native,'unsupported storage profile')
                 if owner=='Resource' and method=='duplicate':
-                    check((base['kind']=='self' or reg.script(base['type']) or base['type'] in ('ShaderMaterial','CanvasItemMaterial','Material','Resource')) and
-                          (not a or a[0]['kind']=='literal' and a[0]['value'] is False),
-                          'RESOURCE_DUPLICATE',loc,method,'shallow scripted or material resource only')
+                    if base['type'] in ('Image','StyleBox','StyleBoxFlat','StyleBoxEmpty','ButtonGroup','Theme','LabelSettings'):
+                        extra['type']=base['type']
+                    elif base['type'] in ('Animation','AnimationLibrary'):
+                        check(not a or a[0]['kind']=='literal' and a[0]['value'] is False,
+                              'RESOURCE_DUPLICATE',loc,method,'expected shallow animation duplication')
+                        reg.feature('timeline_events',loc)
+                        extra['type']=base['type']
+                    elif (base['kind']=='self' or reg.script(base['type'])) and a:
+                        if a[0]['kind']!='literal' or a[0]['value'] is not False:
+                            reg.feature('deep_copy',loc)
+                    else:
+                        check((base['kind']=='self' or reg.script(base['type']) or base['type'] in ('ShaderMaterial','CanvasItemMaterial','Material','Resource')) and
+                              (not a or a[0]['kind']=='literal' and a[0]['value'] is False),
+                              'RESOURCE_DUPLICATE',loc,method,'expected Image, shallow scripted or material resource')
                 if owner=='CanvasItemMaterial' and method=='set_blend_mode' and a[0]['kind']=='literal':
                     check(a[0]['type']=='int' and a[0]['value'] in (0,1),'MATERIAL_MODE',loc,method,'expected MIX or ADD')
-                if owner=='Tween' and method=='tween_property':
-                    from animations import property_type
-                    target,key,end,duration=a
-                    check(key['kind']=='literal' and key['type'] in ('NodePath','String','StringName'),
-                          'TWEEN_PATH',loc,method,'static property path required')
-                    receiver='script:'+path if target['kind']=='self' else target['type']
-                    expected=property_type(reg,receiver,key['value'],loc)
-                    check(expected in ('float','bool','Vector2','Color') and
-                          (end['type']==expected or expected=='float' and end['type']=='int'),
-                          'TWEEN_TYPE',loc,key['value'],expected)
-                if owner=='Tween' and method=='tween_callback':
-                    meta=metadata(a[0],reg,path)
-                    check(meta and meta.get('callable_min_params',len(meta['callable_params']))==0,
-                          'TWEEN_CALLBACK',loc,method)
-                    if 'callable_params' in a[0]:extra['signal_target']=meta['callable_name']
-                if owner=='Tween' and method=='tween_method':
-                    callback,start_value,end_value,duration=a
-                    meta=metadata(callback,reg,path)
-                    check(meta and len(meta['callable_params'])==1,'TWEEN_CALLBACK',loc,method)
-                    start_type,end_type=start_value['type'],end_value['type']
-                    numeric=start_type in NUMBERS and end_type in NUMBERS
-                    check(numeric or start_type==end_type and start_type in ('Vector2','Color'),
-                          'TWEEN_TYPE',loc,method,start_type+' -> '+end_type)
-                    formal=meta['callable_params'][0]
-                    check(formal=='Variant' or formal==start_type==end_type or numeric and formal=='float',
-                          'TWEEN_CALLBACK',loc,method,formal)
-                    check(duration['type'] in NUMBERS and
-                          (duration['kind']!='literal' or duration['value']>=0),'TWEEN_DURATION',loc,method)
-                    extra['signal_target']=meta['callable_name']
+                if owner=='Tween' or owner.endswith('Tweener'):
+                    from tween_bindings import link_call
+                    link_call(reg,path,owner,method,a,loc,extra)
                 if owner=='SceneTree' and method=='create_timer':
                     check(a[0]['type'] in NUMBERS and all(v['type']=='bool' for v in a[1:]),
                           'TIMER_ARGUMENT',loc,method,'time in seconds followed by bool flags')
-                if owner in ('Tween','PropertyTweener','MethodTweener') and method in (
-                        'set_trans','set_ease','set_process_mode','set_pause_mode'):
-                    allowed={'set_trans':range(12),'set_ease':(0,1,2,3),'set_process_mode':(0,1),
-                             'set_pause_mode':(0,1,2)}
-                    check(a[0]['kind']=='literal' and a[0]['type']=='int' and a[0]['value'] in allowed[method],
-                          'TWEEN_OPTION',loc,method,'unsupported or dynamic mode')
-                if owner=='Tween' and method=='set_ignore_time_scale':
-                    check(not a or a[0]['type']=='bool','TWEEN_OPTION',loc,method,'bool expected')
-                if owner=='AnimationPlayer' and method in ('play','play_backwards') and len(a)>1:
-                    check(a[1]['kind']=='literal' and a[1]['type'] in NUMBERS and a[1]['value']<=0,
-                          'ANIMATION_BLEND',loc,method,'cross-fades are not enabled')
+                if owner in ('Animation','AnimationPlayer','AnimationMixer'):
+                    from animations import check_call
+                    check_call(reg,owner,method,a,loc)
                 if owner=='PackedScene' and method=='instantiate':
                     check(not a or (a[0]['kind']=='literal' and a[0]['value']==0),'EDIT_STATE',loc,method)
                     if base['kind']=='resource' and base['path'] in reg.scene_roots:
                         root=reg.scene_roots[base['path']]
                         if root!='Node':
                             extra.update(type=root,node_type=root)
-                if owner=='ResourceLoader':
+                if (owner=='ResourceLoader' and method in ('load','exists','has_cached','get_cached_ref','get_resource_type','get_dependencies')
+                        and a and a[0].get('kind')=='literal' and a[0].get('value') in getattr(reg,'saved_slots',{})):
+                    base=dict(kind='singleton',name='ResourceSaver',type='ResourceSaver')
+                elif owner=='ResourceLoader':
                     paths=None
                     if method=='load':
                         check(len(a)<3 or (a[2]['kind']=='literal' and a[2]['value']==1),'CACHE_MODE',loc,method)
@@ -1833,45 +2049,24 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                             else:
                                 for key in paths or [reg.aliases.get(a[0]['value'],a[0]['value'])]:
                                     check(a[1]['value'] in reg.lineage(reg.scene_types.get(key,'')),'RESOURCE_HINT',loc,key,a[1]['value'])
-                if owner=='Input' and method in ('is_physical_key_pressed','is_key_pressed','is_mouse_button_pressed'):
-                    check(len(a)==1 and a[0]['type']=='int','PHYSICAL_KEY',loc,method)
-                elif owner=='InputEvent' and method in ('is_action_pressed','is_action_released','is_action'):
-                    key=a[0]
-                    check(key['type'] in ('String','StringName'),'ACTION_LITERAL',loc,method)
-                    check(all(v['type']=='bool' for v in a[1:]),'EVENT_FLAGS',loc,method)
-                    if key['kind']=='literal':
-                        check(key['value'] in reg.actions,'UNKNOWN_ACTION',loc,key['value'])
-                        reg.actions_used.add(key['value'])
-                    else:
-                        check(reg.actions,'UNKNOWN_ACTION',loc,'no project actions')
-                        reg.actions_used.update(reg.actions)
-                elif owner in ('Input','InputMap') and method!='vibrate_handheld':
-                    for key in a[:2 if method=='get_axis' else 1]:
-                        if method in ('get_action_strength','has_action') and key['kind']!='literal' and key['type'] in ('String','StringName'):
-                            check(reg.actions,'UNKNOWN_ACTION',loc,'no project actions')
-                            reg.actions_used.update(reg.actions)
-                            continue
-                        check(key['kind']=='literal' and key['type'] in ('String','StringName'),'ACTION_LITERAL',loc,method)
-                        if owner=='Input':
-                            check(key['value'] in reg.actions,'UNKNOWN_ACTION',loc,key['value'])
-                        reg.actions_used.add(key['value'])
-                    if method not in ('get_axis','action_press') and len(a)>1:
-                        check(a[1]['kind']=='literal' and a[1]['value'] is False,'EXACT_MATCH',loc,method)
+                if owner in ('Input','InputMap') or owner=='InputEvent' and method in (
+                        'is_action_pressed','is_action_released','is_action','get_action_strength'):
+                    from input_bindings import action_usage
+                    action_usage(reg,owner,method,a,loc,extra)
                 if (desc['class'],method)==('Object','call_deferred'):
                     check(base['kind']=='self' and a[0]['kind']=='literal' and a[0]['type'] in ('String','StringName')
                         and a[0]['value'] in info['methods'] and signatures.get(a[0]['value'])==len(a)-1,
                         'DEFERRED_TARGET',loc,method,'constant own script method with known arguments required')
                     extra['deferred_target']=a[0]['value']
                 if desc['class']=='Node' and method in ('add_child','get_child','get_child_count'):
-                    ordinary=0 if method=='get_child_count' else 1
                     if method=='add_child' and narrow=='Node':
                         check(a[0]['type']=='Variant' or 'Node' in reg.lineage(a[0]['type']),'NODE_MODE',loc,method)
                         if a[0]['type']=='Variant':a[0]=dict(kind='convert',type='Node',source=a[0])
                     if method=='add_child' and len(a)>1:
                         check(a[1]['kind']=='literal' and type(a[1]['value']) is bool,'NODE_MODE',loc,method)
-                        ordinary=2
-                    check(all(v['kind']=='literal' and v['value'] in (False,0) for v in a[ordinary:]),
-                          'NODE_MODE',loc,method,'only ordinary non-internal children are supported')
+                        if len(a)>2:
+                            check(a[2]['kind']=='literal' and a[2]['value'] in (0,1,2),
+                                  'NODE_MODE',loc,method,'expected a constant internal child mode')
                 if method in ('get_node','get_node_or_null'):
                     if (reg.closed_program and a and a[0]['kind']=='arg' and a[0]['type']=='NodePath' and
                             (method=='get_node_or_null' or index in path_guards)):
@@ -1970,6 +2165,8 @@ def normalize(scripts,rows,reg,issues):
             if 'global_name' in info:out[path]['global_name']=info['global_name']
             if info.get('static_vars'):out[path]['static_vars']=info['static_vars']
             if info['base']=='Resource':out[path]['storage']=info['exports']
+            for tag in ('tool','abstract'):
+                if info.get(tag):out[path][tag]=True
             if info['base']=='RefCounted' and signatures.get('_init'):
                 out[path]['initializer_args']=signatures['_init']
                 if required_args:out[path]['initializer_required']=required_args

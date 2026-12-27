@@ -30,12 +30,21 @@
     "scu_limit=6",
     "module_tilemap_enabled=yes",
     "module_navigation_2d_enabled=yes",
-    "module_interactive_music_enabled=yes"
+    "module_interactive_music_enabled=yes",
+    "module_websocket_enabled=yes",
+    "module_zip_enabled=yes",
+    "module_jsonrpc_enabled=yes",
+    "module_gridmap_enabled=yes",
+    "module_navigation_3d_enabled=yes",
+    "module_multiplayer_enabled=yes",
+    "module_csg_enabled=yes",
+    "module_webrtc_enabled=yes",
+    "module_meshoptimizer_enabled=yes"
   ],
   "recorder_methods": 89,
   "binaries": {
-    "godot.windows.template_debug.x86_64.console.exe": "20603f3107b0463a8072f275d3f03343432e33ef151a03a7500874ff12a4c18f",
-    "godot.windows.template_debug.x86_64.exe": "02da09c76b091f0d7173544edb77229433b2fefc8d765a7b7556680738730058"
+    "godot.windows.template_debug.x86_64.console.exe": "aecdf1be37e35304b8a4626232d4b6f246bece10a101541a061d5f24f7e44500",
+    "godot.windows.template_debug.x86_64.exe": "a587597f292b9b1bea80f6a9a92ceb04fc90ba64daee06d0fc0f6c098083e5c6"
   },
   "editor": {
     "Godot_v4.8-stable_win64.exe": "8c7728414c31641c0ce9411dc0e00f2f06915890d7fbf94e63b6592379ee491c",
@@ -60,5 +69,12 @@
   "api_name": "Godot Engine v4.8.stable.official",
   "protocol": 6,
   "python_zstandard": "0.25.0",
-  "recorder_dir": "recorders/4.8-p6-v6-spatial"
+  "recorder_dir": "recorders/4.8-p6-v6-web-projection",
+  "legacy_recorder": {
+    "recorder_dir": "recorders/4.8-p6-v6-spatial",
+    "binaries": {
+      "godot.windows.template_debug.x86_64.console.exe": "20603f3107b0463a8072f275d3f03343432e33ef151a03a7500874ff12a4c18f",
+      "godot.windows.template_debug.x86_64.exe": "02da09c76b091f0d7173544edb77229433b2fefc8d765a7b7556680738730058"
+    }
+  }
 }

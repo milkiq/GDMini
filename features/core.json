@@ -14,6 +14,6 @@
   "limits":[
     "Named non-internal children, default process group",
     "call_deferred requires a constant own script method and known arity",
-    "Signals accept plain, persistent, deferred and one-shot connections"
+    "Signals accept plain, persistent, deferred, reference-counted and one-shot connections"
   ]
 }

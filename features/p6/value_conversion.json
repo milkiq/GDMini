@@ -1,0 +1,7 @@
+{
+  "id":"value_conversion",
+  "depends":["value_text"],
+  "types":{},
+  "utilities":{"is_same":1409423524,"type_convert":2453062746},
+  "limits":["Only data conversions for linked types. Object conversions never construct a new object."]
+}

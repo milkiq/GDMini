@@ -1,0 +1,13 @@
+{
+  "id":"concave_segments",
+  "depends":["segment_shapes"],
+  "members":{
+    "CollisionPolygon2D.build_mode":"concave_segments",
+    "CollisionPolygon2D.set_build_mode":"concave_segments",
+    "CollisionPolygon2D.get_build_mode":"concave_segments"
+  },
+  "types":{
+    "ConcavePolygonShape2D":{"constructible":true,"properties":"segments","methods":"set_segments get_segments"}
+  },
+  "limits":["Pairs of distinct segment endpoints. No filled interior. Prefer static or animated level geometry."]
+}

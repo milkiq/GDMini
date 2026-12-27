@@ -3,8 +3,8 @@ import {alive,defer} from './object.js'
 import {Resource} from './resource.js'
 import {Color,Vector2} from './value.js'
 import {type MotionValue,type PropertyChannel} from './property.js'
-import {Animation,isPoseTrack,keyAt,sample} from './animation.js'
-import {AnimationMixer,AnimationPlayer,bindAnimationProperty,dispatchAnimationEvents,mixLibraries} from './animation-player.js'
+import {Animation,isLiveTrack,isPoseTrack,sample} from './animation.js'
+import {AnimationMixer,AnimationPlayer,bindAnimationProperty,crossed,dispatchAnimationEvents,fadeCapture,mixLibraries,refreshTracks} from './animation-player.js'
 
 type Kind='Animation'|'Blend2'|'Blend3'|'Add2'|'Add3'|'TimeScale'|'OneShot'
 export interface BlendNode {
@@ -87,9 +87,15 @@ function zeroLike(value:MotionValue):MotionValue{
  * zero difference, even if every branch omits the property for one sample. */
 class Accumulator {
   current:MotionValue=null
+  discrete=false
+  continuous=false
   constructor(readonly channel:PropertyChannel,readonly base:MotionValue,readonly round:boolean){}
-  reset(){this.current=typeof this.base==='boolean'?Number(this.base):this.base}
+  reset(){
+    this.current=typeof this.base==='boolean'?Number(this.base):this.base
+    this.discrete=false;this.continuous=false
+  }
   add(v:MotionValue,w:number){
+    this.continuous=true
     const b=this.base,x=this.current
     if(typeof x==='number'&&(typeof v==='number'||typeof v==='boolean'))
       this.current=x+(Number(v)-Number(b))*w
@@ -120,6 +126,17 @@ export class AnimationTree extends AnimationMixer {
   #root:Node|null=null
   #samples:Sample[]=[]
   #processing=false
+  constructor(...libraries:ConstructorParameters<typeof AnimationMixer>){
+    super(...libraries)
+    this.deterministic=true
+    this.callback_mode_discrete=2
+  }
+  [refreshTracks](){
+    this.#root=null
+    this.#pose.clear()
+    this.#tracks.clear()
+    this.#epoch++
+  }
   get tree_root(){return this.#graph}
   set tree_root(graph:AnimationNodeBlendTree|null){
     if(graph!==null&&!(graph instanceof AnimationNodeBlendTree))throw TypeError('Expected a BlendTree')
@@ -181,11 +198,8 @@ export class AnimationTree extends AnimationMixer {
     this.#params.set(path,value)
   }
   #reset(){
-    this.#epoch++
     this.#start=true
-    this.#root=null
-    this.#pose.clear()
-    this.#tracks.clear()
+    this[refreshTracks]()
   }
   #setup(){
     this.#reset()
@@ -196,7 +210,7 @@ export class AnimationTree extends AnimationMixer {
     this.root_node=this.get_path_to(player.get_node(player.root_node),true)
   }
   [entered](){this.#setup()}
-  [leaving](){this.#reset()}
+  [leaving](){this.__clearPlayback();this.#reset()}
   [internalActive](physics:boolean){
     return this.active&&this.#graph!==null&&this.callback_mode_process===(physics?0:1)
   }
@@ -205,9 +219,10 @@ export class AnimationTree extends AnimationMixer {
   #bind(root:Node){
     this.#tracks.clear()
     this.#pose.clear()
-    const reset=new Map(this.get_animation('RESET')?.tracks.filter(isPoseTrack).map(t=>[t.path,t.values[0]]))
+    const reset=new Map(this.get_animation('RESET')?.tracks.filter(t=>isLiveTrack(t)&&isPoseTrack(t)).map(t=>[t.path,t.values[0]]))
     for(const name of this.get_animation_list()){
       for(const track of this.get_animation(name)!.tracks){
+        if(!isLiveTrack(track))continue
         const key=track.path
         this.#tracks.add(key)
         if(!isPoseTrack(track)||this.#pose.has(key))continue
@@ -357,30 +372,45 @@ export class AnimationTree extends AnimationMixer {
     try{
       this.#step(this.#states.get(graph.output)!,delta,start,1)
       for(const slot of this.#pose.values())slot.reset()
+      const capture=this[fadeCapture](delta),scale=capture?1-capture.weight:1
+      const totals=new Map<string,number>()
+      if(!this.deterministic){
+        for(const {clip,weights} of this.#samples)for(const track of clip.tracks){
+          if(!isLiveTrack(track)||!isPoseTrack(track))continue
+          const key=track.path
+          totals.set(key,(totals.get(key)??0)+weightAt(weights,key)*scale)
+        }
+        if(capture)for(const key of capture.values.keys())totals.set(key,(totals.get(key)??0)+capture.weight)
+      }
+      const normalized=(key:string,value:number)=>this.deterministic?value:value/(totals.get(key)||1)
       for(const {clip,weights,from,to,seek,wrapped,backward} of this.#samples){
         for(const track of clip.tracks){
-          if(!isPoseTrack(track))continue
-          const w=weightAt(weights,track.path)
+          if(!isLiveTrack(track)||!isPoseTrack(track))continue
+          const w=normalized(track.path,weightAt(weights,track.path)*scale)
           if(!used(w))continue
-          let value:MotionValue
-          if(track.update===1&&backward){
-            let i=keyAt(track,to)
-            if(i<0||track.times[i]<to-1e-7)i++
-            if(i>=track.values.length)continue
-            value=track.values[i]
-          }else value=sample(track,to)
-          this.#pose.get(track.path)!.add(value,w)
+          const slot=this.#pose.get(track.path)!
+          if(track.update===1&&this.callback_mode_discrete!==2){
+            crossed(track,from,to,{initial:seek,backwards:backward,wrapped},i=>{
+              slot.discrete=true;slot.channel.write(track.values[i])
+            })
+          }else slot.add(sample(track,to,track.update===1&&backward)??slot.base,w)
+          if(epoch!==this.#epoch)return
         }
         dispatchAnimationEvents(root,clip,from,to,{
+          nested:this.__nested,owner:this,
           backwards:backward,wrapped,initial:seek,immediate:this.callback_mode_method===1,
-          valid:()=>epoch===this.#epoch,include:path=>used(weightAt(weights,path))
+          valid:()=>epoch===this.#epoch,include:path=>used(weightAt(weights,path)*scale)
         })
         if(epoch!==this.#epoch)return
       }
+      if(capture)for(const [key,value] of capture.values)
+        this.#pose.get(key)?.add(value,normalized(key,capture.weight))
       for(const slot of this.#pose.values()){
+        if(slot.discrete&&this.callback_mode_discrete===0||!slot.continuous&&(!this.deterministic||this.callback_mode_discrete!==2))continue
         slot.write()
         if(epoch!==this.#epoch)return
       }
+      this.mixer_applied.emit()
     }finally{
       this.#samples.length=0
       this.#processing=false

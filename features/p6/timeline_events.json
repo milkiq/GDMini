@@ -1,9 +1,9 @@
 {
   "id":"timeline_events",
-  "depends":["timeline"],
+  "depends":["timeline","resource_changed"],
   "types":{},
   "limits":[
-    "P6 adds Bezier, method, audio and animation tracks. Shared textures, audio resources, nil and strings are discrete. Dynamic key editing and arbitrary Variant arguments are unsupported.",
-    "Events are dispatched on crossing, or on exact keys during initial play and explicit seek. No audio blending or weighted method dispatch."
+    "2D value, Bezier, method, audio and animation tracks can be created and edited. Texture, audio, null and text values use discrete or nearest playback.",
+    "Events use crossed keys, exact initial keys and directional seeks. No audio cross-fading, compressed tracks, 3D transforms or arbitrary Variant method arguments."
   ]
 }

@@ -46,7 +46,7 @@ def rejected(raw, events):
         if label == 'wrong-owner':
             nodes['./Wall']['type'] = 'Node2D'
         elif label == 'segments':
-            shape.append(['build_mode', 1])
+            shape.append(['build_mode', 2])
         elif label == 'shape-index':
             poly['pieces'][0][1] = 9000
         elif label == 'bad-shape':

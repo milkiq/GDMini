@@ -1,12 +1,25 @@
-import {Control,invalidateMinSize,offsetChanged} from './control.js'
+import {Control,displayText,invalidateMinSize,layoutWidth,offsetChanged,translationChanged} from './control.js'
 import {Color,Vector2,Vector2i} from './value.js'
-import {GDObject} from './object.js'
+import {GDObject,watchDispose} from './object.js'
 import {Resource} from './resource.js'
-import {Transform2D,compose} from './affine.js'
-import {alignment, fontLineHeight, paintRun, shape, type TextStyle, type FontRun, type RGBA, type CharFxCallback} from './font.js'
+import {Transform2D,bounds,compose} from './affine.js'
+import {drawBox,type FlatBox} from './ui-box.js'
+import {LabelSettings,resolveLabel,paintLabelLayers,type LabelFonts} from './ui-label-settings.js'
+import {layoutLabel,trimLabel,type LabelRow} from './ui-label-flow.js'
+import {alignment,fontLineHeight,hostFont,paintRun,shape,type TextStyle,type FontRun,type FontData,
+  type RGBA,type CharFxCallback} from './font.js'
+import {checkSize,decoration,rgba,richSpans,type RichCommand,type RichEffect,type RichRole,type RichSpan} from './ui-rich.js'
 import type {Affine, DrawCommand} from './ports.js'
 
-type LabelStyle = TextStyle & {line_spacing?:number; paragraph_spacing?:number}
+type LabelStyle = TextStyle & {
+  normal?:FlatBox;focus?:FlatBox
+  labelFonts?:LabelFonts;layers?:Parameters<typeof paintLabelLayers>[0]
+  line_spacing?:number;paragraph_spacing?:number
+  underline_alpha?:number;strikethrough_alpha?:number
+  richFonts?:Readonly<Record<string,FontData>>
+  richSizes?:Partial<Record<RichRole,number>>
+  bold_font_size?:number;italics_font_size?:number;bold_italics_font_size?:number;mono_font_size?:number
+}
 
 export class CharFXTransform extends GDObject {
   transform=new Transform2D()
@@ -55,8 +68,10 @@ export class RichTextEffect extends Resource {
   _process_custom_fx(_char_fx:CharFXTransform):boolean{return true}
 }
 
-export class Label extends Control {
-  #style:LabelStyle={}
+const labelStyle=/* @__PURE__ */Symbol('effective label style')
+class PlainLabel extends Control {
+  #style:LabelStyle={};
+  [labelStyle]():LabelStyle{return this.#style}
   get gdmini_ui(){return this.#style}
   set gdmini_ui(v:LabelStyle){
     this.#style=v
@@ -67,8 +82,9 @@ export class Label extends Control {
   #horizontal=0
   #vertical=0
   #cache?:{style:LabelStyle; runs:FontRun[]; minimum:Vector2; stride:number}
-  constructor(){
+  constructor(style:LabelStyle={}){
     super()
+    this.#style=style
     this.mouse_filter=2
     this.size_flags_vertical=4
   }
@@ -87,13 +103,14 @@ export class Label extends Control {
   get_horizontal_alignment(){return this.horizontal_alignment}
   set_vertical_alignment(v:number){this.vertical_alignment=v}
   get_vertical_alignment(){return this.vertical_alignment}
-  get_rendered_font_size(){return this.gdmini_ui.font_size??this.gdmini_ui.font?.size??16}
-  get_line_height(_line=-1){return fontLineHeight(this.gdmini_ui.font,this.gdmini_ui.font_size)}
+  get_rendered_font_size(){const s=this[labelStyle]();return s.font_size??s.font?.size??16}
+  get_line_height(_line=-1){const s=this[labelStyle]();return fontLineHeight(s.font,s.font_size)}
   get_line_count(){return this.#layout().runs.length}
+  override [translationChanged](){this.#cache=undefined;this[invalidateMinSize]()}
   #layout(){
-    const style=this.gdmini_ui
+    const style=this[labelStyle]()
     if(this.#cache?.style===style)return this.#cache
-    const runs=this.text.split('\n').map(text=>shape(style.font,text,style.font_size))
+    const runs=displayText(this,this.text).split('\n').map(text=>shape(style.font,text,style.font_size))
     const h=this.get_line_height()
     const stride=h+(style.line_spacing??3)+(style.paragraph_spacing??0)
     const minimum=new Vector2(runs.reduce((width,run)=>Math.max(width,run[0]),1),h+(runs.length-1)*stride)
@@ -120,105 +137,284 @@ export class Label extends Control {
   }
 }
 
-type ActiveEffect =
-  | {kind:'wave';env:Map<unknown,unknown>;startChar:number}
-  | {kind:'custom';name:string;effect:RichTextEffect;env:Map<unknown,unknown>;startChar:number}
-type Span={text:string;color:RGBA;bgcolor?:RGBA;effects:readonly ActiveEffect[]}
-type RichPiece=Span&{x:number;run:FontRun;start:number}
-type RichLine={pieces:RichPiece[];width:number}
-
-function parseHexColor(raw:string):RGBA|null{
-  const hex=raw.startsWith('#')?raw.slice(1):raw
-  if(!/^[0-9a-f]{6}([0-9a-f]{2})?$/i.test(hex))return null
-  const value=hex.padEnd(8,'f')
-  const channel=(i:number)=>Number.parseInt(value.slice(i,i+2),16)/255
-  return [channel(0),channel(2),channel(4),channel(6)]
+type ActiveEffect=RichEffect<RichTextEffect>
+type Span=RichSpan<RichTextEffect>
+declare const GDMINI_UI_LABEL_LAYOUT:boolean
+declare const GDMINI_UI_LABEL_SETTINGS:boolean
+declare const GDMINI_UI_LABEL_BOX:boolean
+declare const GDMINI_GUI_FOCUS:boolean
+const noMargins=[0,0,0,0] as const
+function paintLabelBackground(owner:Control,style:LabelStyle,m:Affine,out:DrawCommand[],size:Vector2){
+  if(typeof GDMINI_UI_LABEL_BOX==='undefined'||GDMINI_UI_LABEL_BOX){
+    if(style.normal)drawBox(out,m,size,style.normal)
+    if(style.focus&&(typeof GDMINI_GUI_FOCUS==='undefined'||GDMINI_GUI_FOCUS)&&owner.has_focus(true))
+      drawBox(out,m,size,style.focus)
+  }
 }
 
-function parseEffectEnv(rest:string):Map<unknown,unknown>{
-  const env=new Map<unknown,unknown>()
-  for(const m of rest.matchAll(/([A-Za-z_][A-Za-z0-9_]*)=([^\s]*)/g)){
-    const key=m[1],raw=m[2]
-    if(raw===''){env.set(key,true);continue}
-    if(raw==='true'){env.set(key,true);continue}
-    if(raw==='false'){env.set(key,false);continue}
-    const num=Number(raw)
-    env.set(key,Number.isFinite(num)?num:raw.replace(/^["']|["']$/g,''))
+class WrappingLabel extends PlainLabel {
+  #wrap=0
+  #trim=192
+  #clip=false
+  #overrun=0
+  #ellipsis='…'
+  #uppercase=false
+  #skip=0
+  #maximum=-1
+  #count=-1
+  #behavior=0
+  #ratio=1
+  #render?:{width:number;rows:LabelRow[];style:LabelStyle;height:number;gap:number;paragraph:number}
+  #dirty(){this.#render=undefined;this[invalidateMinSize]()}
+  override get text(){return super.text}
+  override set text(value:string){
+    if(value===super.text)return
+    this.#render=undefined
+    super.text=value
+    if(this.#ratio<1)this.#count=Math.trunc(Math.fround(this.get_total_character_count()*this.#ratio))
   }
-  return env
-}
-
-function parseSpans(text:string,enabled:boolean,color:RGBA,customEffects:readonly RichTextEffect[]):Span[]{
-  if(!enabled)return [{text,color,effects:[]}]
-  const byName=new Map<string,RichTextEffect>()
-  for(const e of customEffects){
-    if(e&&typeof e.bbcode==='string'&&e.bbcode)byName.set(e.bbcode,e)
+  override [offsetChanged](){if(this.#wrap)this.#dirty()}
+  override [translationChanged](){this.#render=undefined;super[translationChanged]()}
+  get autowrap_mode(){return this.#wrap}
+  set autowrap_mode(v:number){
+    if(!Number.isInteger(v)||v<0||v>3)throw RangeError('Unsupported wrapping mode')
+    if(v!==this.#wrap){this.#wrap=v;this.#dirty()}
   }
-  const result:Span[]=[]
-  const colors:RGBA[]=[color]
-  const bgcolors:(RGBA|undefined)[]=[undefined]
-  const effects:ActiveEffect[]=[]
-  let start=0,plainLen=0
-  function add(chunk:string){
-    if(!chunk)return
-    result.push({text:chunk,color:colors[colors.length-1],bgcolor:bgcolors[bgcolors.length-1],effects:effects.slice()})
-    plainLen+=Array.from(chunk).length
+  set_autowrap_mode(v:number){this.autowrap_mode=v}
+  get_autowrap_mode(){return this.#wrap}
+  get autowrap_trim_flags(){return this.#trim}
+  set autowrap_trim_flags(v:number){this.#trim=v&192;this.#dirty()}
+  set_autowrap_trim_flags(v:number){this.autowrap_trim_flags=v}
+  get_autowrap_trim_flags(){return this.#trim}
+  get clip_text(){return this.#clip}
+  set clip_text(v:boolean){if(v!==this.#clip){this.#clip=v;this[invalidateMinSize]()}}
+  set_clip_text(v:boolean){this.clip_text=v}
+  is_clipping_text(){return this.#clip}
+  get uppercase(){return this.#uppercase}
+  set uppercase(v:boolean){if(v!==this.#uppercase){this.#uppercase=v;this.#dirty()}}
+  set_uppercase(v:boolean){this.uppercase=v}
+  is_uppercase(){return this.#uppercase}
+  get text_overrun_behavior(){return this.#overrun}
+  set text_overrun_behavior(v:number){
+    if(!Number.isInteger(v)||v<0||v>6)throw RangeError('Unsupported text overrun mode')
+    if(v!==this.#overrun){this.#overrun=v;this[invalidateMinSize]()}
   }
-  for(const match of text.matchAll(/\[([^\[\]]+)\]/g)){
-    add(text.slice(start,match.index))
-    const token=match[1].trim()
-    if(token.startsWith('color=')){
-      const parsed=parseHexColor(token.slice(6))
-      if(!parsed)throw Error('Unsupported BBCode '+token)
-      colors.push(parsed)
-    }else if(token==='/color'){
-      if(colors.length>1)colors.pop()
-    }else if(token.startsWith('bgcolor=')){
-      const parsed=parseHexColor(token.slice(8))
-      if(!parsed)throw Error('Unsupported BBCode '+token)
-      bgcolors.push(parsed)
-    }else if(token==='/bgcolor'){
-      if(bgcolors.length>1)bgcolors.pop()
-    }else if(token==='lb'||token==='rb'){
-      add(token==='lb'?'[':']')
-    }else if(token==='wave'||token.startsWith('wave ')){
-      effects.push({kind:'wave',env:parseEffectEnv(token.slice(4)),startChar:plainLen})
-    }else if(token==='/wave'){
-      for(let i=effects.length-1;i>=0;i--)if(effects[i].kind==='wave'){effects.splice(i,1);break}
-    }else if(token.startsWith('/')){
-      const closeName=token.slice(1)
-      if(byName.has(closeName)){
-        for(let i=effects.length-1;i>=0;i--){
-          const eff=effects[i]
-          if(eff.kind==='custom'&&eff.name===closeName){effects.splice(i,1);break}
-        }
-      }else throw Error('Unsupported BBCode '+token)
-    }else{
-      const sp=token.indexOf(' ')
-      const tagName=sp<0?token:token.slice(0,sp)
-      const effect=byName.get(tagName)
-      if(effect){
-        effects.push({kind:'custom',name:tagName,effect,env:parseEffectEnv(sp<0?'':token.slice(sp+1)),startChar:plainLen})
-      }else throw Error('Unsupported BBCode '+token)
+  set_text_overrun_behavior(v:number){this.text_overrun_behavior=v}
+  get_text_overrun_behavior(){return this.#overrun}
+  get ellipsis_char(){return this.#ellipsis}
+  set ellipsis_char(v:string){this.#ellipsis=Array.from(v)[0]??''}
+  set_ellipsis_char(v:string){this.ellipsis_char=v}
+  get_ellipsis_char(){return this.#ellipsis}
+  get lines_skipped(){return this.#skip}
+  set lines_skipped(v:number){if(v>=0){this.#skip=Math.trunc(v);this[invalidateMinSize]()}}
+  set_lines_skipped(v:number){this.lines_skipped=v}
+  get_lines_skipped(){return this.#skip}
+  get max_lines_visible(){return this.#maximum}
+  set max_lines_visible(v:number){this.#maximum=Math.trunc(v);this[invalidateMinSize]()}
+  set_max_lines_visible(v:number){this.max_lines_visible=v}
+  get_max_lines_visible(){return this.#maximum}
+  get visible_characters(){return this.#count}
+  set visible_characters(v:number){
+    v=Math.trunc(v)
+    if(v===this.#count)return
+    this.#count=v
+    const n=this.get_total_character_count()
+    this.#ratio=v===-1||!n?1:Math.fround(v/n)
+    if(this.#behavior===0)this.#dirty()
+  }
+  set_visible_characters(v:number){this.visible_characters=v}
+  get_visible_characters(){return this.#count}
+  get visible_ratio(){return this.#ratio}
+  set visible_ratio(v:number){
+    v=Math.fround(v)
+    if(v===this.#ratio)return
+    this.#ratio=Math.min(1,Math.max(0,v))
+    this.#count=v>=1?-1:Math.trunc(Math.fround(this.get_total_character_count()*this.#ratio))
+    if(this.#behavior===0)this.#dirty()
+  }
+  set_visible_ratio(v:number){this.visible_ratio=v}
+  get_visible_ratio(){return this.#ratio}
+  get visible_characters_behavior(){return this.#behavior}
+  set visible_characters_behavior(v:number){
+    if(!Number.isInteger(v)||v<0||v>4)throw RangeError('Unsupported character visibility mode')
+    if(v!==this.#behavior){this.#behavior=v;this.#dirty()}
+  }
+  set_visible_characters_behavior(v:number){this.visible_characters_behavior=v}
+  get_visible_characters_behavior(){return this.#behavior}
+  get_total_character_count(){return Array.from(displayText(this,this.text)).length}
+  #flow(width:number){
+    const style=this[labelStyle]()
+    const [l,,r]=style.normal?.margins??noMargins
+    width=this.#wrap?Math.trunc(width-l-r):0
+    if(this.#render?.width===width&&this.#render.style===style)return this.#render
+    let text=displayText(this,this.text)
+    if(this.#uppercase)text=text.toUpperCase()
+    if(!this.#behavior&&this.#count>=0)text=Array.from(text).slice(0,this.#count).join('')
+    const rows=layoutLabel(text,style,width,this.#wrap,this.#trim)
+    return this.#render={width,rows,style,height:this.get_line_height(),gap:style.line_spacing??3,paragraph:style.paragraph_spacing??0}
+  }
+  #shown(width:number,available=Infinity){
+    const data=this.#flow(width),{rows,height,gap,paragraph}=data
+    const limit=this.#maximum<0?rows.length:Math.min(rows.length,this.#skip+this.#maximum)
+    let total=0,end=this.#skip
+    while(end<limit){
+      const extra=end>this.#skip?gap+(rows[end-1].paragraph===rows[end].paragraph?0:paragraph):0
+      if(total+height+extra>Math.ceil(available))break
+      total+=height+extra
+      end++
     }
-    start=match.index!+match[0].length
+    return {...data,total,end}
   }
-  add(text.slice(start))
-  return result
+  override get_line_count(){return this.is_inside_tree()?this.#flow(this.size.x).rows.length:1}
+  get_visible_line_count(){
+    const [,t,,b]=this[labelStyle]().normal?.margins??noMargins
+    return this.#shown(this.size.x,this.size.y-t-b).end-this.#skip
+  }
+  override get_minimum_size(){
+    const {rows,total,height,gap,style}=this.#shown(this.#wrap?this[layoutWidth]():0)
+    const [l,t,r,b]=style.normal?.margins??noMargins
+    const clipped=this.#clip||this.#overrun!==0
+    const w=this.#wrap||clipped?1:rows.reduce((w,row)=>Math.max(w,row.run[0]),this.text?0:1)
+    let h=Math.max(total,height)
+    if(this.#wrap&&clipped)h=!this.#clip&&this.#maximum>0?Math.min(h,(height+gap)*this.#maximum):1
+    return new Vector2(w+l+r,h+t+b)
+  }
+  override drawCommands(m:Affine,out:DrawCommand[]){
+    const size=this.size,style=this[labelStyle]()
+    const [l,t,r,b]=style.normal?.margins??noMargins
+    const width=Math.max(0,size.x-l-r),available=size.y-t-b
+    const {rows,total,end,height,gap,paragraph}=this.#shown(size.x,available)
+    paintLabelBackground(this,style,m,out,size)
+    const begin=out.length
+    let y=t+Math.trunc((available-total)*this.vertical_alignment/2)
+    const outline=style.outline_size??style.font?.outlineSize??0
+    const glyphMode=this.#behavior>=2&&this.#count>=0
+    const glyphCount=glyphMode?rows.slice(this.#skip,end).reduce((n,row)=>n+row.run[2].length,0):0
+    const glyphLimit=Math.trunc(Math.fround(glyphCount*this.#ratio))
+    let written=0
+    for(let i=this.#skip;i<end;i++){
+      const row=rows[i]
+      if(i>this.#skip&&row.paragraph!==rows[i-1].paragraph)y+=paragraph
+      const count=this.#behavior===1&&this.#count>=0?this.#count-row.start:Infinity
+      let run=trimLabel(row,style,width,this.#overrun,this.#ellipsis,!!this.#wrap&&i+1===end&&end<rows.length)
+      const x=l+Math.trunc((width-run[0])*this.horizontal_alignment/2)
+      if(glyphMode){
+        const glyphs=run[2].filter((_,j)=>this.#behavior===4?written+j>=glyphCount-glyphLimit:written+j<glyphLimit)
+        written+=run[2].length
+        run=[run[0],run[1],glyphs]
+      }
+      if((typeof GDMINI_UI_LABEL_SETTINGS==='undefined'||GDMINI_UI_LABEL_SETTINGS)&&style.layers){
+        paintLabelLayers(style.layers,out,m,style.font!,run,x,y,count,style.font_size!)
+      }else{
+        const shadow=style.font_shadow_color
+        if(shadow&&shadow[3]>0)paintRun(out,m,style.font,run,x+(style.shadow_offset_x??1),y+(style.shadow_offset_y??1),shadow,false,count,style.font_size)
+        if(style.font?.outline||style.font?.dynamic&&outline>0)
+          paintRun(out,m,style.font,run,x,y,style.font_outline_color??[0,0,0,1],true,count,style.font_size,outline)
+      }
+      paintRun(out,m,style.font,run,x,y,style.font_color??[1,1,1,1],false,count,style.font_size)
+      y+=height+gap
+    }
+    if(this.#clip){
+      const clip=bounds(m,size)
+      for(let i=begin;i<out.length;i++)out[i].clip=clip
+    }
+  }
 }
+class SettingsLabel extends WrappingLabel {
+  #settings:LabelSettings|null=null
+  #cacheSettings?:{source:LabelStyle;resolved:LabelStyle}
+  #watched=false
+  #measuredSize?:number
+  #pending=false
+  readonly #refresh=()=>{
+    this.#cacheSettings=undefined
+    this[invalidateMinSize]()
+    if(this.is_inside_tree()&&!this.#pending){
+      this.#pending=true
+      this.get_tree().defer(()=>{
+        this.#pending=false
+        if(this.is_inside_tree())this.get_combined_minimum_size()
+      })
+    }
+  }
+  get label_settings(){return this.#settings}
+  set label_settings(s:LabelSettings|null){
+    if(this.#settings===s)return
+    if(!this.#watched){
+      watchDispose(this,()=>this.#settings?.changed.disconnect(this.#refresh))
+      this.#watched=true
+    }
+    this.#settings?.changed.disconnect(this.#refresh)
+    this.#settings=s
+    s?.changed.connect(this.#refresh)
+    this.#refresh()
+  }
+  set_label_settings(s:LabelSettings|null){this.label_settings=s}
+  get_label_settings(){return this.label_settings}
+  override get_rendered_font_size(){return this.#measuredSize??super.get_rendered_font_size()}
+  override get_minimum_size(){
+    const min=super.get_minimum_size()
+    this.#measuredSize=super.get_rendered_font_size()
+    return min
+  }
+  override [labelStyle](){
+    const source=super[labelStyle]()
+    if(!this.#settings)return source
+    if(this.#cacheSettings?.source!==source)this.#cacheSettings={source,resolved:this.#settings[resolveLabel](source)}
+    return this.#cacheSettings.resolved
+  }
+}
+const LabelBase=(typeof GDMINI_UI_LABEL_SETTINGS==='undefined'||GDMINI_UI_LABEL_SETTINGS?SettingsLabel:
+  typeof GDMINI_UI_LABEL_LAYOUT==='undefined'||GDMINI_UI_LABEL_LAYOUT||
+  typeof GDMINI_UI_LABEL_BOX==='undefined'||GDMINI_UI_LABEL_BOX?WrappingLabel:PlainLabel) as typeof SettingsLabel
+export class Label extends LabelBase {}
 
-type RichLayout={lines:RichLine[];width:number;height:number;stride:number;lineHeight:number}
+type Face={font:FontData;scale:number;ascent:number;height:number;synthetic:boolean}
+type RichPiece=Span&{x:number;run:FontRun;start:number;face:Face}
+type RichLine={
+  pieces:RichPiece[];width:number;ascent:number;height:number;align?:number
+  start:number;paragraph:number;top:number
+}
+type RichLayout={lines:RichLine[];width:number;height:number;paragraphs:number[];length:number}
+
+function faceFor(style:LabelStyle,span:Span,marker=false):Face{
+  const role=span.role??'normal',base=style.font??hostFont
+  // Godot 4.8 shapes default-font text at the normal size. A role's own
+  // theme size applies to the paragraph's terminating zero-width marker.
+  const key=(role+'_font_size') as 'bold_font_size'|'italics_font_size'|'bold_italics_font_size'|'mono_font_size'
+  const size=span.size??(marker&&role!=='normal'?style[key]??style.richSizes?.[role]??16:style.font_size??base.size)
+  const variants=style.richFonts
+  const exact=variants?.[role+'@'+size]
+  const fallback=variants?.[role+'@'+base.size]
+  const font=exact??fallback??variants?.['normal@'+size]??base
+  // Unobserved runtime sizes reuse the nearest role atlas. Script constants
+  // and authored markup are baked at their own size with Godot TextServer.
+  const scale=size/font.size
+  return {font,scale,height:fontLineHeight(font,size),ascent:Math.round(font.ascent*scale),
+    synthetic:role!=='normal'&&role!=='mono'&&!exact&&!fallback}
+}
+function shapeFace(face:Face,text:string):FontRun{
+  const run=shape(face.font,text)
+  if(face.scale===1)return run
+  const width=run[1]*face.scale
+  return [Math.ceil(width),width,run[2]]
+}
+function metrics(line:RichLine,face:Face){
+  const descent=Math.max(line.height-line.ascent,face.height-face.ascent)
+  line.ascent=Math.max(line.ascent,face.ascent)
+  line.height=line.ascent+descent
+}
 
 // A separator consumed by a soft break must not move the line's alignment
 // origin or participate in justification.
-function trimBreakSpaces(line:RichLine,style:LabelStyle){
+function trimBreakSpaces(line:RichLine){
   const pieces=line.pieces
   while(pieces.length){
     const last=pieces[pieces.length-1],text=last.text.trimEnd()
     if(!text){pieces.pop();continue}
     if(last.text!==text){
       last.text=text
-      last.run=shape(style.font,text,style.font_size)
+      last.run=shapeFace(last.face,text)
     }
     line.width=Math.ceil(last.x+last.run[1])
     return
@@ -226,7 +422,7 @@ function trimBreakSpaces(line:RichLine,style:LabelStyle){
   line.width=0
 }
 
-function justifyLine(line:RichLine,width:number,style:LabelStyle){
+function justifyLine(line:RichLine,width:number){
   const pieces=line.pieces
   const last=pieces[pieces.length-1]
   if(!last)return
@@ -236,8 +432,8 @@ function justifyLine(line:RichLine,width:number,style:LabelStyle){
   if(!gaps)return
   if(width<advance){
     // Unwrapped lines may tighten spaces down to one tenth of the font size.
-    const size=style.font_size??style.font?.size??16
-    width=Math.max(width,advance+gaps*(size*.1-shape(style.font,' ',style.font_size)[1]))
+    const size=last.face.font.size*last.face.scale
+    width=Math.max(width,advance+gaps*(size*.1-shapeFace(last.face,' ')[1]))
   }
   const space=(width-advance)/gaps
   // Spread the space across the whole line, including BBCode boundaries.
@@ -255,76 +451,111 @@ function justifyLine(line:RichLine,width:number,style:LabelStyle){
     if(!extra)continue
     const [,length,glyphs]=piece.run
     piece.run=[Math.ceil(length+extra),length+extra,glyphs.map(([id,x,y,end,adv],i)=>
-      [id,x+(offsets[end===undefined?i:end-1]??0),y,end,adv])]
+      [id,x+(offsets[end===undefined?i:end-1]??0)/piece.face.scale,y,end,adv])]
     shift+=extra
   }
   line.width=Math.ceil(width)
 }
 
-function flow(spans:Span[],style:LabelStyle,mode:number,limit:number,fillWidth:number):RichLayout{
-  const lines:RichLine[]=[]
-  let cursor=0,line:RichLine,characters=0,paragraph=0
-  // The default justification flags skip a wrapped paragraph's last line
-  // but still justify a paragraph containing just one line.
-  function endParagraph(){
-    if(fillWidth>0&&lines.length===paragraph+1)justifyLine(line,fillWidth,style)
-    paragraph=lines.length
+function flow(spans:Span[],style:LabelStyle,mode:number,width:number,defaultAlign:number):RichLayout{
+  const limit=mode&&width>0?width:Infinity
+  const lines:RichLine[]=[],paragraphs=[0]
+  let cursor=0,line:RichLine,characters=0
+  function justify(){
+    if((line.align??defaultAlign)===3&&width>0)justifyLine(line,width)
   }
-  function next(){
-    line={width:0,pieces:[]}
+  function finish(){
+    const last=line.pieces[line.pieces.length-1]
+    if(last?.role)metrics(line,faceFor(style,last,true))
+  }
+  function next(paragraph:boolean,align?:number){
+    if(paragraph){
+      // Skip the last line of a wrapped paragraph, but justify a paragraph
+      // with just one line as required by Godot's default flags.
+      if(lines.length===paragraphs[paragraphs.length-1]+1)justify()
+      paragraphs.push(lines.length)
+    }
+    line={width:0,height:0,ascent:0,top:0,align,pieces:[],start:characters,paragraph:paragraphs.length-1}
     cursor=0
     lines.push(line)
+    return line
   }
-  function put(text:string,color:RGBA,bgcolor:RGBA|undefined,effects:readonly ActiveEffect[],split:boolean){
-    const run=shape(style.font,text,style.font_size)
+  function put(text:string,span:Span,face:Face,split:boolean){
+    const run=shapeFace(face,text)
     if(split&&run[0]>limit){
-      for(const ch of text)put(ch,color,bgcolor,effects,false)
+      for(const ch of text)put(ch,span,face,false)
       return
     }
     if(cursor&&cursor+run[1]>limit){
-      trimBreakSpaces(line,style)
-      if(fillWidth>0)justifyLine(line,fillWidth,style)
-      next()
+      trimBreakSpaces(line)
+      justify()
+      next(false,line.align)
     }
     const start=characters
     characters+=Array.from(text).length
-    if(!cursor&&lines.length>1&&/^\s+$/.test(text))return
-    line.pieces.push({x:cursor,text,run,color,bgcolor,effects,start})
+    if(!cursor&&lines.length>1&&/^\s+$/.test(text)){
+      line.start=characters
+      return
+    }
+    line.pieces.push({...span,x:cursor,text,run,face,start})
+    metrics(line,face)
     cursor+=run[1]
     line.width=Math.ceil(cursor)
   }
-  next()
-  for(const {text,color,bgcolor,effects} of spans){
-    const parts=text.split('\n')
-    for(let i=0;i<parts.length;i++){
-      if(i){endParagraph();next();characters++}
-      const part=parts[i]
+  line=next(false)
+  for(const span of spans){
+    if(span.paragraph){
+      if(line.pieces.length){finish();next(true,span.align)}
+      else line.align=span.align
+      continue
+    }
+    const face=faceFor(style,span)
+    for(const part of span.text.split(/([\n\r])/)){
       if(!part)continue
-      if(!mode||limit===Infinity||shape(style.font,part,style.font_size)[0]+cursor<=limit){
-        put(part,color,bgcolor,effects,false)
+      if(part==='\n'||part==='\r'){
+        metrics(line,part==='\n'?faceFor(style,span,true):face)
+        characters++
+        if(part==='\r'){
+          if(!line.width)line.width=shapeFace(face,' ')[0]
+          line=next(false,line.align)
+          metrics(line,face)
+        }else line=next(true,span.align)
+      }else if(!mode||limit===Infinity||shapeFace(face,part)[0]+cursor<=limit){
+        put(part,span,face,false)
       }else if(mode===1){
-        for(const ch of part)put(ch,color,bgcolor,effects,false)
+        for(const ch of part)put(ch,span,face,false)
       }else{
         const words=part.match(/\s+|[\u3000-\u9fff]|[^\s\u3000-\u9fff]+/gu)??[]
-        for(const word of words)put(word,color,bgcolor,effects,mode===3)
+        for(const word of words)put(word,span,face,mode===3)
       }
     }
   }
-  endParagraph()
-  const h=fontLineHeight(style.font,style.font_size),stride=h+(style.line_spacing??0)
-  return {lines,width:lines.reduce((w,l)=>Math.max(w,l.width),0),height:Math.max(h,h+(lines.length-1)*stride),stride,lineHeight:h}
+  finish()
+  if(lines.length===paragraphs[paragraphs.length-1]+1)justify()
+  let top=0,max=0
+  for(let i=0;i<lines.length;i++){
+    const row=lines[i]
+    row.top=top
+    top+=row.height+(style.line_spacing??0)
+    if(row.paragraph!==lines[i+1]?.paragraph)top+=style.paragraph_spacing??0
+    max=Math.max(max,row.width)
+  }
+  return {lines,width:max,height:top,paragraphs,length:characters}
 }
 
 export class RichTextLabel extends Control {
   #style:LabelStyle={}
   get gdmini_ui(){return this.#style}
   set gdmini_ui(v:LabelStyle){
+    const panel=v.normal!==this.#style.normal
     this.#style=v
     this.#cache=undefined
-    if(this.#fitContent)this[invalidateMinSize]()
+    if(this.#fitContent||panel)this[invalidateMinSize]()
   }
   #text=''
   #bb=false
+  #commands:RichCommand[]=[]
+  #useProperty=true
   #wrap=3
   #count=-1
   #ratio=1
@@ -352,6 +583,7 @@ export class RichTextLabel extends Control {
     }
   }
   reload_effects(){this.#cache=undefined}
+  override [translationChanged](){this.#cache=undefined;if(this.#fitContent)this[invalidateMinSize]()}
   get fit_content(){return this.#fitContent}
   set fit_content(v:boolean){
     if(this.#fitContent===v)return
@@ -364,11 +596,13 @@ export class RichTextLabel extends Control {
   meta_underlined=true
   hint_underlined=true
   deselect_on_focus_loss_enabled=true
-  constructor(){super();this.clip_contents=true}
+  constructor(style:LabelStyle={}){super();this.#style=style;this.clip_contents=true}
   get text(){return this.#text}
   set text(value:string){
     if(typeof value!=='string'||/[\r\t]/.test(value))throw Error('Unsupported RichTextLabel text')
-    if(this.#text!==value){
+    if(this.#text!==value||value===''){
+      this.#commands.length=0
+      this.#useProperty=true
       this.#text=value
       this.#cache=undefined
       this.#fxStart=undefined
@@ -409,8 +643,43 @@ export class RichTextLabel extends Control {
   set_visible_characters_behavior(mode:number){this.visible_characters_behavior=mode}
   get_visible_characters_behavior(){return this.visible_characters_behavior}
   get_text(){return this.text}
-  append_text(value:string){this.text+=value}
-  clear(){this.text=''}
+  #append(command:RichCommand){
+    this.#commands.push(command)
+    this.#cache=undefined
+    if(this.#fitContent)this[invalidateMinSize]()
+  }
+  #insert(value:string,markup:boolean){
+    if(typeof value!=='string'||/[\t\r]/.test(value))throw RangeError('Unsupported rich text content')
+    if(value)this.#append({text:value,markup})
+  }
+  append_text(value:string){this.#insert(value,true)}
+  add_text(value:string){this.#insert(value,false)}
+  newline(){this.add_text('\n')}
+  parse_bbcode(value:string){this.clear();this.append_text(value)}
+  clear(){
+    this.#commands.length=0
+    this.#useProperty=false
+    this.#cache=undefined;this.#fxStart=undefined
+    if(this.#fitContent)this[invalidateMinSize]()
+  }
+  push_normal(){this.#append({role:'normal'})}
+  push_bold(){this.#append({role:'bold'})}
+  push_italics(){this.#append({role:'italics'})}
+  push_bold_italics(){this.#append({role:'bold_italics'})}
+  push_mono(){this.#append({role:'mono'})}
+  push_font_size(size:number){this.#append({size:checkSize(size)})}
+  push_color(c:Color){this.#append({color:rgba(c)})}
+  push_bgcolor(c:Color){this.#append({bgcolor:rgba(c)})}
+  push_underline(c?:Color){this.#append({underline:decoration(c)})}
+  push_strikethrough(c?:Color){this.#append({strike:decoration(c)})}
+  push_paragraph(align:number){
+    if(arguments.length!==1||![0,1,2,3].includes(align))throw RangeError('Only paragraph alignment is supported')
+    this.#append({align})
+  }
+  pop(){this.#append('pop')}
+  pop_all(){this.#append('pop_all')}
+  push_context(){this.#append('push_context')}
+  pop_context(){this.#append('pop_context')}
   get bbcode_enabled(){return this.#bb}
   set bbcode_enabled(enabled:boolean){this.#bb=enabled;this.#cache=undefined;if(this.#fitContent)this[invalidateMinSize]()}
   set_use_bbcode(enabled:boolean){this.bbcode_enabled=enabled}
@@ -445,17 +714,21 @@ export class RichTextLabel extends Control {
   #document(){
     const style=this.gdmini_ui
     if(this.#cache?.style!==style){
-      const spans=parseSpans(this.text,this.bbcode_enabled,style.font_color??[1,1,1,1],this.#effects)
+      const source=this.#useProperty?displayText(this,this.text):''
+      const spans=richSpans(source,this.bbcode_enabled,style.font_color??[1,1,1,1],this.#effects,this.#commands)
       const plain=spans.map(s=>s.text).join('')
       this.#cache={style,spans,plain,count:Array.from(plain).length,layouts:new Map()}
     }
     return this.#cache
   }
   #layout(width:number){
-    const limit=this.autowrap_mode&&width>0?width:Infinity
-    const fillWidth=this.#h===3?width:0
-    const key=fillWidth||limit
     const {layouts,spans,style}=this.#document()
+    const [left,,right]=style.normal?.margins??noMargins
+    width=Math.max(0,width-left-right)
+    // A detached RichTextLabel.new() has no assigned wrapping area yet.
+    // Its one-pixel minimum should not force every glyph onto a new line.
+    if(width<=1&&!this.is_inside_tree()&&this[layoutWidth]()<=0)width=0
+    const key=width
     const cached=layouts.get(key)
     if(cached)return cached
     let source=spans
@@ -465,11 +738,11 @@ export class RichTextLabel extends Control {
       for(const span of spans){
         if(!remaining)break
         const chars=Array.from(span.text).slice(0,remaining)
-        source.push({text:chars.join(''),color:span.color,bgcolor:span.bgcolor,effects:span.effects})
+        source.push({...span,text:chars.join('')})
         remaining-=chars.length
       }
     }
-    const result=flow(source,style,this.autowrap_mode,limit,fillWidth)
+    const result=flow(source,style,this.autowrap_mode,width,this.#h)
     if(layouts.size>1)layouts.clear()
     layouts.set(key,result)
     return result
@@ -477,13 +750,60 @@ export class RichTextLabel extends Control {
   get_parsed_text(){return this.#document().plain}
   get_total_character_count(){return this.#document().count}
   get_line_count(){return this.#layout(this.size.x).lines.length}
+  get_line_offset(index:number){
+    const {lines}=this.#layout(this.size.x),line=lines[index]
+    if(!line)return 0
+    // ClassDB reports the previous paragraph's end before adding the gap.
+    return line.top-(index>0&&line.paragraph!==lines[index-1].paragraph?(this.#style.paragraph_spacing??0):0)
+  }
+  get_line_width(index:number){return this.#layout(this.size.x).lines[index]?.width??0}
+  get_line_height(index:number){
+    const line=this.#layout(this.size.x).lines[index]
+    return line?line.height+(this.#style.line_spacing??0):0
+  }
+  get_paragraph_count(){return this.#layout(this.size.x).paragraphs.length}
+  get_paragraph_offset(index:number){
+    const {paragraphs,lines}=this.#layout(this.size.x)
+    return lines[paragraphs[index]]?.top??0
+  }
+  #visible(paragraphs:boolean){
+    const size=this.size,layout=this.#layout(size.x)
+    const [,top,,bottom]=this.#style.normal?.margins??noMargins
+    let count=0,last=-1
+    for(const line of layout.lines){
+      if(line.top>=size.y-top-bottom)break
+      if(!line.height||paragraphs&&last===line.paragraph)continue
+      last=line.paragraph
+      count++
+    }
+    return count
+  }
+  get_visible_line_count(){return this.#visible(false)}
+  get_visible_paragraph_count(){return this.#visible(true)}
+  get_character_line(index:number){
+    const {lines,length}=this.#layout(this.size.x)
+    if(index<0||index>=length)return -1
+    let lo=0,hi=lines.length
+    while(lo+1<hi){
+      const mid=(lo+hi)>>1
+      if(lines[mid].start>index)hi=mid
+      else lo=mid
+    }
+    return lo
+  }
+  get_character_paragraph(index:number){
+    const line=this.get_character_line(index)
+    return this.#layout(this.size.x).lines[line]?.paragraph??-1
+  }
   get_content_width(){return this.#layout(this.size.x).width}
   get_content_height(){return this.#layout(this.size.x).height}
   get_minimum_size(){
-    if(!this.fit_content)return new Vector2()
-    const width=Math.max(this.custom_minimum_size.x,this.offset_right-this.offset_left)
+    const [l,t,r,b]=this.#style.normal?.margins??noMargins
+    const wrap=this.autowrap_mode!==0
+    if(!this.fit_content)return new Vector2((wrap?1:0)+l+r,t+b)
+    const width=this[layoutWidth]()
     const layout=this.#layout(width)
-    return new Vector2(layout.width,layout.height)
+    return new Vector2((wrap?1:layout.width)+l+r,layout.height+t+b)
   }
   #evalEffects(effects:readonly ActiveEffect[],charIdx:number,elapsed:number,baseColor:RGBA,outline:boolean){
     const fx=this.#fx
@@ -523,39 +843,59 @@ export class RichTextLabel extends Control {
     const size=this.size
     const layout=this.#layout(size.x)
     const style=this.gdmini_ui
-    const fsize=style.font_size
-    const outlineSize=style.outline_size??style.font?.outlineSize??0
-    const hasOutline=!!style.font?.outline||(!!style.font?.dynamic&&outlineSize>0)
+    paintLabelBackground(this,style,m,out,size)
+    const [inset,up,right,bottom]=style.normal?.margins??noMargins
     const shadow=style.font_shadow_color
     const hPad=style.text_highlight_h_padding??3
     const vPad=style.text_highlight_v_padding??3
     if(this.#fxStart===undefined)this.#fxStart=time
     const elapsed=Math.max(0,time-this.#fxStart)
-    let y=Math.max(0,Math.trunc((size.y-layout.height)*this.vertical_alignment/2))
+    const top=up+Math.max(0,Math.trunc((size.y-up-bottom-layout.height)*this.vertical_alignment/2))
     for(const line of layout.lines){
-      const x=this.#h===3?0:Math.trunc((size.x-line.width)*this.#h/2)
-      for(const {run,color,bgcolor,effects,x:offset,start} of line.pieces){
+      const align=line.align??this.#h
+      const x=inset+(align===3?0:Math.trunc((size.x-inset-right-line.width)*align/2)),y=top+line.top
+      for(const piece of line.pieces){
+        const {run,color,bgcolor,effects,start,face,role,underline,strike}=piece
         const count=this.#behavior&&this.#count>=0?this.#count-start:Infinity
         if(count<=0)continue
-        if(bgcolor&&run[0]>0){
-          const bx=x+offset-hPad,by=y-vPad
-          const bw=run[0]+hPad*2,bh=layout.lineHeight+vPad*2
+        const left=x+piece.x,baseline=y+line.ascent
+        let width=run[0]
+        if(Number.isFinite(count)&&(bgcolor||underline||strike)){
+          const prefix=Array.from(piece.text).slice(0,count).join('')
+          if(prefix!==piece.text)width=shapeFace(face,prefix)[0]
+        }
+        if(bgcolor&&width>0){
+          const bx=left-hPad,by=y-vPad
+          const bw=width+hPad*2,bh=line.height+vPad*2
           out.push({kind:'rect',size:new Vector2(bw,bh),color:new Color(...bgcolor),
             transform:compose(m,[1,0,0,1,bx,by])})
         }
-        const fxPass=(isOutline:boolean):CharFxCallback|undefined=>effects.length?
-          (idx,_cx,_cy,c)=>this.#evalEffects(effects,start+idx,elapsed,c,isOutline):undefined
-        if(shadow&&shadow[3]>0){
-          paintRun(out,m,style.font,run,x+offset+(style.shadow_offset_x??1),y+(style.shadow_offset_y??1),
-            shadow,false,count,fsize,0,fxPass(false))
+        const {font,scale}=face
+        const outlineSize=style.outline_size??font.outlineSize??0
+        const fallback=face.synthetic||run[2][0]?.[0]<0
+        const bold=fallback&&role?.includes('bold')
+        const slant=fallback&&role?.includes('italics')?-.2*scale:0
+        const draw=(tint:RGBA,outline:boolean,dx=0,dy=0)=>{
+          const fx:CharFxCallback|undefined=effects.length?
+            (idx,_cx,_cy,c)=>this.#evalEffects(effects,start+idx,elapsed,c,outline):undefined
+          const local=slant!==0||scale!==1
+          const matrix=local?compose(m,[scale,0,slant,scale,left+dx-slant*font.ascent,baseline+dy-face.ascent]):m
+          const ox=local?0:left+dx,oy=local?0:baseline+dy-face.ascent
+          paintRun(out,matrix,font,run,ox,oy,tint,outline,count,font.size,outlineSize,fx)
+          if(bold)paintRun(out,matrix,font,run,ox+1,oy,tint,outline,count,font.size,outlineSize,fx)
         }
-        if(hasOutline){
-          paintRun(out,m,style.font,run,x+offset,y,style.font_outline_color??[0,0,0,1],
-            true,count,fsize,outlineSize,fxPass(true))
+        if(shadow&&shadow[3]>0)draw(shadow,false,style.shadow_offset_x??1,style.shadow_offset_y??1)
+        if(font.outline||font.dynamic&&outlineSize>0)draw(style.font_outline_color??[0,0,0,1],true)
+        draw(color,false)
+        const decorate=(mark:true|RGBA,offset:number,alpha:number)=>{
+          const c=mark===true?color:mark
+          const value=new Color(c[0],c[1],c[2],c[3]*(mark===true?alpha/100:1))
+          out.push({kind:'rect',size:new Vector2(width,Math.max(1,Math.round(face.height/24))),
+            color:value,transform:compose(m,[1,0,0,1,left,Math.round(baseline+offset)])})
         }
-        paintRun(out,m,style.font,run,x+offset,y,color,false,count,fsize,0,fxPass(false))
+        if(underline&&width>0)decorate(underline,face.height/23,style.underline_alpha??50)
+        if(strike&&width>0)decorate(strike,line.height/2-line.ascent,style.strikethrough_alpha??50)
       }
-      y+=layout.stride
     }
   }
 }

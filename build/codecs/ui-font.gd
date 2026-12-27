@@ -103,6 +103,12 @@ func bake(job):
             return {"error":"cannot load project font"}
         for field in job.settings:
             font.set(field,int(job.settings[field]) if typeof(job.settings[field]) == TYPE_FLOAT else job.settings[field])
+    elif job.has("richRole"):
+        var label = RichTextLabel.new()
+        font = label.get_theme_font(job.richRole+"_font")
+        label.free()
+        if not (font is FontVariation) or font.get_font_name() != "Open Sans SemiBold":
+            return {"error":"unexpected built-in rich font identity"}
     else:
         var label = Label.new()
         font = label.get_theme_font("font")
@@ -111,14 +117,17 @@ func bake(job):
             return {"error":"unexpected built-in font identity"}
     # No OS font fallback. System fonts may differ between builders and are
     # not automatically licensed for packaging with a game.
-    font.allow_system_fallback = false
+    var base = font.base_font if font is FontVariation else font
+    base.allow_system_fallback = false
     rid = font.get_rids()[0]
     pages = {}
     extents = {}
     reuse = job.get("reuse",{})
     outline_size = int(job.get("outline",0))
     output = {"ascent":font.get_ascent(size),"height":font.get_height(size),"size":size,
-        "units":_subpixels(font.subpixel_positioning),"glyphs":{},"runs":{},"pages":[]}
+        "units":_subpixels(base.subpixel_positioning),"glyphs":{},"runs":{},"pages":[]}
+    if job.has("richRole"):
+        output.richRole=job.richRole
     if job.has("reuse"):
         output.reused = []
     if outline_size:

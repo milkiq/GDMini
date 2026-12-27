@@ -10,7 +10,7 @@ from domains import calls,verify_phases
 from native_calls import verify_patterns,verify_interpolators
 from dependencies import dependencies
 from catalog import validate_resources,validate_node,prepare,UI_NODES
-from physics import validate_node as validate_physics
+from physics import KINDS as PHYSICS_SHAPES, validate_node as validate_physics
 
 def combine(prefix,path):
     if path in ('','.'):return prefix
@@ -131,6 +131,8 @@ def canvas_value(key,value,loc):
     options={'texture_filter':(0,1,2),'anchor_mode':(0,1),'mouse_filter':(0,1,2),
              'grow_horizontal':(0,1,2),'grow_vertical':(0,1,2),'layout_mode':(0,1,2,3)}
     if key=='focus_mode':check(type(value) is int and value in (0,1,2,3),'CANVAS_MODE',loc,key,str(value))
+    if key in ('mouse_behavior_recursive','focus_behavior_recursive'):
+        check(type(value) is int and value in (0,1,2),'CANVAS_MODE',loc,key,str(value))
     if key in options:check(value in options[key],'CANVAS_MODE',loc,key,str(value))
     if key=='zoom':check(all(abs(v)>=1e-5 for v in value['v']),'CAMERA_ZOOM',loc,key,'zero zoom')
     if key=='z_index':check(-4096<=value<=4096,'Z_INDEX',loc,key)
@@ -240,6 +242,9 @@ def validate_scene(scene,raw,scripts,reg,problems):
                 from masks import validate as validate_mask
                 validate_mask(n,by_path,reg)
             validate_node(n,raw)
+            if t=='TouchScreenButton':
+                from input_bindings import validate_touch_button
+                validate_touch_button(dict(n['props']),reg,loc)
             validate_physics(n,raw,parent,reg)
             if t=='SubViewport':
                 settings=dict(n['props'])
@@ -255,13 +260,26 @@ def validate_scene(scene,raw,scripts,reg,problems):
                     validate_slot(key,value,loc,raw)
                 if key=='gdmini_animations' and t in ('AnimationPlayer','AnimationTree') and isinstance(value,dict) and value.get('k')=='Libraries':
                     continue
+                if key=='gdmini_playback' and t=='AnimationPlayer' and isinstance(value,dict) and value.get('k')=='Data':
+                    continue  # Validated against all libraries in animations.bind().
                 if key=='gdmini_parameters' and t=='AnimationTree' and isinstance(value,dict) and value.get('k')=='Data':
                     continue
                 if key=='gdmini_ui' and t in UI_NODES and isinstance(value,dict) and value.get('k')=='UiStyle':
                     continue
-                if key=='gdmini_panel_texture' and t in ('Panel','PanelContainer') and isinstance(value,dict) and value.get('k') in ('Texture2D','AtlasTexture'):
+                if key=='gdmini_styleboxes' and t in UI_NODES and isinstance(value,dict) and value.get('k')=='Array':
+                    from dependencies import value_paths
+                    from ui_stylebox import KINDS
+                    for child in value_paths(value):
+                        check(reg.scene_types.get(child) in KINDS,'STYLEBOX_DATA',loc,child)
+                        reg.use(reg.scene_types[child],loc)
                     continue
-                if key=='gdmini_mask' and t=='TextureButton' and isinstance(value,dict) and value.get('k')=='Data':
+                if key=='gdmini_items' and t in ('OptionButton','TabBar','TabContainer','ItemList') and isinstance(value,dict) and value.get('k')=='Array':
+                    from dependencies import value_paths
+                    for child in value_paths(value):
+                        check(child in reg.scene_types,'MISSING_RESOURCE',loc,child)
+                        reg.use(reg.scene_types[child],loc)
+                    continue
+                if key=='gdmini_panel_texture' and t in ('Panel','PanelContainer') and isinstance(value,dict) and value.get('k') in ('Texture2D','AtlasTexture'):
                     continue
                 if isinstance(value,dict) and value.get('k')=='PackedScene':
                     check(value['path'] in raw['scenes'],'MISSING_RESOURCE',loc,value['path'])
@@ -273,15 +291,15 @@ def validate_scene(scene,raw,scripts,reg,problems):
                         check(child in reg.scene_types,'MISSING_RESOURCE',loc,child)
                         reg.use(reg.scene_types[child],loc)
                 if isinstance(value,dict) and value.get('k')=='RectangleShape2D':
-                    check(t=='CollisionShape2D' and key=='shape','SHAPE_SLOT',loc,key)
+                    check(t in ('CollisionShape2D','ShapeCast2D','TouchScreenButton') and key=='shape','SHAPE_SLOT',loc,key)
                     check(isinstance(value['id'],int) and value['id']>=0 and all(d>0 for d in value['v']['v']),
                           'SHAPE_SIZE',loc,key,'positive dimensions required')
                     reg.use('RectangleShape2D',loc)
-                elif key=='shape' and t=='CollisionShape2D' and isinstance(value,dict) and value.get('k') in ('CircleShape2D','CapsuleShape2D','SegmentShape2D'):
+                elif key=='shape' and t in ('CollisionShape2D','ShapeCast2D','TouchScreenButton') and isinstance(value,dict) and value.get('k') in PHYSICS_SHAPES:
                     check(raw.get('catalog',{}).get(value.get('path'),{}).get('kind')==value['k'],
                           'SHAPE_TYPE',loc,key,'invalid shape reference')
                     reg.use(value['k'],loc)
-                elif key=='shape' and value is not None and t=='CollisionShape2D':
+                elif key=='shape' and value is not None and t in ('CollisionShape2D','ShapeCast2D','TouchScreenButton'):
                     raise Unsupported('SHAPE_TYPE',loc,key,'expected a linked 2D shape')
                 symbol(key,loc)
                 if not info or key not in info['exports']:
@@ -309,7 +327,7 @@ def validate_scene(scene,raw,scripts,reg,problems):
             signal=symbol(c['signal'],loc)
             count=raw['scripts'].get(sender.get('script'),{}).get('signal_arity',{}).get(signal)
             if count is None:count=reg.signal(sender['type'],signal,loc)
-            check(c.get('flags',2) in (2,3,6,7),'CONNECTION_FLAGS',loc,signal)
+            check(c.get('flags',2) in (2,3,6,7,10,11,14,15),'CONNECTION_FLAGS',loc,signal)
             target=by_path[c['to']]
             method=symbol(c['method'],loc)
             # In a trusted, closed-program export a standard Callable whose
@@ -358,15 +376,18 @@ def touch_zones(layout,reg):
     return zones
 
 def collect_data_files(project,scripts,scope,warnings):
-    """Only normalized FileAccess calls can request bytes from the staging inventory."""
+    """Only linked data calls can request bytes from the staging inventory."""
+    from p6_script_resources import BINARY_DATA
     declared=set((scope or {}).get('dataFiles',()))
     requested={key:'gdmini.resources.json' for key in declared}
     probes=[]
+    binary=set()
     for path,script in scripts.items():
         for function in script['functions']:
             for line,call in calls(function['body']):
-                if not call.get('data_files') or call.get('dynamic_file') or call.get('resource_scope'):continue
+                if not (call.get('data_files') or call.get('link_file')) or call.get('dynamic_file') or call.get('resource_scope'):continue
                 key=call['args'][0]['value']
+                if call['name']=='get_file_as_bytes' or call.get('linked_data'):binary.add(key)
                 if call['name']=='file_exists':probes.append((call,key))
                 else:requested.setdefault(key,f'{path}:{line}')
     needed=requested.keys()|{key for _,key in probes}
@@ -389,6 +410,11 @@ def collect_data_files(project,scripts,scope,warnings):
         try:
             check(allowed[key].resolve()==root/key[6:],'FILE_SCOPE',where,key,'file redirects outside its project path')
             data=allowed[key].read_bytes()
+            if key in binary or key.lower().endswith(BINARY_DATA):
+                import base64
+                result[key]=dict(base64=base64.b64encode(data).decode('ascii'),bytes=len(data))
+                if key in declared:result[key]['declared']=True
+                continue
             text=data.decode('utf-8-sig')
         except UnicodeDecodeError as error:
             raise Unsupported('FILE_ENCODING',where,key,'expected UTF-8 text') from error
@@ -412,14 +438,22 @@ def link(project,raw,events,disabled=(),layout=None,rules=None):
     if raw.get('resourceSettings'):
         from p6_script_resources import verify_loads
         verify_loads(raw,events)
+    from ui_theme import promote as promote_themes
+    promote_themes(raw,events)
+    from ui_stylebox import promote as promote_styleboxes
+    promote_styleboxes(raw,events)
     graph=dependencies(raw,events)
     owners=None
     if rules is not None:
         from packages import package_owners
         owners=package_owners({**raw,'graph':graph},rules)
         reg.feature('packages','explicit package layout')
+    from translation_catalog import link_catalog
+    link_catalog(raw['project'],reg)
     files=prepare(project,raw,reg,events,owners)
     reg.bind_project(raw,events)
+    from saved_resources import link_slots
+    reg.saved_slots=link_slots(raw,events)
     from p6_script_methods import table as dynamic_table
     reflected=dynamic_table(reg)
     from p6_script_reflection import table as property_table
@@ -439,12 +473,21 @@ def link(project,raw,events,disabled=(),layout=None,rules=None):
     if not problems:link_numbers(scripts,raw.setdefault('warnings',[]))
     try:verify_patterns(reg)
     except Unsupported as error:problems.append(error.issue)
-    check(not raw['project'].get('translation_catalog'),'TRANSLATION_CATALOG','project.godot',
-          'internationalization/locale','runtime catalogs and locale-specific asset remaps are not linked')
     for scene in scenes.values():
         validate_scene(scene,raw,scripts,reg,problems)
     verify_phases(scripts,scenes,reg,problems)
     verify_interpolators(reg,scripts,scenes,problems)
+    for path,meta in raw['textures'].items():
+        maps=meta.get('canvas')
+        if maps is None:continue
+        from curves import numbers
+        check(numbers(maps.get('color'),4) and numbers([maps.get('shine')],1)
+              and type(maps.get('filter')) is int and 0<=maps['filter']<=6,
+              'CANVAS_TEXTURE',path,'color, shininess or filter')
+        if 'normal' in maps:reg.feature('canvas_normals',path)
+        if ('diffuse' not in maps or 'specular' in maps or maps['filter'] or
+                maps['shine']!=1 or maps['color']!=[1,1,1,1]):
+            reg.feature('canvas_texture',path)
     entry=raw['project']['entry']
     project_mode=any(mid in reg.needed for mid in ('resources','project'))
     actions={}
@@ -458,28 +501,17 @@ def link(project,raw,events,disabled=(),layout=None,rules=None):
     if 'actions' in reg.needed:
         if 'gui_focus' in reg.needed:
             reg.actions_used.update(FOCUS_ACTIONS)
-        for name,a in raw['actions'].items():
-            if name not in reg.actions_used:continue
-            for ev in a['events']:
-                check(ev.get('kind') in ('key','mouse','pad','axis'),'INPUT_EVENT','project.godot/input/'+name,
-                      ev.get('unsupported','unknown'))
-                if ev['kind'] in ('axis','pad'):
-                    check(ev['device']>=-1 and 0<=a['deadzone']<=1,'INPUT_DEVICE','project.godot/input/'+name,ev['kind'])
-                    if ev['kind']=='axis':
-                        check(ev['direction'] in (-1,1) and 0<=ev['axis']<=5,'INPUT_AXIS','project.godot/input/'+name,str(ev))
-                    else:check(0<=ev['button']<=16,'INPUT_BUTTON','project.godot/input/'+name,str(ev))
-                elif ev['kind']=='mouse':
-                    check(ev['button'] in (1,2,3),'INPUT_BUTTON','project.godot/input/'+name,str(ev['button']))
-                else:
-                    code=ev['physical'] or ev['logical']
-                    check(32<=code<=126 or code in (4194305,4194306,4194308,4194309,4194310,4194312,
-                          4194317,4194318,4194319,4194320,4194321,4194322,4194323,4194324),
-                          'INPUT_KEY','project.godot/input/'+name,str(code))
-            actions[name]=a
+        from input_bindings import action_table
+        actions=action_table(raw,reg.actions_used)
+        if any(e['kind']=='mouse' and e['button'] in (4,5,6,7) for a in actions.values() for e in a['events']):
+            reg.feature('mouse_input','mouse wheel binding')
     textures={}
     for res,meta in sorted(raw['textures'].items()):
         file,data=texture(project,res,meta)
         textures[res]={'asset':file,**{k:meta[k] for k in ('width','height','repeat') if k in meta}};files[file]=data
+        if 'image_texture' in reg.needed:
+            from image_files import pixel_format
+            textures[res]['format']=pixel_format(data)
         if 'gradient' in meta and 'gradient_texture' in reg.needed:
             from curves import numbers
             shape=meta['gradient'].get('shape')
@@ -488,13 +520,22 @@ def link(project,raw,events,disabled=(),layout=None,rules=None):
             textures[res]['gradient']=meta['gradient']
         if 'gradient1d' in meta:
             textures[res]['gradient1d']=meta['gradient1d']
+        if 'canvas' in meta and 'canvas_texture' in reg.needed:
+            textures[res]['canvas']=meta['canvas']
     config=display_profile(raw['project']) if 'canvas' in reg.needed else raw['project']
+    if 'audioBuses' in raw and ('audio' in reg.needed or 'audio_server' in reg.needed):
+        from audio import bus_layout
+        where='project.godot/audio/buses/default_bus_layout'
+        reg.feature('audio_server',where)
+        config=dict(config,audio_buses=bus_layout(raw['audioBuses'],where,reg))
     if 'storage_namespace' in config and 'user_storage' not in reg.needed:
         config={k:v for k,v in config.items() if k!='storage_namespace'}
     if config.get('physics_interpolation'):
         reg.feature('physics_interpolation','project.godot/physics/common/physics_interpolation')
     if zones:config=dict(config,zones=zones)
     if pad:config=dict(config,touch_controls=pad)
+    if raw.get('publicSettings') and 'project_settings' in reg.needed:
+        config=dict(config,public_settings=raw['publicSettings'])
     if reg.resource_settings and 'project_settings' in reg.needed:
         config=dict(config,resource_settings=sorted(reg.resource_settings.items()))
     if reg.scoped_loads:
@@ -509,10 +550,18 @@ def link(project,raw,events,disabled=(),layout=None,rules=None):
             'textures':textures,'rectangles':raw.get('rectangles',{}),'features':reg.plan(),'bindings':reg.uses,'graph':graph,
             'project_mode':project_mode,'autoloads':raw['autoloads'],'actions':actions,
             'aliases':raw['aliases'],'templates':scenes if project_mode else {}}
+    if reg.saved_slots:
+        result['saveSlots']=list(reg.saved_slots.values())
+    if 'resource_index' in reg.needed:
+        result['resourceIndex']=raw.get('resourceIndex',{})
     if reflected is not None and 'script_methods' in reg.needed:result['dynamic_methods']=reflected
     if reflected_properties is not None and 'script_reflection' in reg.needed:
         result['script_reflection']=reflected_properties
         result['metadata_sites']=sorted(reg.metadata_sites)
+    if 'native_names' in reg.needed:
+        # Only constructors already imported by this particular game will
+        # be tagged. Keep the full ancestry for abstract ClassDB base types.
+        result['native_names']={name:list(reg.lineage(name)) for name in sorted(reg.classes)}
     if 'node_duplicate' in reg.needed:
         from node_duplicate import storage
         result['duplicate']=storage(reg,raw,scenes)
@@ -521,7 +570,7 @@ def link(project,raw,events,disabled=(),layout=None,rules=None):
         result['bases']={s['kind']:[t for t in reg.lineage(s['kind']) if t in reg.classes and t not in (s['kind'],'Resource','Object')]
                          for s in raw['catalog'].values()}
     if raw.get('ui'):result['ui']=raw['ui']
-    if any(k.startswith(('FileAccess.open@','FileAccess.get_file_as_string@','FileAccess.file_exists@')) for k in reg.uses):
+    if any(k.startswith(('FileAccess.','DirAccess.copy_absolute@','ConfigFile.load@','ZIPReader.open@')) for k in reg.uses):
         try:result['data_files']=collect_data_files(project,scripts,reg.resource_scope,raw.setdefault('warnings',[]))
         except Unsupported as error:problems.append(error.issue)
     if raw.get('warnings'):

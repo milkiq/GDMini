@@ -1,0 +1,12 @@
+{
+  "id":"resource_info",
+  "depends":["resources"],
+  "types":{},
+  "members":{
+    "Resource.get_path":"resource_info",
+    "Resource.is_built_in":"resource_info",
+    "Resource.get_name":"resource_info",
+    "Resource.set_name":"resource_info",
+    "Resource.resource_name":"resource_info"
+  }
+}

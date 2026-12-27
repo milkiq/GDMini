@@ -1,8 +1,10 @@
 """Stock editor + pinned Recorder, without a dependency on a private game."""
+import base64
 import json
 from io import BytesIO
 from pathlib import Path
 import subprocess
+import struct
 import sys
 import tempfile
 import zipfile
@@ -12,6 +14,28 @@ from cli import project_build
 from source import HOME, Unsupported, read, toolcheck
 from spatial import shader_includes
 from spatial_media import deliver
+
+
+def check_mesh_delivery(root, wx):
+    for name in ('surface-tool', 'multi-mesh', 'instance-gpu', 'animation', 'tracks', 'clips', 'playback',
+                 'skeleton', 'skin-gpu', 'morph', 'particles', 'particle-parameters', 'ramps',
+                 'sky', 'sky-render', 'sky-shader', 'hdr', 'tonemap', 'solid-fog',
+                 'grid-map', 'csg', 'path'):
+        assert not wx['modules'].get(f'dist/spatial/{name}.js'), (name, 'unexpected optional module')
+    assert wx['modules']['dist/spatial/mesh-data.js'] > 0
+    original = read(root / 'module/report/linked.json')
+    packed = read(root / 'wechat/report/linked.json')
+    assert not original.get('packedMeshes') and packed['packedMeshes']
+    rows = read(root / 'wechat/report/packages.json')['media']['encodings']
+    channels = [item for item in rows if item['codec'].startswith('mesh-')]
+    assert sum(item['before'] - item['after'] for item in channels) > 50000
+    for item in channels:
+        def channel(ir):
+            return ir['catalog'][item['path']]['surfaces'][item['surface']][item['channel']]
+        encoded = channel(packed)
+        data = base64.b64decode(encoded[1:], validate=True)
+        assert [x for x, in struct.iter_unpack('<' + encoded[0], data)] == channel(original)
+    print('PASS compact mesh delivery retains exact Godot channels and prunes unused 3D features')
 
 
 def check_wechat_images(root):
@@ -124,6 +148,7 @@ def run():
         assert review['packages']['main']['bytes'] > 0
         wx = build('wechat', 'wechat')
         assert wx['status'] == 'built', wx['issues']
+        check_mesh_delivery(root, wx)
         assert wx['packages']['main']['bytes'] == review['packages']['main']['bytes']
         assert not any('acorn' in name for name in wx['modules'])
         subprocess.run(['node', '--input-type=module', '-e', '''
@@ -158,6 +183,7 @@ def run():
         empty = build('empty', 'browser', tiny)
         assert empty['status'] == 'built', empty['issues']
         assert empty['scripts'] == 0 and empty['spatial']['textures'] == 0
+        assert not empty['modules'].get('dist/spatial/mesh-data.js')
         assert read(root / 'empty/report/linked.json')['catalog'] == {}
         scene.write_text('[gd_scene format=3]\n[node name="Body" type="RigidBody3D"]\n', 'utf8')
         body = build('body', 'browser', tiny)

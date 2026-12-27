@@ -81,6 +81,9 @@ def references(rows,resource_settings=None,resource_scope=None,*,scripts_only=Fa
                 continue
             check(literal is not None,'RESOURCE_LITERAL',loc,usage,
                   'a static resource key is required for this loading operation')
+            if usage=='load' and literal.startswith('user://') and literal.endswith('.tres'):
+                # Runtime slots are checked separately against typed save sites.
+                continue
             yield path,loc,valid_path(literal,loc),usage
 
 
@@ -121,6 +124,18 @@ def _dependency_graph(raw,links,*,extra_roots=(),dynamic=None,keep_all=False):
         edges[k].update(spec.get('dependencies',()))
         preloads[k].update(edges[k])
     for key,image in raw['textures'].items():
+        if 'canvas' in image:
+            maps=image['canvas']
+            check(isinstance(maps,dict),'CANVAS_TEXTURE',key,'expected canvas maps')
+            for slot in ('diffuse','normal','specular'):
+                if slot not in maps:continue
+                path=maps[slot]
+                check(isinstance(path,str) and path.startswith('res://'),'CANVAS_TEXTURE',key,slot)
+                if slot=='diffuse' and path not in resources:continue
+                check(resources.get(path)=='Texture2D' and 'canvas' not in raw['textures'][path],
+                      'CANVAS_TEXTURE',key,slot,'expected full non-nested maps')
+                edges[key].add(path)
+                preloads[key].add(path)
         if 'gradient' in image:
             ramp=image['gradient'].get('path') if isinstance(image['gradient'],dict) else None
             check(isinstance(ramp,str) and resources.get(ramp)=='Gradient','TEXTURE_GRADIENT',key,'expected a shared Gradient')

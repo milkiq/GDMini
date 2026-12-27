@@ -230,6 +230,8 @@ def font_users(ir):
     for script,constructors in ir.get('ui',{}).get('constructors',{}).items():
         for spec in constructors.values():
             users[spec['fontIndex']].add(script)
+            for index in spec.get('richFontIndices',{}).values():
+                users[index].add(script)
     for path, template in (ir.get('templates') or ir.get('scenes', {})).items():
         for node in template['nodes']:
             for key, prop in node['props']:
@@ -237,6 +239,8 @@ def font_users(ir):
                     users[prop['v']['fontIndex']].add(path)
                     if 'initialFontIndex' in prop['v']:
                         users[prop['v']['initialFontIndex']].add(path)
+                    for index in prop['v'].get('richFontIndices',{}).values():
+                        users[index].add(path)
     return {i: sorted(paths) for i, paths in sorted(users.items())}
 
 

@@ -19,7 +19,7 @@
     }
   },
   "limits":[
-    "Preloaded PCM WAV, mono or stereo, 8/16-bit. Original file bytes are preserved. Only full forward loops and the unmodified Master bus.",
+    "Preloaded PCM WAV, mono or stereo, 8/16-bit. Original file bytes are preserved. Only full forward loops.",
     "Nondefault playback rate requires AudioBufferSourceNode.playbackRate. Browser audio requires HTTP(S) and may await user activation.",
     "With sync_looping_audio enabled, non-spatial loops started in one script turn share a Web Audio start time."
   ]

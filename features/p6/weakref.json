@@ -1,0 +1,7 @@
+{
+  "id":"weakref",
+  "depends":["core"],
+  "types":{"WeakRef":{"constructible":true,"methods":"get_ref"}},
+  "utilities":{"weakref":4776452},
+  "limits":["Explicit disposal always invalidates the reference. Hosts without ECMAScript WeakRef keep reference-counted targets alive."]
+}

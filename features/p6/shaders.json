@@ -6,6 +6,6 @@
     "ShaderMaterial":{"constructible":true,"methods":"get_shader_parameter set_shader_parameter get_shader set_shader","properties":"shader"}
   },
   "limits":[
-    "WebGL canvas_item quads and indexed polygon programs, shared shader resources. Static uniforms and one first-use screen snapshot, no lighting, includes or runtime source compilation."
+    "WebGL canvas_item quads and indexed polygon programs, shared shader resources. Static uniforms, one first-use screen snapshot, unshaded and light_only modes. No custom light() function, includes or runtime source compilation."
   ]
 }

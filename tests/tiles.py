@@ -55,7 +55,7 @@ def controls(tmp,raw):
     shutil.copyfile(HOME/'build/codecs/tiles.gd',source/'tile_codec.gd')
     invoke(STOCK,source,tmp/'controls',['--script','res://negative.gd','--quit-after','5'])
     rejected=read(source/'.godot/rejections.json')
-    require(rejected==['orthogonal','animated tile','two-way','axis-aligned','malformed'],rejected)
+    require(rejected==['orthogonal','random-start animated tile','tile physics material','degenerate tile contour','malformed'],rejected)
 
     class Registry:
         def feature(self,name,where):

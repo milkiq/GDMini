@@ -1,0 +1,6 @@
+{
+  "id":"ui_label",
+  "types":{"Label":{"constructible":true,
+    "properties":"label_settings autowrap_mode autowrap_trim_flags clip_text text_overrun_behavior ellipsis_char uppercase lines_skipped max_lines_visible visible_characters visible_characters_behavior visible_ratio",
+    "methods":"set_label_settings get_label_settings set_autowrap_mode get_autowrap_mode set_autowrap_trim_flags get_autowrap_trim_flags set_clip_text is_clipping_text set_text_overrun_behavior get_text_overrun_behavior set_ellipsis_char get_ellipsis_char set_uppercase is_uppercase get_visible_line_count get_total_character_count set_visible_characters get_visible_characters set_visible_characters_behavior get_visible_characters_behavior set_visible_ratio get_visible_ratio set_lines_skipped get_lines_skipped set_max_lines_visible get_max_lines_visible"}}
+}

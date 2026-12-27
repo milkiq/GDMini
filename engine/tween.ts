@@ -1,14 +1,26 @@
-import {GDObject,Signal,alive,defer,callableValid} from './object.js'
-import {Vector2,Vector3,Color} from './value.js'
-import {blendValue,PropertyChannel,spatialChannels} from './property.js'
-import type {TweenTarget,TweenHandle,TweenScheduler,TweenProperty,TweenCall,TweenValue,TweenMethod} from './tween-port.js'
+import {GDObject,RefCounted,Signal,alive,defer,callableValid,signalOwner,trackCallable} from './object.js'
+import {Vector2,Color,safeInteger,packedType} from './value.js'
+import {PropertyChannel} from './property.js'
+import {copyTweenArray,extendedValue,packedValue,TweenValueChannel} from './tween-values.js'
+import {tweenProgress as progress} from './easing.js'
+import type {TweenTarget,TweenHandle,TweenScheduler,TweenProperty,TweenCall,TweenValue,TweenMethod,TweenAwait} from './tween-port.js'
 
 declare const GDMINI_TWEEN_METHOD:boolean
+declare const GDMINI_TWEEN_CUSTOM:boolean
+declare const GDMINI_TWEEN_AWAIT:boolean
+declare const GDMINI_TWEEN_SUBTWEEN:boolean
+declare const GDMINI_TWEEN_VALUES:boolean
+declare const GDMINI_TWEEN_ARRAYS:boolean
+declare const GDMINI_TWEEN:boolean
 
 type Dispatch=(action:()=>void)=>void
+type Channel={read():unknown;write(value:TweenValue):void}
 const begin=Symbol('start piece'),tick=Symbol('advance piece'),schedule=Symbol('schedule'),advance=Symbol('step'),unregister=Symbol('unregister')
+const release=Symbol('release connections')
+const linkedPath=Symbol('linked tween property')
+const f=Math.fround
 function seconds(v:number){
-  if(!Number.isFinite(v)||v<0)throw RangeError('Invalid duration')
+  if(!Number.isFinite(v))throw RangeError('Invalid tween time')
   return v
 }
 function transition(kind:number){
@@ -19,181 +31,252 @@ function easing(mode:number){
   if(![0,1,2,3].includes(mode))throw RangeError('Invalid easing direction')
   return mode
 }
-// Normalized 4.8 scene/animation/easing_equations.h (Godot-MIT.txt).
-// Expo is asymmetric. Elastic and Back change coefficients in IN_OUT.
-function bounce(t:number){
-  if(t<1/2.75)return 7.5625*t*t
-  if(t<2/2.75)return 7.5625*(t-1.5/2.75)**2+.75
-  if(t<2.5/2.75)return 7.5625*(t-2.25/2.75)**2+.9375
-  return 7.5625*(t-2.625/2.75)**2+.984375
+function equation(trans:number,ease:number,time:number,duration:number){
+  const t=seconds(f(time)),d=seconds(f(duration))
+  const k=d===0?1:f(progress(trans,ease,f(t/d)))
+  if(!Number.isFinite(k))throw RangeError('Interpolation outside finite easing domain')
+  return k
 }
-function progress(trans:number,ease:number,t:number){
-  // Static interpolation evaluates the equation at d as well. Expo's
-  // IN and OUT_IN differ there from a completed Tweener's forced end.
-  if(!trans||!t||t===1&&(trans!==5||ease===1||ease===2))return t
-  const inside=(x:number)=>{
-    switch(trans){
-      case 1:return 1-Math.cos(x*Math.PI*.5)
-      case 5:return x===0?0:2**(10*(x-1))-.001
-      case 6:return x===0?0:2**(10*(x-1))*Math.cos((x-1)*Math.PI*2/(ease===2?.45:.3))
-      case 8:return 1-Math.sqrt(1-x*x)
-      case 9:return 1-bounce(1-x)
-      case 10:{
-        const s=1.70158*(ease===2?1.525:1)
-        return x*x*((s+1)*x-s)
-      }
-      case 11:{
-        const y=1-x
-        return 1-(Math.sin(y*Math.PI*(.2+2.5*y*y*y))*x**2.2+y)*(1+1.2*x)
-      }
-      default:return Math.pow(x,[1,1,5,4,2,0,0,3][trans])
-    }
+function targetValue(value:TweenValue,integral:boolean){
+  if((typeof GDMINI_TWEEN_ARRAYS==='undefined'||GDMINI_TWEEN_ARRAYS)&&Array.isArray(value))return copyTweenArray(value)
+  if(integral){
+    if(typeof value!=='number')throw TypeError('Expected a tween number')
+    return safeInteger(Math.trunc(value))||0
   }
-  const outside=(x:number)=>trans===5?(x===1?1:1.001*(1-2**(-10*x))):1-inside(1-x)
-  if(ease===0)return inside(t)
-  if(ease===1)return outside(t)
-  if(ease===2){
-    if(t<.5)return inside(2*t)*.5
-    return trans===5?.50025*(2-2**(-10*(2*t-1))):1-inside(2-2*t)*.5
-  }
-  return t<.5?outside(2*t)*.5:.5+inside(2*t-1)*.5
+  return value
 }
-type PropertyValue=TweenValue|boolean
-function add(a:PropertyValue,b:PropertyValue):TweenValue{
-  if(typeof a==='number'&&typeof b==='number')return a+b
-  if(a instanceof Vector2&&b instanceof Vector2)return a.plus(b)
-  if(spatialChannels&&a instanceof Vector3&&b instanceof Vector3)return new Vector3(a.x+b.x,a.y+b.y,a.z+b.z)
-  if(a instanceof Color&&b instanceof Color)return new Color(a.r+b.r,a.g+b.g,a.b+b.b,a.a+b.a)
+// Godot returns Array for packed float, vector and color samples. A typed
+// callable or property setter converts that Array back to the declared type.
+function sampledValue(value:TweenValue,typedPacked=false){
+  if((typeof GDMINI_TWEEN_ARRAYS==='undefined'||GDMINI_TWEEN_ARRAYS)&&!typedPacked&&
+     Array.isArray(value)&&packedType(value)>31)return value.slice()
+  return value
+}
+// The first Variant sets the type of the entire track. JS numbers do not
+// retain the int/float distinction, so the compiler supplies the int bit.
+function valueAt(a:TweenValue,b:TweenValue,k?:number,integral=false):TweenValue{
+  if(typeof a==='number'&&typeof b==='number'){
+    if(!Number.isFinite(a)||!Number.isFinite(b))throw RangeError('Invalid tween number')
+    if(integral){safeInteger(a);safeInteger(b)}
+    const result=k===undefined?a+b:a+(b-a)*k
+    return integral?safeInteger(result<0?-Math.round(-result):Math.round(result))||0:result
+  }
+  if(typeof a==='boolean'&&typeof b==='boolean')return k===undefined?b:f(+a+(+b-+a)*k)>=.5
+  if(a instanceof Vector2&&b instanceof Vector2)return k===undefined?a.plus(b):a.plus(b.minus(a).times(k))
+  if(a instanceof Color&&b instanceof Color){
+    const mix=(x:number,y:number)=>k===undefined?x+y:x+f(f(y-x)*k)
+    return new Color(mix(a.r,b.r),mix(a.g,b.g),mix(a.b,b.b),mix(a.a,b.a))
+  }
+  if((typeof GDMINI_TWEEN_ARRAYS==='undefined'||GDMINI_TWEEN_ARRAYS)&&Array.isArray(a)&&Array.isArray(b))
+    return packedValue(a,b,k,valueAt)
+  if(typeof GDMINI_TWEEN_VALUES==='undefined'||GDMINI_TWEEN_VALUES)return extendedValue(a,b,k)
   throw TypeError('Tween property mismatch')
 }
-export abstract class Tweener extends GDObject {
+export abstract class Tweener extends RefCounted {
   readonly finished=new Signal(this)
   protected delay=0
   #done=false
   #elapsed=0
   #dispatch?:Dispatch
-  constructor(protected readonly duration:number){super();seconds(duration)}
+  constructor(protected readonly duration=0){super();seconds(duration)}
   [defer](fn:()=>void){if(!this.#dispatch)throw Error('No tween scheduler');this.#dispatch(fn)}
   [begin](dispatch:Dispatch){
     this.#dispatch=dispatch;this.#elapsed=0;this.#done=false
     this.prepare()
   }
   protected prepare(){}
-  protected abstract apply(t:number):void
+  protected apply(_elapsed:number,_last:boolean){}
   protected exists(){return true}
+  protected finish(){this.#done=true;this.finished.emit()}
+  protected cleanup(){}
+  [release](){this.cleanup()}
+  protected step(_dt:number,elapsed:number):number|undefined{
+    const last=elapsed>=this.duration
+    this.apply(last?this.duration:elapsed,last)
+    return last?elapsed-this.duration:undefined
+  }
   // undefined means the step is still active. A completed step can have
   // exactly zero time left. Parallel groups pass on the smallest remainder.
   [tick](dt:number):number|undefined{
     if(this.#done)return dt
+    if(!this.exists()){this.finish();return dt}
     this.#elapsed+=dt
-    const elapsed=this.#elapsed-this.delay,exists=this.exists()
-    if(exists&&elapsed<0)return
-    if(exists&&elapsed<this.duration){this.apply(elapsed/this.duration);return}
-    this.#done=true
-    if(exists)this.apply(1)
-    this.finished.emit()
-    return exists?elapsed-this.duration:dt
+    if(this.#elapsed<this.delay)return
+    const remaining=this.step(dt,this.#elapsed-this.delay)
+    if(remaining!==undefined)this.finish()
+    return remaining
   }
 }
 export class IntervalTweener extends Tweener {
-  constructor(duration=0){super(duration)}
-  protected apply(_t:number){}
+  get_class(){return 'IntervalTweener'}
 }
 export class CallbackTweener extends Tweener implements TweenCall {
+  get_class(){return 'CallbackTweener'}
   constructor(private readonly call?:()=>void){super(0)}
   protected exists(){return !!this.call&&callableValid(this.call)}
   set_delay(delay:number){this.delay=seconds(delay);return this}
   protected apply(){this.call?.()}
 }
+export class AwaitTweener extends Tweener implements TweenAwait {
+  get_class(){return 'AwaitTweener'}
+  #timeout=-1
+  #received=false
+  #listening=false
+  readonly #signal?:Signal<any[]>
+  readonly #receive=trackCallable(()=>{this.#received=true},this)
+  constructor(signal?:Signal<any[]>){
+    super()
+    this.#signal=signal
+    if(signal)this.#listen()
+  }
+  #listen(){
+    const owner=this.#signal![signalOwner]()
+    if(!this.#listening&&(!owner||owner[alive])){
+      this.#signal!.connect(this.#receive)
+      this.#listening=true
+    }
+  }
+  set_timeout(timeout:number){this.#timeout=seconds(timeout);return this}
+  protected prepare(){
+    // A signal emitted before this group starts does not count.
+    this.#received=false
+    this.#listen()
+  }
+  protected exists(){return this.#signal!.is_connected(this.#receive)}
+  protected step(_dt:number,elapsed:number){
+    if(this.#timeout>=0&&elapsed>=this.#timeout)return elapsed-this.#timeout
+    // A received signal consumes the entire step. Only a timeout carries
+    // excess time into the following group.
+    return this.#received?0:undefined
+  }
+  protected cleanup(){
+    if(this.#listening)this.#signal!.disconnect(this.#receive)
+    this.#listening=false
+  }
+}
+export class SubtweenTweener extends Tweener implements TweenCall {
+  get_class(){return 'SubtweenTweener'}
+  readonly #child?:Tween
+  constructor(child?:Tween){super();this.#child=child}
+  set_delay(delay:number){this.delay=seconds(delay);return this}
+  protected prepare(){
+    this.#child!.stop()
+    if(this.#child!.is_valid())this.#child!.play()
+    else this.finish()
+  }
+  protected step(dt:number,elapsed:number){
+    // Godot steps the child with the whole frame that crossed its delay.
+    // Completion is reported on the child's next visit, like SceneTree.
+    if(!this.#child![advance](dt))return elapsed-this.#child!.get_total_elapsed_time()
+    return undefined
+  }
+  protected cleanup(){this.#child![release]()}
+}
 export class MethodTweener<T extends TweenValue=TweenValue> extends Tweener implements TweenMethod {
+  get_class(){return 'MethodTweener'}
   constructor(private readonly call?:(v:T)=>void,private readonly first?:T,private readonly last?:T,
-              duration=0,private trans=0,private ease=2){
+              duration=0,private trans=0,private ease=2,private readonly integral=false,private readonly typedPacked=false){
     super(duration)
-    if(call)blendValue(first!,last!,0)
+    if(call){
+      this.first=targetValue(first!,integral) as T
+      this.last=targetValue(last!,integral) as T
+      valueAt(first!,this.last,0,integral)
+    }
   }
   set_delay(delay:number){this.delay=seconds(delay);return this}
   set_trans(value:number){this.trans=transition(value);return this}
   set_ease(value:number){this.ease=easing(value);return this}
   protected exists(){return !!this.call&&callableValid(this.call)}
-  protected apply(t:number){
-    const value=t===1?this.last!:blendValue(this.first!,this.last!,Math.fround(progress(this.trans,this.ease,t)))
+  protected apply(time:number,last:boolean){
+    const value=last?targetValue(this.last!,this.integral):
+      sampledValue(valueAt(this.first!,this.last!,equation(this.trans,this.ease,time,this.duration),this.integral),this.typedPacked)
     this.call?.(value as T)
   }
 }
 export class PropertyTweener extends Tweener implements TweenProperty {
-  #channel?:PropertyChannel
-  #explicit?:PropertyValue
+  get_class(){return 'PropertyTweener'}
+  #channel?:Channel
+  #explicit=false
   #relative=false
   #pending=false
-  #start:PropertyValue=0
-  #end:PropertyValue=0
-  constructor(private readonly node?:GDObject,key='',private readonly to:PropertyValue=0,
-      duration=0,private trans=0,private ease=2){
+  #start:TweenValue=0
+  #end:TweenValue=0
+  #custom?:(progress:number)=>number
+  constructor(private readonly node?:GDObject,key='',private readonly to:TweenValue=0,
+      duration=0,private trans=0,private ease=2,private readonly integral=false){
     super(duration)
     if(node){
-      this.#channel=new PropertyChannel(node,key)
+      if(!(node instanceof GDObject)||!node[alive]||typeof key!=='string')throw TypeError('Invalid tween target')
+      if(key.startsWith(':'))key=key.slice(1)
+      if((typeof GDMINI_TWEEN_VALUES==='undefined'||GDMINI_TWEEN_VALUES)&&!key.includes('/')){
+        const channel=new TweenValueChannel(node,key)
+        this.#channel=channel
+        this.integral=integral||channel.integral
+      }else this.#channel=new PropertyChannel(node,key) as Channel
+      this.to=targetValue(to,this.integral)
       this.#start=this.#current()
-      blendValue(this.#start,to,0)
     }
   }
   #current(){
-    const v=this.#channel!.read()
-    if(typeof v!=='number'&&typeof v!=='boolean'&&!(v instanceof Vector2)&&!(v instanceof Color)&&
-       !(spatialChannels&&v instanceof Vector3))
-      throw Error('Unsupported tween target property')
+    const v=targetValue(this.#channel!.read() as TweenValue,this.integral)
+    valueAt(v,this.to,0,this.integral)
     return v
   }
   set_delay(delay:number){this.delay=seconds(delay);return this}
-  from(v:PropertyValue){blendValue(v,this.to,0);this.#explicit=v;return this}
-  from_current(){this.#explicit=this.#current();return this}
-  as_relative(){
-    if(typeof this.to==='boolean')throw TypeError('Relative boolean tweens are unsupported')
-    this.#relative=true;return this
+  from(v:TweenValue){
+    const start=targetValue(v,this.integral)
+    valueAt(start,this.to,0,this.integral)
+    this.#start=start
+    return this.from_current()
+  }
+  from_current(){this.#explicit=true;return this}
+  as_relative(){this.#relative=true;return this}
+  set_custom_interpolator(fn:(progress:number)=>number){
+    if(typeof GDMINI_TWEEN_CUSTOM==='undefined'||GDMINI_TWEEN_CUSTOM){
+      if(typeof fn!=='function')throw TypeError('Invalid tween interpolator')
+      this.#custom=fn
+      return this
+    }
+    throw Error('Custom interpolators are disabled')
   }
   set_trans(code:number){this.trans=transition(code);return this}
   set_ease(mode:number){this.ease=easing(mode);return this}
   protected exists(){return !!this.node?.[alive]}
   protected prepare(){
     if(!this.exists())return
-    this.#pending=this.#explicit===undefined&&this.delay>0
-    if(!this.#pending)this.#start=this.#explicit??this.#current()
-    this.#end=this.#relative?add(this.#start,this.to):this.to
+    this.#pending=!this.#explicit&&Math.abs(this.delay)>=1e-5
+    if(!this.#pending&&!this.#explicit)this.#start=this.#current()
+    this.#end=this.#relative?valueAt(this.#start,this.to,undefined,this.integral):this.to
   }
-  protected apply(t:number){
+  protected apply(time:number,last:boolean){
     if(this.#pending){this.#start=this.#current();this.#pending=false}
-    const k=progress(this.trans,this.ease,t)
-    // PropertyTweener rounds the numeric boolean mix. At exactly half,
-    // both directions yield true. AnimationPlayer's discrete tracks differ.
-    this.#channel!.write(t===1?this.#end:typeof this.#start==='boolean'?
-      Number(this.#start)+(Number(this.#end)-Number(this.#start))*Math.fround(k)>=.5:
-      blendValue(this.#start,this.#end,k))
+    let k=last?1:equation(this.trans,this.ease,time,this.duration)
+    if((typeof GDMINI_TWEEN_CUSTOM==='undefined'||GDMINI_TWEEN_CUSTOM)&&this.#custom&&callableValid(this.#custom)){
+      const custom=this.#custom(k)
+      if(!Number.isFinite(custom))throw TypeError('Expected a float from custom interpolator')
+      k=f(custom)
+    }else if(last){this.#channel!.write(targetValue(this.#end,this.integral));return}
+    this.#channel!.write(valueAt(this.#start,this.#end,k,this.integral))
   }
 }
 
-export class Tween extends GDObject implements TweenHandle {
+export class Tween extends RefCounted implements TweenHandle {
+  get_class(){return 'Tween'}
   // The compiler knows the original Variant tags. The optional internal
   // argument preserves int + int rounding even when both JS values look
   // like integer-valued floats. Elapsed time deliberately extrapolates.
   static interpolate_value(initial:TweenValue,delta:TweenValue,elapsed:number,duration:number,trans:number,ease:number,integral=false):TweenValue {
     transition(trans)
     easing(ease)
-    const t=Math.fround(elapsed),d=Math.fround(duration)
-    if(!Number.isFinite(t)||!Number.isFinite(d))throw RangeError('Invalid interpolation time')
-    const end=add(initial,delta)
-    const k=d===0?1:Math.fround(progress(trans,ease,Math.fround(t/d)))
-    if(!Number.isFinite(k))throw RangeError('Interpolation outside finite easing domain')
-    const result=blendValue(initial,end,k) as TweenValue
-    if(!integral)return result
-    if(typeof result!=='number'||!Number.isSafeInteger(initial)||!Number.isSafeInteger(delta)||!Number.isSafeInteger(end))
-      throw TypeError('Invalid integer interpolation')
-    const rounded=result<0?-Math.round(-result):Math.round(result)
-    if(!Number.isSafeInteger(rounded))throw RangeError('Integer interpolation overflow')
-    return rounded||0
+    const end=valueAt(initial,delta,undefined,integral)
+    return sampledValue(valueAt(initial,end,equation(trans,ease,elapsed,duration),integral))
   }
   readonly finished=new Signal(this)
   readonly step_finished=new Signal<[number]>(this)
   readonly loop_finished=new Signal<[number]>(this)
   readonly #groups:Tweener[][]=[]
+  #children?:Set<Tween>
+  #detach?:()=>void
   #bound?:TweenTarget
   #dispatch?:Dispatch
   #mode=1
@@ -202,7 +285,7 @@ export class Tween extends GDObject implements TweenHandle {
   #running=true
   #started=false
   #completed=false
-  #index=0
+  #index=-1
   #loops=1
   #iterations=0
   #elapsed=0
@@ -212,9 +295,17 @@ export class Tween extends GDObject implements TweenHandle {
   #trans=0
   #ease=2
   #inStep=false;
-  [schedule](dispatch:Dispatch){this.#dispatch=dispatch}
+  [schedule](dispatch:Dispatch,detach:()=>void){this.#dispatch=dispatch;this.#detach=detach}
   [defer](fn:()=>void){if(!this.#dispatch)throw Error('Invalid tween');this.#dispatch(fn)}
-  [unregister](){this.#running=false;this.#dispatch=undefined;this.#groups.length=0}
+  [release](){
+    for(const group of this.#groups)for(const t of group)t[release]()
+  }
+  [unregister](){
+    this[release]()
+    this.#running=false
+    this.#dispatch=this.#detach=undefined
+    this.#groups.length=0
+  }
   is_running(){return this.#running}
   is_valid(){return this.#dispatch!==undefined}
   has_tweeners(){return this.#groups.length>0}
@@ -234,16 +325,23 @@ export class Tween extends GDObject implements TweenHandle {
     if(!Number.isSafeInteger(count))throw RangeError('Invalid tween loop count')
     this.#loops=count;return this
   }
-  set_speed_scale(v:number){this.#speed=Math.fround(seconds(v));return this}
+  set_speed_scale(v:number){this.#speed=seconds(f(v));return this}
   set_trans(id:number){this.#trans=transition(id);return this}
   set_ease(code:number){this.#ease=easing(code);return this}
   set_parallel(p=true){this.#parallel=this.#defaultParallel=p;return this}
   parallel(){this.#parallel=true;return this}
   chain(){this.#parallel=false;return this}
-  #append<T extends Tweener>(t:T):T {
+  #checkAppend(){
     if(this.#started||!this.is_valid())throw Error('Cannot change a running or unbound tween')
-    if(!this.#parallel||!this.#groups.length)this.#groups.push([])
-    this.#groups[this.#groups.length-1].push(t)
+  }
+  #append<T extends Tweener>(t:T):T {
+    this.#checkAppend()
+    // stop() preserves the current step. Appending after it replaces the
+    // remaining tail in the same way as Godot's resize(current_step + 1).
+    this.#index=this.#parallel?Math.max(0,this.#index):this.#index+1
+    while(this.#groups.length>this.#index+1)for(const dropped of this.#groups.pop()!)dropped[release]()
+    while(this.#groups.length<=this.#index)this.#groups.push([])
+    this.#groups[this.#index].push(t)
     this.#parallel=this.#defaultParallel
     return t
   }
@@ -252,13 +350,43 @@ export class Tween extends GDObject implements TweenHandle {
     if(typeof fn!=='function')throw Error('Invalid callback')
     return this.#append(new CallbackTweener(fn))
   }
-  tween_method<T extends TweenValue>(fn:(value:T)=>void,from:T,to:T,duration:number){
-    if(typeof GDMINI_TWEEN_METHOD!=='undefined'&&!GDMINI_TWEEN_METHOD)throw Error('Tween method feature is disabled')
-    if(typeof fn!=='function')throw TypeError('Invalid tween method')
-    return this.#append(new MethodTweener(fn,from,to,duration,this.#trans,this.#ease))
+  tween_await(signal:Signal<any[]>){
+    if(typeof GDMINI_TWEEN_AWAIT==='undefined'||GDMINI_TWEEN_AWAIT){
+      this.#checkAppend()
+      if(!(signal instanceof Signal))throw TypeError('Expected a Signal')
+      return this.#append(new AwaitTweener(signal))
+    }
+    throw Error('Tween await feature is disabled')
   }
-  tween_property(target:GDObject,key:string,to:PropertyValue,duration:number){
-    return this.#append(new PropertyTweener(target,key,to,duration,this.#trans,this.#ease))
+  #contains(tween:Tween):boolean{
+    if(tween===this)return true
+    if(this.#children)for(const child of this.#children)if(child.#contains(tween))return true
+    return false
+  }
+  tween_subtween(child:TweenHandle){
+    if(typeof GDMINI_TWEEN_SUBTWEEN==='undefined'||GDMINI_TWEEN_SUBTWEEN){
+      this.#checkAppend()
+      if(!(child instanceof Tween)||child.#contains(this))throw TypeError('Invalid or cyclic subtween')
+      child.#detach?.()
+      child.#detach=undefined
+      this.#children??=new Set()
+      this.#children.add(child)
+      return this.#append(new SubtweenTweener(child))
+    }
+    throw Error('Subtween feature is disabled')
+  }
+  tween_method<T extends TweenValue>(fn:(value:T)=>void,from:T,to:T,duration:number,integral=false,typedPacked=false){
+    if(typeof GDMINI_TWEEN_METHOD==='undefined'||GDMINI_TWEEN_METHOD){
+      if(typeof fn!=='function')throw TypeError('Invalid tween method')
+      return this.#append(new MethodTweener(fn,from,to,duration,this.#trans,this.#ease,integral,typedPacked))
+    }
+    throw Error('Tween method feature is disabled')
+  }
+  tween_property(target:GDObject,key:string,to:TweenValue,duration:number,integral=false,proof?:symbol){
+    if(typeof GDMINI_TWEEN!=='undefined'&&GDMINI_TWEEN&&proof!==linkedPath)
+      throw TypeError('Expected a linked tween property')
+    if(!target)throw TypeError('Invalid tween target')
+    return this.#append(new PropertyTweener(target,key,to,duration,this.#trans,this.#ease,integral))
   }
   pause(){this.#running=false}
   play(){
@@ -266,7 +394,10 @@ export class Tween extends GDObject implements TweenHandle {
     this.#running=true
   }
   stop(){this.#started=this.#running=this.#completed=false;this.#elapsed=0}
-  kill(){this.#running=false;this.#completed=true;this.#dispatch=undefined}
+  kill(){
+    this.#running=false;this.#completed=true;this.#dispatch=undefined
+    if(this.#children)for(const child of this.#children)child.kill()
+  }
   custom_step(delta:number){
     const running=this.#running
     this.#running=true
@@ -289,15 +420,15 @@ export class Tween extends GDObject implements TweenHandle {
     }
     if(!this.#running)return true
     if(this.#inStep)throw Error('Recursive tween step')
-    if(!this.#started){
-      if(!this.#groups.length)return false
-      this.#index=this.#iterations=0;this.#elapsed=0
-      this.#prepare();this.#started=true
-    }
-    let remaining=dt*this.#speed
-    this.#elapsed+=remaining
     this.#inStep=true
     try{
+      if(!this.#started){
+        if(!this.#groups.length)return false
+        this.#index=this.#iterations=0;this.#elapsed=0
+        this.#prepare();this.#started=true
+      }
+      let remaining=seconds(dt*this.#speed)
+      this.#elapsed+=remaining
       let cycleTime=remaining
       while(this.#running&&remaining>0){
         let next=remaining,active=false
@@ -306,10 +437,9 @@ export class Tween extends GDObject implements TweenHandle {
           if(rest===undefined)active=true
           else next=Math.min(next,rest)
         }
-        if(active||!this.#dispatch||!this.#started)break
+        if(active)break
         remaining=next
         this.step_finished.emit(this.#index)
-        if(!this.#dispatch||!this.#started)break
         if(++this.#index===this.#groups.length){
           if(++this.#iterations===this.#loops){
             this.#completed=true;this.#running=false
@@ -329,19 +459,27 @@ export class Tween extends GDObject implements TweenHandle {
   }
 }
 
+// The two compilers pass only linked paths. Keep the proof outside Variant
+// and Callable dispatch so an indirect call cannot supply a different path.
+export function linkedTweenProperty(tween:Tween,target:GDObject,key:string,to:TweenValue,duration:number,integral=false){
+  if(!(tween instanceof Tween))throw TypeError('Expected Tween')
+  return tween.tween_property(target,key,to,duration,integral,linkedPath)
+}
+
 /** One service per game. A tween created by another tween is not revisited
  * within the current iteration. Node callbacks precede this stage. */
 export class TweenSystem implements TweenScheduler {
   readonly #pending=new Set<Tween>()
+  getProcessed(){return [...this.#pending]}
   create(dispatch:Dispatch){
     const tween=new Tween()
-    tween[schedule](dispatch)
+    tween[schedule](dispatch,()=>this.#pending.delete(tween))
     this.#pending.add(tween)
     return tween
   }
   step(physics:boolean,delta:number,paused=false,unscaled=delta){
     for(const tween of [...this.#pending]){
-      if(!tween[advance](delta,physics,paused,unscaled)){
+      if(this.#pending.has(tween)&&!tween[advance](delta,physics,paused,unscaled)){
         this.#pending.delete(tween)
         tween[unregister]()
       }

@@ -49,6 +49,14 @@ function triangleDist(px:number,py:number,v0:Vector2,v1:Vector2,v2:Vector2):numb
 
 export type RegionGeometry={
   vertices:Vector2[];faces:number[][];layers:number;raster:number;margin:number;connect:boolean
+  rid?:object
+}
+export type PathOptions={
+  accept?:(region:RegionGeometry)=>boolean
+  owners?:RegionGeometry[]
+  maxPolygons?:number
+  maxDistance?:number
+  rawEntries?:boolean
 }
 type Cell={region:RegionGeometry;points:Vector2[];links:Portal[];minX:number;minY:number;maxX:number;maxY:number}
 type CellGrid={minX:number;minY:number;invW:number;invH:number;cols:number;rows:number;buckets:(Cell[]|undefined)[]}
@@ -198,7 +206,7 @@ export function closest(cells:NavigationCells,point:Vector2){
   return found
 }
 type Endpoint={cell:Cell;point:Vector2;distance:number}
-function project(cells:IndexedCells,p:Vector2,mask:number){
+function project(cells:IndexedCells,p:Vector2,mask?:number){
   const px=p.x,py=p.y
   let upper=Infinity
   const grid=cells[gridSlot]
@@ -209,7 +217,7 @@ function project(cells:IndexedCells,p:Vector2,mask:number){
       if(bucket){
         for(let bi=0;bi<bucket.length;bi++){
           const cell=bucket[bi]
-          if(!(cell.region.layers&mask))continue
+          if(mask!==undefined&&!(cell.region.layers&mask))continue
           const poly=cell.points
           for(let j=2;j<poly.length;j++){
             const distance=triangleDist(px,py,poly[0],poly[j-1],poly[j])
@@ -225,7 +233,7 @@ function project(cells:IndexedCells,p:Vector2,mask:number){
   let bestDist=Infinity
   for(let ci=0;ci<cells.length;ci++){
     const cell=cells[ci]
-    if(!(cell.region.layers&mask))continue
+    if(mask!==undefined&&!(cell.region.layers&mask))continue
     if(upper<Infinity){
       const dx=px<cell.minX?cell.minX-px:px>cell.maxX?px-cell.maxX:0
       if(dx>upper)continue
@@ -244,6 +252,10 @@ function project(cells:IndexedCells,p:Vector2,mask:number){
     }
   }
   return result
+}
+
+export function closestOwner(cells:NavigationCells,p:Vector2){
+  return project(cells,p)?.cell.region.rid??null
 }
 
 type Step={cell:Cell;entry:Vector2;cost:number;estimate:number;portal:Portal;from?:Step;index?:number}
@@ -286,11 +298,11 @@ class Frontier {
     return top
   }
 }
-function corridor(start:Endpoint,end:Endpoint,target:Vector2,mask:number):{last:Step;point:Vector2}{
+function corridor(start:Endpoint,end:Endpoint,target:Vector2,mask:number,options?:PathOptions):{last:Step;point:Vector2}{
   const {cell,point}=start
   const origin:Step={cell,entry:point,cost:0,estimate:0,portal:{cell,a:point,b:point,midpoint:point}}
   const open=new Frontier(),best=new Map<Cell,Step>([[cell,origin]])
-  let nearest=origin,distance=Infinity
+  let nearest=origin,distance=Infinity,visited=0
   open.push(origin)
   for(let step=open.pop();step;step=open.pop()){
     if(step.cell===end.cell)return {last:step,point:end.point}
@@ -298,9 +310,12 @@ function corridor(start:Endpoint,end:Endpoint,target:Vector2,mask:number):{last:
       const d=squared(step.entry,target)
       if(d<distance){nearest=step;distance=d}
     }
+    visited++
+    if(options?.maxPolygons&&visited>=options.maxPolygons)break
+    if(options?.maxDistance&&squared(step.entry,point)>options.maxDistance**2)break
     for(const portal of step.cell.links){
       const other=portal.cell
-      if(!(other.region.layers&mask))continue
+      if(!(other.region.layers&mask)||options?.accept&&!options.accept(other.region))continue
       const entry=segment(step.entry,portal.a,portal.b)
       const cost=f(step.cost+entry.minus(step.entry).length())
       const old=best.get(other)
@@ -318,9 +333,10 @@ function corridor(start:Endpoint,end:Endpoint,target:Vector2,mask:number):{last:
   // An unreachable destination is projected onto a reachable cell, then
   // searched again with that destination's heuristic, as in the native query.
   const projected=project([nearest.cell,cell],target,mask)!
-  return projected.cell===cell?{last:origin,point:projected.point}:corridor(start,projected,target,mask)
+  return projected.cell===cell?{last:origin,point:projected.point}:
+    corridor(start,projected,target,mask,options?.accept?{accept:options.accept}:undefined)
 }
-function clip(path:Vector2[],from:Step,to:Step,point:Vector2){
+function clip(path:Vector2[],from:Step,to:Step,point:Vector2,owners?:RegionGeometry[]){
   const head=path[path.length-1]
   if(near(head,point))return
   const v=head.minus(point),normal=new Vector2(-v.y,v.x).normalized(),d=dot(normal,head)
@@ -330,11 +346,15 @@ function clip(path:Vector2[],from:Step,to:Step,point:Vector2){
     const t=f(f(dot(normal,a)-d)/den)
     if(t < -1e-5||t > 1+1e-5)continue
     const p=a.minus(edge.times(t))
-    if(!near(p,point)&&!near(p,path[path.length-1]))path.push(p)
+    if(!near(p,point)&&!near(p,path[path.length-1])){
+      path.push(p)
+      owners?.push(cursor.from!.cell.region)
+    }
   }
 }
-function funnel(first:Vector2,last:Step,target:Vector2){
+function funnel(first:Endpoint,last:Step,target:Vector2,owners?:RegionGeometry[]){
   const result=[target]
+  owners?.push(last.cell.region)
   let pivot=last
   if(pivot.from&&near(target,segment(target,pivot.portal.a,pivot.portal.b)))pivot=pivot.from
   let cursor:Step|undefined=pivot,apex=target,left=target,right=target,li=pivot,ri=pivot
@@ -351,24 +371,40 @@ function funnel(first:Vector2,last:Step,target:Vector2){
       else {next=li;point=left}
     }
     if(next&&point){
-      clip(result,pivot,next,point)
+      clip(result,pivot,next,point,owners)
       pivot=li=ri=cursor=next
       apex=left=right=point
       result.push(point)
+      owners?.push(next.cell.region)
     }
     cursor=cursor.from
   }
-  if(!first.equals(result[result.length-1]))result.push(first)
+  if(!first.point.equals(result[result.length-1])){
+    result.push(first.point)
+    owners?.push(first.cell.region)
+  }
+  owners?.reverse()
   return result.reverse()
 }
-export function queryPath(cells:NavigationCells,origin:Vector2,destination:Vector2,optimize:boolean,layers:number){
+export function queryPath(cells:NavigationCells,origin:Vector2,destination:Vector2,optimize:boolean,layers:number,options?:PathOptions){
+  const {accept,owners}=options??{}
+  if(accept)cells=cells.filter(c=>accept(c.region))
   const start=project(cells,origin,layers),end=project(cells,destination,layers)
   if(!start||!end)return []
-  const {last,point}=corridor(start,end,destination,layers)
-  if(!last.from)return [start.point,point]
-  if(optimize)return funnel(start.point,last,point)
+  const {last,point}=corridor(start,end,destination,layers,options)
+  if(!last.from){
+    owners?.push(start.cell.region,last.cell.region)
+    return [start.point,point]
+  }
+  if(optimize)return funnel(start,last,point,owners)
   const out=[point]
-  for(let step=last;step.from;step=step.from)out.push(step.portal.midpoint)
+  owners?.push(last.cell.region)
+  for(let step=last;step.from;step=step.from){
+    out.push(options?.rawEntries?step.entry:step.portal.midpoint)
+    owners?.push(step.cell.region)
+  }
   out.push(start.point)
+  owners?.push(start.cell.region)
+  owners?.reverse()
   return out.reverse()
 }

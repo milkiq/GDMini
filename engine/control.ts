@@ -1,9 +1,17 @@
 import {CanvasItem,computeLocalMatrixSymbol,dynamicTransform,invalidateLocalTransform,layerOf,localVisibilityHook} from './canvas.js'
 import {Color,Rect2,Vector2} from './value.js'
-import {Signal} from './object.js'
+import {Signal,signalHasConnections,alive,defer,watchDispose} from './object.js'
+import {ThemeSlots,type ThemeHost} from './ui-theme.js'
+import {ThemeBoxes,type StyleBox} from './ui-stylebox.js'
+import {Theme,themeData} from './ui-live-theme.js'
 import {childOrderChanged,childrenOf,entered,flushLayoutSort,leaving,nodeGroups,nodeViewport,queueLayoutSort,reparentPose,canvasViewport,viewportInput,type Node,type SceneTree} from './tree.js'
 import {determinant,local,inverse,transformPoint} from './affine.js'
 import {InputEventScreenTouch,type InputEventKey,type PointerEvent2D,type Affine} from './ports.js'
+export {translationChanged} from './tree.js'
+declare const GDMINI_TRANSLATION:boolean
+export function displayText(control:Node,text:string){
+  return (typeof GDMINI_TRANSLATION==='undefined'||GDMINI_TRANSLATION)?control.atr(text):text
+}
 
 export {childOrderChanged,childrenOf,entered,flushLayoutSort,leaving,queueLayoutSort,canvasViewport,viewportInput,Signal}
 const zero=new Vector2()
@@ -11,8 +19,14 @@ const unitScale=new Vector2(1,1)
 export const guiHit=Symbol('guiHit')
 export const guiKey=/* @__PURE__ */Symbol('guiKey')
 export const guiFocusLost=/* @__PURE__ */Symbol('guiFocusLost')
+export const guiFocusGained=/* @__PURE__ */Symbol('guiFocusGained')
+export const guiScrollTouch=/* @__PURE__ */Symbol('guiScrollTouch')
+export const guiDescendantFocused=/* @__PURE__ */Symbol('guiDescendantFocused')
+declare const GDMINI_UI_SCROLL:boolean
+declare const GDMINI_UI_OPTION:boolean
 export const invalidateMinSize=Symbol('invalidateMinSize')
 export const offsetChanged=Symbol('offsetChanged')
+export const layoutWidth=Symbol('layoutWidth')
 export const isContainer=Symbol('isContainer')
 export const containerQueueSort=Symbol('containerQueueSort')
 export const fitChildRect=Symbol('fitChildRect')
@@ -32,8 +46,14 @@ function rectFrom(m:Affine,size:Vector2){
   const x=Math.hypot(m[0],m[1]),y=Math.hypot(m[2],m[3])*Math.sign(determinant(m))
   return new Rect2(new Vector2(m[4],m[5]),new Vector2(size.x*x,size.y*y))
 }
-function axis(start:number,end:number,minimum:number,grow:number){
-  const len=Math.max(end-start,minimum)
+function bounded(value:number,minimum:number,maximum:number){
+  return maximum>=0?Math.min(maximum,Math.max(value,minimum)):Math.max(value,minimum)
+}
+function edge(extent:number,anchor:number,offset:number){
+  return Math.fround(Math.fround(extent*anchor)+offset)
+}
+function axis(start:number,end:number,minimum:number,grow:number,maximum=-1){
+  const len=bounded(end-start,minimum,maximum)
   return [start+(end-start-len)*(grow===0?1:grow===2?.5:0),len]
 }
 
@@ -47,6 +67,51 @@ abstract class FocusControl extends CanvasItem {
   focus_neighbor_bottom=''
   focus_previous=''
   focus_next=''
+  #behavior=0
+  get focus_behavior_recursive(){return this.#behavior}
+  set focus_behavior_recursive(value:number){
+    if(![0,1,2].includes(value))throw RangeError('Invalid focus behavior')
+    if(value===this.#behavior)return
+    this.#behavior=value
+    if(this.is_inside_tree()){
+      const owner=routers.get(nodeViewport(this)!)?.owner
+      if(owner&&!owner.get_focus_mode_with_override())owner.release_focus()
+    }
+  }
+  get_focus_behavior_recursive(){return this.focus_behavior_recursive}
+  set_focus_behavior_recursive(v:number){this.focus_behavior_recursive=v}
+  get_focus_mode_with_override(){
+    if(!this.#mode)return 0
+    for(let at:Node|null=this;at instanceof Control;at=at.get_parent()){
+      const mode=at.focus_behavior_recursive
+      if(mode!==0)return mode===2?this.#mode:0
+    }
+    return this.#mode
+  }
+  get_focus_next(){return this.focus_next}
+  set_focus_next(path:string){this.focus_next=path}
+  get_focus_previous(){return this.focus_previous}
+  set_focus_previous(path:string){this.focus_previous=path}
+  get_focus_neighbor(side:number){
+    return [this.focus_neighbor_left,this.focus_neighbor_top,this.focus_neighbor_right,this.focus_neighbor_bottom][sideIndex(side)]
+  }
+  set_focus_neighbor(side:number,path:string){
+    switch(sideIndex(side)){
+      case 0:this.focus_neighbor_left=path;break
+      case 1:this.focus_neighbor_top=path;break
+      case 2:this.focus_neighbor_right=path;break
+      case 3:this.focus_neighbor_bottom=path
+    }
+  }
+  find_next_valid_focus(this:Control):Control|null{
+    return this.is_inside_tree()?tabFocus(this.get_tree().root,nodeViewport(this)!,this,false):null
+  }
+  find_prev_valid_focus(this:Control):Control|null{
+    return this.is_inside_tree()?tabFocus(this.get_tree().root,nodeViewport(this)!,this,true):null
+  }
+  find_valid_focus_neighbor(this:Control,side:number):Control|null{
+    return this.is_inside_tree()?directionalFocus(nodeViewport(this)!,this,sideIndex(side)):null
+  }
   get focus_mode(){return this.#mode}
   set focus_mode(mode:number){
     if(![0,1,2,3].includes(mode))throw RangeError('Invalid focus mode')
@@ -56,7 +121,8 @@ abstract class FocusControl extends CanvasItem {
   set_focus_mode(mode:number){this.focus_mode=mode}
   get_focus_mode(){return this.focus_mode}
   grab_focus(hide=false){
-    if((this.#mode===1||this.#mode===2)&&this.is_visible_in_tree())
+    const mode=this.get_focus_mode_with_override()
+    if((mode===1||mode===2)&&this.is_visible_in_tree())
       routers.get(nodeViewport(this)!)?.grab(this as unknown as Control,hide)
   }
   release_focus(){if(this.is_inside_tree())nodeViewport(this)?.guiRelease?.(this)}
@@ -72,43 +138,127 @@ abstract class HoverControl extends FocusBase {
 }
 const ControlBase=(typeof GDMINI_MOUSE_INPUT==='undefined'||GDMINI_MOUSE_INPUT?HoverControl:FocusBase) as typeof HoverControl
 declare const GDMINI_UI_COLORS:boolean
+declare const GDMINI_UI_STYLEBOX:boolean
+declare const GDMINI_UI_THEME:boolean
+const themeSlots=/* @__PURE__ */Symbol('theme slots')
+const themeBoxes=/* @__PURE__ */Symbol('theme boxes')
+const refreshTheme=/* @__PURE__ */Symbol('refresh theme')
+const boxChanged=/* @__PURE__ */Symbol('box changed')
 abstract class ThemeControl extends ControlBase {
-  #themeField(name:string){
-    if(!['font_color','font_outline_color','font_shadow_color','font_pressed_color','font_disabled_color','font_hover_color','default_color'].includes(name))
-      throw RangeError('Unsupported color override '+name)
-    return name==='default_color'?'font_color':name
+  readonly theme_changed=new Signal(this)
+  #slots?:ThemeSlots
+  get #theme(){
+    return this.#slots??=new ThemeSlots(this as unknown as ThemeHost,()=>this.theme_changed.emit())
   }
+  begin_bulk_theme_override(){this.#theme.begin()}
+  get [themeSlots](){return this.#theme}
+  [boxChanged](){this.#theme.notify()}
+  end_bulk_theme_override(){this.#theme.end()}
+  get_theme_default_font_size(){return 16}
+  get_theme_default_base_scale(){return 1}
+  get_theme_color(name:string,kind=''){return this.#theme.color(name,kind)}
+  get_theme_font_size(name:string,kind=''){return this.#theme.read('size',name,kind) as number}
+  get_theme_constant(name:string,kind=''){return (this.#theme.read('constant',name,kind)??0) as number}
+  has_theme_color(name:string,kind=''){return this.#theme.read('color',name,kind)!==undefined}
+  has_theme_font_size(name:string,kind=''){return this.#theme.read('size',name,kind)!==undefined}
+  has_theme_constant(name:string,kind=''){return this.#theme.read('constant',name,kind)!==undefined}
+  has_theme_color_override(name:string){return this.#theme.hasOverride('color',name)}
+  has_theme_font_size_override(name:string){return this.#theme.hasOverride('size',name)}
+  has_theme_constant_override(name:string){return this.#theme.hasOverride('constant',name)}
   add_theme_color_override(name:string,value:Color){
     if(!(value instanceof Color))throw TypeError('Expected a Color override')
-    // Replace the style to invalidate any cached layout. Never mutate another
-    // scene instance sharing the same baked style or font.
-    const self=this as unknown as {gdmini_ui?:Record<string,unknown>}
-    self.gdmini_ui={...self.gdmini_ui,[this.#themeField(name)]:[value.r,value.g,value.b,value.a]}
+    this.#theme.write('color',name,[value.r,value.g,value.b,value.a])
   }
-  add_theme_font_size_override(name:string,font_size:number){
-    if(!Number.isFinite(font_size)||font_size<=0)throw RangeError('Expected a positive font size override')
-    const self=this as unknown as {gdmini_ui?:Record<string,unknown>}
-    const key=name==='normal_font_size'?'font_size':name
-    self.gdmini_ui={...self.gdmini_ui,[key]:Math.trunc(font_size)}
+  add_theme_font_size_override(name:string,value:number){
+    if(!Number.isInteger(value)||value<=0)throw RangeError('Expected a positive font size override')
+    this.#theme.write('size',name,value)
   }
-  add_theme_constant_override(name:string,constant:number){
-    if(!Number.isFinite(constant))throw RangeError('Expected a finite constant override')
-    const self=this as unknown as {gdmini_ui?:Record<string,unknown>}
-    const key=name==='line_separation'?'line_spacing':name
-    self.gdmini_ui={...self.gdmini_ui,[key]:Math.trunc(constant)}
+  add_theme_constant_override(name:string,value:number){
+    if(!Number.isInteger(value))throw RangeError('Expected an integer constant override')
+    this.#theme.write('constant',name,value)
   }
-  has_theme_color_override(name:string){
-    const self=this as unknown as {gdmini_ui?:Record<string,unknown>}
-    return Object.prototype.hasOwnProperty.call(self.gdmini_ui??{},this.#themeField(name))
+  remove_theme_color_override(name:string){this.#theme.write('color',name)}
+  remove_theme_font_size_override(name:string){this.#theme.write('size',name)}
+  remove_theme_constant_override(name:string){this.#theme.write('constant',name)}
+}
+abstract class StyledControl extends ThemeControl {
+  #boxes?:ThemeBoxes
+  get #styleboxes(){return this.#boxes??=new ThemeBoxes(this,()=>this[boxChanged]())}
+  get [themeBoxes](){return this.#styleboxes}
+  get gdmini_styleboxes(){return this.#boxes?.bindings??[]}
+  set gdmini_styleboxes(rows:ThemeBoxes['bindings']){this.#styleboxes.bindings=rows}
+  get_theme_stylebox(name:string,kind=''){return this.#styleboxes.read(name,kind)}
+  has_theme_stylebox(name:string,kind=''){return this.#styleboxes.has(name,kind)}
+  has_theme_stylebox_override(name:string){return this.#boxes?.hasLocal(name)??false}
+  add_theme_stylebox_override(name:string,box:StyleBox){this.#styleboxes.write(name,box)}
+  remove_theme_stylebox_override(name:string){this.#boxes?.write(name,null)}
+}
+abstract class ThemedControl extends StyledControl {
+  #ownTheme:Theme|null=null
+  #variation=''
+  #chain:readonly Theme[]=[]
+  #listening=false
+  readonly #resourceChanged=()=>{
+    const current=this.#ownTheme
+    if(!this.is_inside_tree()){this[refreshTheme](false);return}
+    this[defer](()=>{
+      if(this[alive]&&this.#ownTheme===current)this[refreshTheme](true)
+    })
   }
-  remove_theme_color_override(name:string){
-    const self=this as unknown as {gdmini_ui?:Record<string,unknown>}
-    const style={...self.gdmini_ui}
-    Reflect.deleteProperty(style,this.#themeField(name))
-    self.gdmini_ui=style
+  get theme(){return this.#ownTheme}
+  set theme(value:Theme|null){
+    if(value===this.#ownTheme)return
+    if(value!==null&&!(value instanceof Theme))throw TypeError('Expected a Theme')
+    this.#ownTheme?.changed.disconnect(this.#resourceChanged)
+    this.#ownTheme=value
+    if(value){
+      if(!this.#listening){
+        this.#listening=true
+        watchDispose(this,()=>this.#ownTheme?.changed.disconnect(this.#resourceChanged))
+      }
+      value.changed.connect(this.#resourceChanged)
+    }
+    this[refreshTheme](true)
+  }
+  set_theme(v:Theme|null){this.theme=v}
+  get_theme(){return this.theme}
+  // The default getters consult the resource directly. Named slots are
+  // cached until the deferred theme_changed notification.
+  override get_theme_default_font_size(){
+    return this.#chain.find(t=>t.has_default_font_size())?.default_font_size??16
+  }
+  override get_theme_default_base_scale(){
+    return this.#chain.find(t=>t.has_default_base_scale())?.default_base_scale??1
+  }
+  get theme_type_variation(){return this.#variation}
+  set theme_type_variation(v:string){
+    if(v===this.#variation)return
+    this.#variation=v
+    this[refreshTheme](false)
+  }
+  set_theme_type_variation(v:string){this.theme_type_variation=v}
+  get_theme_type_variation(){return this.#variation}
+  [refreshTheme](recursive:boolean,notify=true,detaching=false){
+    const parent=detaching?null:this.get_parent()
+    const inherited=parent instanceof ThemedControl?parent.#chain:[]
+    const chain=this.#ownTheme?[this.#ownTheme,...inherited]:inherited
+    if(chain.length||this.#chain.length){
+      const owner=this as unknown as ThemeHost
+      const kind=owner.gdmini_ui?.themeType??this.get_class()
+      if(!owner.gdmini_ui?.themeType)owner.gdmini_ui={...owner.gdmini_ui,themeType:kind}
+      this.#chain=chain
+      const values=themeData(chain,kind,this.#variation)
+      this[themeSlots].inherit(values,k=>themeData(chain,k))
+      this[themeBoxes].inherit(values.boxes,k=>themeData(chain,k).boxes)
+      if(notify)this[themeSlots].notify()
+    }else if(notify)this[themeSlots].notify()
+    if(recursive)for(const child of childrenOf(this))if(child instanceof ThemedControl)
+      child[refreshTheme](true,notify)
   }
 }
-const ThemeBase=(typeof GDMINI_UI_COLORS==='undefined'||GDMINI_UI_COLORS?ThemeControl:ControlBase) as typeof ThemeControl
+const ThemeBase=(typeof GDMINI_UI_THEME==='undefined'||GDMINI_UI_THEME?ThemedControl:
+  typeof GDMINI_UI_STYLEBOX==='undefined'||GDMINI_UI_STYLEBOX?StyledControl:
+  typeof GDMINI_UI_COLORS==='undefined'||GDMINI_UI_COLORS?ThemeControl:ControlBase) as typeof ThemedControl
 
 declare const GDMINI_GUI_ROUTER:boolean
 abstract class RoutedControl extends ThemeBase {
@@ -116,7 +266,26 @@ abstract class RoutedControl extends ThemeBase {
   _gui_input(_event:PointerEvent2D|InputEventKey):void{}
   declare [guiKey]?:(event:InputEventKey)=>void
   declare [guiFocusLost]?:()=>void
+  declare [guiFocusGained]?:()=>void
+  declare [guiScrollTouch]?:(event:PointerEvent2D,target:Control)=>boolean
+  declare [guiDescendantFocused]?:(control:Control)=>void
   nativeGuiInput(_event:PointerEvent2D):void{}
+  #mouseBehavior=0
+  get mouse_behavior_recursive(){return this.#mouseBehavior}
+  set mouse_behavior_recursive(value:number){
+    if(![0,1,2].includes(value))throw RangeError('Invalid mouse behavior')
+    this.#mouseBehavior=value
+  }
+  set_mouse_behavior_recursive(value:number){this.mouse_behavior_recursive=value}
+  get_mouse_behavior_recursive(){return this.mouse_behavior_recursive}
+  get_mouse_filter_with_override(this:Control){
+    for(let at:Node|null=this;at instanceof Control;at=at!.get_parent()){
+      if(!at.mouse_behavior_recursive)continue
+      if(at.mouse_behavior_recursive===1)return 2
+      break
+    }
+    return this.mouse_filter
+  }
   accept_event(){if(this.is_inside_tree())routers.get(nodeViewport(this)!)?.accept()}
   protected connectGui(){
     const tree=this.get_tree()
@@ -157,7 +326,171 @@ abstract class RoutedControl extends ThemeBase {
 }
 const RoutedBase=(typeof GDMINI_GUI_ROUTER==='undefined'||GDMINI_GUI_ROUTER?RoutedControl:ThemeBase) as typeof RoutedControl
 
-export class Control extends RoutedBase {
+declare const GDMINI_UI_CONTROL:boolean
+const geometry=typeof GDMINI_UI_CONTROL==='undefined'||GDMINI_UI_CONTROL
+const changeAnchor=Symbol('changeAnchor')
+const parentArea=Symbol('parentArea')
+const changeOffsets=Symbol('changeOffsets')
+const changeRect=Symbol('changeRect')
+const parentPoint=Symbol('parentPoint')
+const sizeLimitsChanged=Symbol('sizeLimitsChanged')
+const unlimited=new Vector2(-1,-1)
+function sideIndex(side:number){
+  if(!Number.isInteger(side)||side<0||side>3)throw RangeError('Invalid control side')
+  return side
+}
+function preset(index:number){
+  if(!Number.isInteger(index)||!presets[index])throw RangeError('Invalid anchor preset')
+  return presets[index]
+}
+function limits(v:Vector2,min:Vector2,max:Vector2){
+  return new Vector2(bounded(v.x,min.x,max.x),bounded(v.y,min.y,max.y))
+}
+function presetEdges(low:number,high:number,extent:number,length:number,margin:number){
+  if(low!==high)return [margin,extent-margin]
+  const offset=low===0?margin:low===1?-margin:0
+  const start=(extent-length)*low+offset
+  return [start,start+length]
+}
+
+abstract class GeometryControl extends RoutedBase {
+  readonly resized=new Signal(this)
+  readonly minimum_size_changed=new Signal(this)
+  readonly maximum_size_changed=new Signal(this)
+  readonly size_flags_changed=new Signal(this)
+  #minQueued=false
+  #maxQueued=false
+  #maximum=unlimited
+  #ratio=zero;
+  [sizeLimitsChanged](this:Control,minimum:boolean,before:Vector2){
+    if(!this.is_inside_tree()||!this.is_visible_in_tree())return
+    if(minimum?this.#minQueued:this.#maxQueued)return
+    if(minimum)this.#minQueued=true
+    else this.#maxQueued=true
+    this.get_tree().defer(()=>{
+      if(minimum)this.#minQueued=false
+      else this.#maxQueued=false
+      if(!this.is_inside_tree())return
+      const after=minimum?this.get_combined_minimum_size():this.get_combined_maximum_size()
+      if(!after.equals(before)){
+        this.get_size()
+        if(minimum)this.minimum_size_changed.emit()
+        else this.maximum_size_changed.emit()
+      }
+    })
+  }
+  get custom_maximum_size(){return this.#maximum}
+  set custom_maximum_size(v:Vector2){
+    if(!Number.isFinite(v.x)||!Number.isFinite(v.y))throw RangeError('Invalid maximum size')
+    const size=new Vector2(v.x<0?-1:v.x,v.y<0?-1:v.y)
+    if(size.equals(this.#maximum))return
+    const self=this as unknown as Control,old=this.#maximum
+    this.#maximum=size
+    self[sizeLimitsChanged](false,old)
+    self[invalidateMinSize]()
+  }
+  get_maximum_size(){return unlimited}
+  get_combined_maximum_size(){return this.#maximum}
+  get_bound_minimum_size(this:Control){
+    return limits(zero,this.get_combined_minimum_size(),this.get_combined_maximum_size())
+  }
+  update_minimum_size(this:Control){this[invalidateMinSize]()}
+  update_maximum_size(this:Control){this[invalidateMinSize]()}
+  set_custom_maximum_size(v:Vector2){this.custom_maximum_size=v}
+  get_custom_maximum_size(){return this.custom_maximum_size}
+  set_custom_minimum_size(this:Control,v:Vector2){this.custom_minimum_size=v}
+  get_custom_minimum_size(this:Control){return this.custom_minimum_size}
+  get_parent_area_size(this:Control){return this[parentArea]()}
+  get_parent_control():Control|null{
+    const p=this.get_parent()
+    return p instanceof Control?p:null
+  }
+  set_anchor(this:Control,side:number,value:number,keepOffset=false,pushOpposite=true){
+    this[changeAnchor](sideIndex(side),value,keepOffset,pushOpposite)
+  }
+  get_anchor(this:Control,side:number){
+    return [this.anchor_left,this.anchor_top,this.anchor_right,this.anchor_bottom][sideIndex(side)]
+  }
+  set_offset(this:Control,side:number,value:number){
+    if(!Number.isFinite(value))throw RangeError('Invalid control offset')
+    switch(sideIndex(side)){
+      case 0:this.offset_left=value;break
+      case 1:this.offset_top=value;break
+      case 2:this.offset_right=value;break
+      case 3:this.offset_bottom=value;break
+    }
+  }
+  get_offset(this:Control,side:number){
+    return [this.offset_left,this.offset_top,this.offset_right,this.offset_bottom][sideIndex(side)]
+  }
+  set_anchor_and_offset(this:Control,side:number,anchor:number,offset:number,pushOpposite=false){
+    this.set_anchor(side,anchor,false,pushOpposite)
+    this.set_offset(side,offset)
+  }
+  set_begin(this:Control,v:Vector2){this[changeOffsets](v.x,v.y,this.offset_right,this.offset_bottom)}
+  set_end(this:Control,v:Vector2){this[changeOffsets](this.offset_left,this.offset_top,v.x,v.y)}
+  get_begin(this:Control){return new Vector2(this.offset_left,this.offset_top)}
+  get_end(this:Control){return new Vector2(this.offset_right,this.offset_bottom)}
+  set_anchors_preset(this:Control,index:number,keepOffsets=false){
+    const values=preset(index)
+    for(let i=0;i<4;i++)this[changeAnchor](i,values[i],keepOffsets,true)
+  }
+  set_offsets_preset(this:Control,index:number,mode=0,margin=0){
+    if(!Number.isInteger(mode)||mode<0||mode>3||!Number.isFinite(margin))throw RangeError('Invalid preset mode or margin')
+    const [left,top,right,bottom]=preset(index),parent=this[parentArea]()
+    const min=this.get_bound_minimum_size(),size=this.size
+    const [l,r]=presetEdges(left,right,parent.x,mode&1?size.x:min.x,margin)
+    const [t,b]=presetEdges(top,bottom,parent.y,mode&2?size.y:min.y,margin)
+    this[changeOffsets](l-parent.x*this.anchor_left,t-parent.y*this.anchor_top,
+      r-parent.x*this.anchor_right,b-parent.y*this.anchor_bottom)
+  }
+  set_anchors_and_offsets_preset(this:Control,index:number,mode=0,margin=0){
+    // The combined operation keeps offsets while switching anchors. Its
+    // resize mode then acts on the size of that intermediate rectangle.
+    this.set_anchors_preset(index,true)
+    this.set_offsets_preset(index,mode,margin)
+  }
+  set_position(this:Control,v:Vector2,keepOffsets=false){this[changeRect](v,this.size,keepOffsets)}
+  set_size(this:Control,v:Vector2,keepOffsets=false){this[changeRect](this.position,v,keepOffsets)}
+  set_global_position(this:Control,v:Vector2,keepOffsets=false){this.set_position(this[parentPoint](v),keepOffsets)}
+  get_global_position(this:Control){return this.global_position}
+  get_screen_position(this:Control){return this.is_inside_tree()?transformPoint(this.screenMatrix(),zero):zero}
+  set_rotation(this:Control,value:number){this.rotation=value}
+  get_rotation(this:Control){return this.rotation}
+  set_rotation_degrees(this:Control,value:number){this.rotation_degrees=value}
+  get_rotation_degrees(this:Control){return this.rotation_degrees}
+  set_scale(this:Control,v:Vector2){this.scale=v}
+  get_scale(this:Control){return this.scale}
+  set_pivot_offset(this:Control,v:Vector2){this.pivot_offset=v}
+  get_pivot_offset(this:Control){return this.pivot_offset}
+  get pivot_offset_ratio(){return this.#ratio}
+  set pivot_offset_ratio(v:Vector2){
+    if(this.#ratio.equals(v))return
+    this.#ratio=v
+    this[invalidateLocalTransform]()
+  }
+  set_pivot_offset_ratio(v:Vector2){this.pivot_offset_ratio=v}
+  get_pivot_offset_ratio(){return this.pivot_offset_ratio}
+  get_combined_pivot_offset(this:Control){
+    const ratio=this.#ratio
+    if(!ratio.x&&!ratio.y)return this.pivot_offset
+    const s=this.size,p=this.pivot_offset
+    return new Vector2(p.x+s.x*ratio.x,p.y+s.y*ratio.y)
+  }
+  set_h_grow_direction(this:Control,v:number){this.grow_horizontal=v}
+  get_h_grow_direction(this:Control){return this.grow_horizontal}
+  set_v_grow_direction(this:Control,v:number){this.grow_vertical=v}
+  get_v_grow_direction(this:Control){return this.grow_vertical}
+  set_h_size_flags(this:Control,v:number){this.size_flags_horizontal=v}
+  get_h_size_flags(this:Control){return this.size_flags_horizontal}
+  set_v_size_flags(this:Control,v:number){this.size_flags_vertical=v}
+  get_v_size_flags(this:Control){return this.size_flags_vertical}
+  set_stretch_ratio(this:Control,v:number){this.size_flags_stretch_ratio=v}
+  get_stretch_ratio(this:Control){return this.size_flags_stretch_ratio}
+}
+const GeometryBase=(typeof GDMINI_UI_CONTROL==='undefined'||GDMINI_UI_CONTROL?GeometryControl:RoutedBase) as typeof GeometryControl
+
+export class Control extends GeometryBase {
   get [isContainer]():boolean{return false}
   [containerQueueSort]():void{}
   [offsetChanged]():void{}
@@ -182,10 +515,11 @@ export class Control extends RoutedBase {
   }
   override [entered](){
     super[entered]()
+    if(typeof GDMINI_UI_THEME==='undefined'||GDMINI_UI_THEME)this[refreshTheme](false,false)
     if(typeof GDMINI_GUI_ROUTER==='undefined'||GDMINI_GUI_ROUTER)super.connectGui()
     this.#minValid=false
     const parent=this.get_parent()
-    this.#managed=!!(parent instanceof Control&&parent[isContainer])
+    this.#managed=!!(parent instanceof Control&&parent[isContainer]&&!this.top_level)
     this.#dynamicAnchor=!this.#managed&&(parent instanceof CanvasItem)&&!(parent instanceof Control)
     if(!this.#managed&&!(parent instanceof CanvasItem)){
       const vp=nodeViewport(this)
@@ -203,6 +537,7 @@ export class Control extends RoutedBase {
     }
   }
   override [leaving](){
+    if(typeof GDMINI_UI_THEME==='undefined'||GDMINI_UI_THEME)this[refreshTheme](false,false,true)
     if(this.#watchedViewport){
       this.#watchedViewport.watchResize(this.#onViewportResize,false)
       this.#watchedViewport=undefined
@@ -219,6 +554,15 @@ export class Control extends RoutedBase {
     super[leaving]()
   }
   clip_contents=false
+  mouse_force_pass_scroll_events=true
+  set_force_pass_scroll_events(v:boolean){this.mouse_force_pass_scroll_events=v}
+  is_force_pass_scroll_events(){return this.mouse_force_pass_scroll_events}
+  set_mouse_filter(v:number){this.mouse_filter=v}
+  get_mouse_filter(){return this.mouse_filter}
+  set_clip_contents(v:boolean){this.clip_contents=v}
+  is_clipping_contents(){return this.clip_contents}
+  get_size(){return this.size}
+  get_position(){return this.position}
   #mode=0
   #custom=false
   #anchors=[0,0,0,0]
@@ -235,26 +579,41 @@ export class Control extends RoutedBase {
     this.#mode=mode
     if(mode===0)this.#applyPreset(0)
   }
-  #markAnchoredDirty(){
+  #markAnchoredDirty(defer=false){
     this.#anchoredDirty=true
     this[invalidateLocalTransform]()
+    if(geometry&&!defer&&!this.#managed&&this.is_inside_tree()&&signalHasConnections(this.resized))this.#syncRect()
   }
-  #setAnchor(side:number,value:number){
+  // The editor properties call the C++ overload with keep_offset = true.
+  // Script calls to set_anchor() bind the opposite default explicitly.
+  [changeAnchor](side:number,value:number,keep=true,push=true){
     if(!Number.isFinite(value))throw RangeError('Invalid control anchor')
-    const opposite=(side+2)%4
+    const opposite=(side+2)%4,old=this.#anchors[side],other=this.#anchors[opposite]
+    value=Math.fround(value)
     this.#anchors[side]=value
-    if(side<2?value>this.#anchors[opposite]:value<this.#anchors[opposite])
-      this.#anchors[opposite]=value
-    this.#markAnchoredDirty()
+    if(side<2?value>other:value<other){
+      if(push)this.#anchors[opposite]=value
+      else this.#anchors[side]=other
+    }
+    if(!keep&&this.is_inside_tree()){
+      const size=this[parentArea](),extent=side%2?size.y:size.x
+      const offsets=[this.#offsetL,this.#offsetT,this.#offsetR,this.#offsetB]
+      offsets[side]=edge(extent,old,offsets[side])-Math.fround(this.#anchors[side]*extent)
+      offsets[opposite]=edge(extent,other,offsets[opposite])-Math.fround(this.#anchors[opposite]*extent)
+      this[changeOffsets](offsets[0],offsets[1],offsets[2],offsets[3])
+    }else{
+      this.#markAnchoredDirty()
+      if(side%2===0)this[offsetChanged]()
+    }
   }
   get anchor_left(){return this.#anchors[0]}
-  set anchor_left(v:number){this.#setAnchor(0,v)}
+  set anchor_left(v:number){this[changeAnchor](0,v)}
   get anchor_top(){return this.#anchors[1]}
-  set anchor_top(v:number){this.#setAnchor(1,v)}
+  set anchor_top(v:number){this[changeAnchor](1,v)}
   get anchor_right(){return this.#anchors[2]}
-  set anchor_right(v:number){this.#setAnchor(2,v)}
+  set anchor_right(v:number){this[changeAnchor](2,v)}
   get anchor_bottom(){return this.#anchors[3]}
-  set anchor_bottom(v:number){this.#setAnchor(3,v)}
+  set anchor_bottom(v:number){this[changeAnchor](3,v)}
   #offsetL=0
   #offsetT=0
   #offsetR=0
@@ -284,6 +643,7 @@ export class Control extends RoutedBase {
   #flagsV=1
   #stretchRatio=1
   #notifyContainerSort(){
+    if(geometry)this.size_flags_changed.emit()
     const parent=this.get_parent()
     if(parent instanceof Control&&parent[isContainer])parent[containerQueueSort]?.()
   }
@@ -296,8 +656,9 @@ export class Control extends RoutedBase {
   get_minimum_size():Vector2{return zero}
   reset_size(){this.size=zero}
   [invalidateMinSize](){
+    if(geometry&&this.#minValid)this[sizeLimitsChanged](true,this.#minCache)
     this.#minValid=false
-    if(!this.#managed)this.#markAnchoredDirty()
+    if(!this.#managed)this.#markAnchoredDirty(true)
     const parent=this.get_parent()
     if(parent instanceof Control&&parent[isContainer]){
       parent[invalidateMinSize]()
@@ -350,7 +711,7 @@ export class Control extends RoutedBase {
   #applyPreset(v:number){
     // Corner and centered presets keep the old size. Wide presets take
     // minimum size on the constrained axis and span the other dimension.
-    const size=v<9?this.size:this.get_combined_minimum_size()
+    const size=v<9?this.size:geometry?this.get_bound_minimum_size():this.get_combined_minimum_size()
     const [l,t,r,b]=presets[v]
     this.#anchors=[l,t,r,b]
     this.#custom=false
@@ -363,22 +724,44 @@ export class Control extends RoutedBase {
     this.#markAnchoredDirty()
     this[offsetChanged]?.()
   }
-  #parentSize():Vector2{
+  [parentArea]():Vector2{
     if(!this.is_inside_tree())return zero
     const parent=this.get_parent()
     if(parent instanceof Control)return parent.size
     if(parent instanceof CanvasItem)return parent.anchorRect().size
     return this.get_viewport_rect().size
   }
+  // A wrapping control can be queried while its own size is being solved.
+  // Use anchors or the last container allocation, never recurse into size.
+  [layoutWidth](){
+    const diff=this.#anchors[2]-this.#anchors[0]
+    const request=this.#managed?this.#sizeCache.x:
+      this.#offsetR-this.#offsetL+(diff?diff*this[parentArea]().x:0)
+    const width=Math.max(request,this.#customMin.x)
+    const max=geometry?this.get_combined_maximum_size().x:-1
+    return max>0?width>0?Math.min(width,max):max:width
+  }
   #applyCachedRect(x:number,y:number,w:number,h:number){
     const posChanged=x!==this.#posCache.x||y!==this.#posCache.y
-    const sizeChanged=w!==this.#sizeCache.x||h!==this.#sizeCache.y
+    const before=this.#sizeCache
+    const sizeChanged=w!==before.x||h!==before.y
     if(posChanged){
       this.#posCache=new Vector2(x,y)
       this[invalidateLocalTransform]()
     }
     if(sizeChanged){
       this.#sizeCache=new Vector2(w,h)
+      if(this.#managed&&before.x!==w){
+        const measured=this.#minValid
+        this[offsetChanged]()
+        // Wrapping text may have been measured before a container allocated
+        // its final width. Its new line count needs one more layout pass,
+        // even while the parent suppresses ordinary recursive queue_sort().
+        const parent=this.get_parent()
+        if(measured&&!this.#minValid&&parent instanceof Control&&parent.is_inside_tree())
+          parent.get_tree()[queueLayoutSort](parent)
+      }
+      if(geometry&&(this.pivot_offset_ratio.x||this.pivot_offset_ratio.y))this[invalidateLocalTransform]()
       if(this[isContainer])this[containerQueueSort]?.()
       else{
         const children=childrenOf(this)
@@ -387,56 +770,80 @@ export class Control extends RoutedBase {
           if(c instanceof Control&&!c.#managed)c.#markAnchoredDirty()
         }
       }
+      if(geometry&&this.is_inside_tree()&&(
+          Math.abs(w-before.x)>Math.max(1,Math.abs(w))*1e-5||
+          Math.abs(h-before.y)>Math.max(1,Math.abs(h))*1e-5))this.resized.emit()
     }
   }
   [fitChildRect](x:number,y:number,w:number,h:number){
+    if(geometry){
+      const max=this.get_combined_maximum_size()
+      if(max.x>=0)w=Math.min(w,max.x)
+      if(max.y>=0)h=Math.min(h,max.y)
+    }
     this.#applyCachedRect(x,y,w,h)
   }
   #syncRect(){
     if(this.#managed)return
-    const s=this.#parentSize()
+    const s=this[parentArea]()
     if(!this.#anchoredDirty&&s.x===this.#parentW&&s.y===this.#parentH)return
+    if(s.x!==this.#parentW&&this.#anchors[2]!==this.#anchors[0])this[offsetChanged]()
     const min=this.get_combined_minimum_size()
     this.#anchoredDirty=false
     this.#parentW=s.x
     this.#parentH=s.y
-    const [x,w]=axis(s.x*this.#anchors[0]+this.#offsetL,s.x*this.#anchors[2]+this.#offsetR,min.x,this.#growH)
-    const [y,h]=axis(s.y*this.#anchors[1]+this.#offsetT,s.y*this.#anchors[3]+this.#offsetB,min.y,this.#growV)
+    const max=geometry?this.get_combined_maximum_size():unlimited
+    const [x,w]=axis(edge(s.x,this.#anchors[0],this.#offsetL),edge(s.x,this.#anchors[2],this.#offsetR),min.x,this.#growH,max.x)
+    const [y,h]=axis(edge(s.y,this.#anchors[1],this.#offsetT),edge(s.y,this.#anchors[3],this.#offsetB),min.y,this.#growV,max.y)
     this.#applyCachedRect(x,y,w,h)
   }
-  #offsets(pos:Vector2,size:Vector2){
-    const s=this.#parentSize()
-    this.offset_left=pos.x-s.x*this.anchor_left
-    this.offset_top=pos.y-s.y*this.anchor_top
-    this.offset_right=pos.x+size.x-s.x*this.anchor_right
-    this.offset_bottom=pos.y+size.y-s.y*this.anchor_bottom
+  [changeOffsets](l:number,t:number,r:number,b:number){
+    if(!Number.isFinite(l+t+r+b))throw RangeError('Invalid control offsets')
+    const horizontal=l!==this.#offsetL||r!==this.#offsetR
+    this.#offsetL=Math.fround(l);this.#offsetT=Math.fround(t)
+    this.#offsetR=Math.fround(r);this.#offsetB=Math.fround(b)
+    if(horizontal)this[offsetChanged]?.()
+    this.#markAnchoredDirty()
+  }
+  [changeRect](pos:Vector2,requested:Vector2,keep=false){
+    const min=this.get_combined_minimum_size()
+    const size=limits(requested,min,geometry?this.get_combined_maximum_size():unlimited)
+    let {x,y}=pos
+    if(!this.#managed){
+      const old=this.size
+      x-=(size.x-old.x)*(this.#growH===0?1:this.#growH===2?.5:0)
+      y-=(size.y-old.y)*(this.#growV===0?1:this.#growV===2?.5:0)
+    }
+    const parent=this[parentArea]()
+    if(keep){
+      if(!parent.x||!parent.y)return
+      this.#anchors=[Math.fround((x-this.#offsetL)/parent.x),Math.fround((y-this.#offsetT)/parent.y),
+        Math.fround((x+size.x-this.#offsetR)/parent.x),Math.fround((y+size.y-this.#offsetB)/parent.y)]
+      this.#markAnchoredDirty()
+    }else this[changeOffsets](x-parent.x*this.anchor_left,y-parent.y*this.anchor_top,
+      x+size.x-parent.x*this.anchor_right,y+size.y-parent.y*this.anchor_bottom)
+    if(this.#managed)this.#applyCachedRect(x,y,size.x,size.y)
   }
   get size():Vector2{this.#syncRect();return this.#sizeCache}
-  set size(v:Vector2){
-    const min=this.get_combined_minimum_size()
-    const clamped=new Vector2(Math.max(min.x,v.x),Math.max(min.y,v.y))
-    const pos=this.position
-    this.#offsets(pos,clamped)
-    if(this.#managed)this.#applyCachedRect(pos.x,pos.y,clamped.x,clamped.y)
-  }
+  set size(v:Vector2){this[changeRect](this.position,v)}
   get position():Vector2{this.#syncRect();return this.#posCache}
-  set position(v:Vector2){
-    const sz=this.size
-    this.#offsets(v,sz)
-    if(this.#managed)this.#applyCachedRect(v.x,v.y,sz.x,sz.y)
-  }
+  set position(v:Vector2){this[changeRect](v,this.size)}
   get global_position():Vector2{return transformPoint(this.globalMatrix(),zero)}
   [reparentPose](){
     if(!nodeGroups)return
     const position=this.global_position
     return ()=>{this.global_position=position}
   }
-  set global_position(v:Vector2){
+  [parentPoint](v:Vector2){
     const parent=this.get_parent()
-    const point=parent instanceof CanvasItem?transformPoint(inverse(parent.globalMatrix()),v):v
-    this.position=point.minus(transformPoint(local(zero,this.#rot,this.#scale,this.#pivot),zero))
+    const point=parent instanceof CanvasItem&&!this.top_level?transformPoint(inverse(parent.globalMatrix()),v):v
+    const pivot=geometry?this.get_combined_pivot_offset():this.#pivot
+    return point.minus(transformPoint(local(zero,this.#rot,this.#scale,pivot),zero))
   }
-  [computeLocalMatrixSymbol](){return local(this.position,this.#rot,this.#scale,this.#pivot)}
+  set global_position(v:Vector2){this.position=this[parentPoint](v)}
+  [computeLocalMatrixSymbol](){
+    return local(this.position,this.#rot,this.#scale,geometry?this.get_combined_pivot_offset():this.#pivot)
+  }
   anchorRect(){return new Rect2(zero,this.size)}
   [guiHit](point:Vector2){return this.anchorRect().has_point(point)}
   get_rect(){return rectFrom(this.localMatrix(),this.size)}
@@ -447,24 +854,31 @@ export class Control extends RoutedBase {
 function focusNeighbor(root:Node|null,viewport:GuiViewport,owner:Control|null,event:InputEventKey){
   const actions=event.actionMap?.matches(event.physical_keycode,event.keycode,0,event.modifiers,true,true)
   if(!actions||!root)return null
-  const back=actions.has('ui_focus_prev'),tab=back||actions.has('ui_focus_next')
-  const valid=(item:Node|null):item is Control=>item instanceof Control&&item.focus_mode===2&&
-    item.is_visible_in_tree()&&nodeViewport(item)===viewport
-  const path=owner&&(actions.has('ui_down')?owner.focus_neighbor_bottom:
-    actions.has('ui_right')?owner.focus_neighbor_right:actions.has('ui_left')?owner.focus_neighbor_left:
-    actions.has('ui_up')?owner.focus_neighbor_top:back?owner.focus_previous:tab?owner.focus_next:'')
+  const back=actions.has('ui_focus_prev')
+  if(back||actions.has('ui_focus_next'))return tabFocus(root,viewport,owner,back)
+  if(!owner)return null
+  const side=actions.has('ui_down')?3:actions.has('ui_right')?2:actions.has('ui_left')?0:actions.has('ui_up')?1:-1
+  return side<0?null:directionalFocus(viewport,owner,side)
+}
+function focusable(item:Control,viewport:GuiViewport,explicit=false){
+  const mode=item.get_focus_mode_with_override()
+  return (mode===2||explicit&&mode===1)&&item.is_visible_in_tree()&&nodeViewport(item)===viewport
+}
+function tabFocus(root:Node|null,viewport:GuiViewport,owner:Control|null,back:boolean):Control|null{
+  if(!root)return null
+  const path=owner&&(back?owner.focus_previous:owner.focus_next)
   if(path){
-    const node=owner!.get_node_or_null(path)
-    if(valid(node))return node
+    const next=owner!.get_node_or_null(path)
+    if(!(next instanceof Control))return null
+    if(focusable(next,viewport,true))return next
   }
-  if(!tab)return null
   // Navigation is scoped to a contiguous Control subtree. Do not tab into
   // controls belonging to a nested viewport, hidden branch or top-level panel.
   const order:Control[]=[]
   function visit(node:Node){
     if(node instanceof Control){
       if(!node.is_visible_in_tree()||nodeViewport(node)!==viewport)return
-      if(node===owner||node.focus_mode===2)order.push(node)
+      if(node===owner||node.get_focus_mode_with_override()===2)order.push(node)
     }
     for(const child of childrenOf(node)){
       if(node instanceof Control&&(!(child instanceof Control)||child.top_level))continue
@@ -480,7 +894,70 @@ function focusNeighbor(root:Node|null,viewport:GuiViewport,owner:Control|null,ev
   visit(scope)
   const i=owner?order.indexOf(owner):back?0:-1
   const next=order[(i+(back?-1:1)+order.length)%order.length]
-  return next?.focus_mode===2?next:null
+  return next?.get_focus_mode_with_override()===2?next:null
+}
+
+// Score the closest forward contact on each edge. The score is the forward
+// projection divided by squared distance. Coincident borders score 1.
+function focusScore(point:Vector2,dx:number,dy:number,candidate:Control){
+  const m=candidate.globalMatrix(),s=candidate.size
+  const corners=[zero,new Vector2(s.x,0),s,new Vector2(0,s.y)].map(p=>transformPoint(m,p))
+  let best=0
+  for(let i=0;i<4;i++){
+    const a=corners[i],b=corners[(i+1)%4]
+    const ex=b.x-a.x,ey=b.y-a.y,len=Math.hypot(ex,ey)
+    if(!len)continue
+    const rx=dx-ey/len,ry=dy+ex/len,det=ex*ry-ey*rx
+    if(Math.abs(det)<1e-8)continue
+    const t=Math.max(0,Math.min(1,((point.x-a.x)*ry-(point.y-a.y)*rx)/det))
+    const x=a.x+ex*t-point.x,y=a.y+ey*t-point.y,d=x*x+y*y
+    best=Math.max(best,d<1e-10?1:(x*dx+y*dy)/d)
+  }
+  return best
+}
+function directionalFocus(viewport:GuiViewport,origin:Control,side:number):Control|null{
+  let owner=origin
+  const seen=new Set<Control>()
+  while(owner.get_focus_neighbor(side)){
+    if(seen.has(owner))return null
+    seen.add(owner)
+    const target=owner.get_node_or_null(owner.get_focus_neighbor(side))
+    if(!(target instanceof Control)||nodeViewport(target)!==viewport)return null
+    if(focusable(target,viewport,true))return target
+    owner=target
+  }
+  const dx=side===0?-1:side===2?1:0,dy=side===1?-1:side===3?1:0
+  const size=owner.size,mat=owner.globalMatrix()
+  const point=transformPoint(mat,new Vector2((1+dx)*size.x/2,(1+dy)*size.y/2))
+  const center=transformPoint(mat,size.times(.5))
+  const ancestors=new Set<Node>()
+  let scope=owner
+  while(!scope.top_level){
+    const parent=scope.get_parent()
+    if(!(parent instanceof Control))break
+    ancestors.add(parent)
+    scope=parent
+  }
+  let score=0,deviation=Infinity,result:Control|null=null
+  function visit(node:Node,clip?:Rect2){
+    if(node instanceof Control){
+      if(!node.is_visible_in_tree()||nodeViewport(node)!==viewport||node!==scope&&node.top_level)return
+      const rect=node.get_global_rect()
+      if(clip&&(clip.position.x>=rect.end.x||rect.position.x>=clip.end.x||
+        clip.position.y>=rect.end.y||rect.position.y>=clip.end.y))return
+      if(node!==owner&&node.get_focus_mode_with_override()===2&&!(ancestors.has(node)&&node[isContainer])){
+        const candidate=focusScore(point,dx,dy,node)
+        const dist=Math.abs(dx*(rect.position.y+rect.size.y/2-center.y)-dy*(rect.position.x+rect.size.x/2-center.x))
+        if(candidate>score||candidate>0&&candidate===score&&dist<deviation){
+          score=candidate;result=node;deviation=dist
+        }
+      }
+      if(node.clip_contents&&!(node as Control&{follow_focus?:boolean}).follow_focus)clip=rect
+    }
+    for(const child of node.get_children())visit(child,clip)
+  }
+  visit(scope)
+  return result
 }
 
 class RouterCore {
@@ -510,11 +987,17 @@ class KeyboardRouter extends RouterCore {
     if(this.owner||!control.is_visible_in_tree()||nodeViewport(control)!==this.viewport)return
     this.owner=control
     this.hidden=hide
+    control[guiFocusGained]?.()
+    if(this.owner!==control)return
     this.viewport.guiFocusChanged?.(control)
+    if(typeof GDMINI_UI_SCROLL==='undefined'||GDMINI_UI_SCROLL)
+      for(let n=control.get_parent();this.owner===control&&n;n=n.get_parent())
+        if(n instanceof Control)n[guiDescendantFocused]?.(control)
     if(this.owner===control)control.focus_entered.emit()
   }
   handleKey(event:InputEventKey){
     this.tree[flushLayoutSort]()
+    if((typeof GDMINI_UI_OPTION==='undefined'||GDMINI_UI_OPTION)&&this.viewport.guiPopup?.key?.(event))return true
     const target=this.owner,saved=this.accepted
     this.accepted=false
     try{
@@ -549,9 +1032,9 @@ class HoverRouter extends KeyboardBase {
   hoverTarget(target:Control|null){
     const next:Control[]=[]
     for(let n:Node|null=target;n instanceof CanvasItem;n=n.get_parent()){
-      if(n instanceof Control&&n.mouse_filter!==2){
+      if(n instanceof Control&&n.get_mouse_filter_with_override()!==2){
         next.push(n)
-        if(n.mouse_filter===0)break
+        if(n.get_mouse_filter_with_override()===0)break
       }
     }
     const previous=this.hover
@@ -602,7 +1085,7 @@ class GuiRouter extends PointerBase {
         if(!node.is_visible_in_tree()||!determinant(matrix))clipped=true
         else{
           const localPoint=transformPoint(inverse(matrix),point)
-          if(node.mouse_filter!==2&&layer>=level&&node[guiHit](localPoint)){level=layer;match=node}
+          if(node.get_mouse_filter_with_override()!==2&&layer>=level&&node[guiHit](localPoint)){level=layer;match=node}
           if(node.clip_contents&&!node.anchorRect().has_point(localPoint))clipped=true
         }
       }
@@ -616,19 +1099,46 @@ class GuiRouter extends PointerBase {
     // native button activation needs to ignore the duplicate input.
     this.tree[flushLayoutSort]()
     const id=event.index
+    if((typeof GDMINI_UI_OPTION==='undefined'||GDMINI_UI_OPTION)&&this.viewport.guiPopup?.input(event))return true
     const mouse=mouseInput&&id===-1
-    const motion=mouseInput&&'relative' in event
+    let motion=mouseInput&&'relative' in event
     const hit=mouse||event.pressed&&!motion?this.#find(event.position):null
     if((typeof GDMINI_MOUSE_INPUT==='undefined'||GDMINI_MOUSE_INPUT)&&mouse)this.hoverTarget(hit)
     const key=mouse&&'button_index' in event?-event.button_index:id
-    const target=motion?this.#focus.get(id)??hit:event.pressed?hit:this.#focus.get(key)
+    const captured=motion&&mouse?
+      this.#focus.get(-1)??this.#focus.get(-2)??this.#focus.get(-3)??this.#focus.get(-8)??this.#focus.get(-9):
+      this.#focus.get(id)
+    const target=motion?captured??hit:event.pressed?hit:this.#focus.get(key)
     if(!motion)this.#focus.delete(key)
     if(!target||!target.is_inside_tree()||nodeViewport(target)!==this.viewport)return false
+    if((typeof GDMINI_UI_SCROLL==='undefined'||GDMINI_UI_SCROLL)&&id>=0&&
+       !('emulatesMouse' in event&&event.emulatesMouse)){
+      for(let n:Node|null=target;n instanceof CanvasItem;n=n?.get_parent()??null){
+        if(!(n instanceof Control)||!n[guiScrollTouch])continue
+        const matrix=n.screenMatrix()
+        if(!determinant(matrix))break
+        const local=inverse(matrix)
+        const pos=transformPoint(local,event.position)
+        const touch=typeof event.withPosition==='function'?
+          event.withPosition(pos,'relative' in event?{relative:transformRelative(local,event.relative)}:undefined):
+          new InputEventScreenTouch(pos,id,event.pressed,event.canceled)
+        if(n[guiScrollTouch](touch,target)){
+          if(!motion||target===n)return true
+          // Transfer this finger to the scrolling parent. The previous
+          // child still needs a cancelled release to disarm a button.
+          this.#focus.set(id,n)
+          event=new InputEventScreenTouch(event.position,id,false,true)
+          motion=false
+        }
+        break
+      }
+    }
     if((typeof GDMINI_GUI_FOCUS==='undefined'||GDMINI_GUI_FOCUS)&&mouse&&!motion&&event.pressed&&'button_index' in event&&event.button_index===1){
       for(let n:Node|null=target;n instanceof CanvasItem;n=n.get_parent()){
-        if(!(n instanceof Control)||n.mouse_filter===2)continue
-        if(n.focus_mode===1||n.focus_mode===2){n.grab_focus(true);break}
-        if(n.mouse_filter===0)break
+        if(!(n instanceof Control)||n.get_mouse_filter_with_override()===2)continue
+        const mode=n.get_focus_mode_with_override()
+        if(mode===1||mode===2){n.grab_focus(true);break}
+        if(n.get_mouse_filter_with_override()===0)break
       }
       if(!target.is_inside_tree()||nodeViewport(target)!==this.viewport)return true
     }
@@ -636,13 +1146,13 @@ class GuiRouter extends PointerBase {
     if(!determinant(transform))return false
     const local=inverse(transform)
     let point=transformPoint(local,event.position)
-    let relative=motion?transformRelative(local,event.relative):undefined
+    let relative=motion&&'relative' in event?transformRelative(local,event.relative):undefined
     if(!motion&&event.pressed)this.#focus.set(key,target)
     const saved=this.accepted
     this.accepted=false
     try{
       for(let n:Node|null=target;n instanceof CanvasItem;n=n.get_parent()){
-        if(n instanceof Control&&n.mouse_filter!==2){
+        if(n instanceof Control&&n.get_mouse_filter_with_override()!==2){
           // P5 embedders may submit the original structural touch record.
           const e=typeof event.withPosition==='function'?event.withPosition(point,relative?{relative}:undefined):
             new InputEventScreenTouch(point,id,event.pressed,event.canceled)
@@ -651,7 +1161,8 @@ class GuiRouter extends PointerBase {
           n._gui_input(e)
           if(!n.is_inside_tree()||this.accepted)return true
           n.nativeGuiInput(e)
-          if(!n.is_inside_tree()||this.accepted||n.mouse_filter===0)return true
+          const wheel='button_index' in event&&event.button_index>=4&&event.button_index<=7
+          if(!n.is_inside_tree()||this.accepted||n.get_mouse_filter_with_override()===0&&!(wheel&&n.mouse_force_pass_scroll_events))return true
         }
         const matrix=n.localMatrix()
         point=transformPoint(matrix,point)

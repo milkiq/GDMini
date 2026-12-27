@@ -1,0 +1,6 @@
+{
+  "id":"canvas_normals",
+  "depends":["canvas_texture"],
+  "types":{},
+  "limits":["Normal and specular maps on lit WebGL2 draw calls share the diffuse UVs. Canvas2D draws the diffuse map only."]
+}

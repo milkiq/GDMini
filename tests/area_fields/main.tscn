@@ -1,0 +1,61 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="scene"]
+
+[sub_resource type="RectangleShape2D" id="outer"]
+size = Vector2(200, 200)
+
+[sub_resource type="CircleShape2D" id="orb"]
+radius = 5.0
+
+[node name="Stage" type="Node2D"]
+script = ExtResource("scene")
+
+[node name="Orb" type="RigidBody2D" parent="."]
+collision_layer = 2
+collision_mask = 0
+linear_damp = 0.25
+angular_damp = 0.5
+linear_velocity = Vector2(60, 0)
+angular_velocity = 3.0
+
+[node name="Shape" type="CollisionShape2D" parent="Orb"]
+shape = SubResource("orb")
+
+[node name="Pool" type="Area2D" parent="."]
+priority = 2.0
+collision_mask = 2
+gravity_space_override = 1
+gravity = 60.0
+gravity_direction = Vector2(1, 0)
+linear_damp_space_override = 1
+linear_damp = 1.0
+angular_damp_space_override = 4
+angular_damp = 2.0
+
+[node name="Shape" type="CollisionShape2D" parent="Pool"]
+shape = SubResource("outer")
+
+[node name="Cloud" type="Area2D" parent="."]
+priority = 3.0
+collision_mask = 2
+gravity_space_override = 3
+gravity = 90.0
+gravity_direction = Vector2(0, -1)
+linear_damp_space_override = 4
+linear_damp = 3.0
+angular_damp_space_override = 1
+angular_damp = 5.0
+
+[node name="Shape" type="CollisionShape2D" parent="Cloud"]
+shape = SubResource("outer")
+
+[node name="Other" type="Area2D" parent="."]
+collision_mask = 4
+linear_damp_space_override = 1
+angular_damp_space_override = 1
+linear_damp = 99.0
+angular_damp = 77.0
+
+[node name="Shape" type="CollisionShape2D" parent="Other"]
+shape = SubResource("outer")

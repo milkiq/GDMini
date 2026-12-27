@@ -1,0 +1,6 @@
+{
+  "types":{},
+  "id":"gamepad_events",
+  "depends":["actions"],
+  "members":{"Input.joy_connection_changed":"gamepad_events"}
+}

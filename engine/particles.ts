@@ -1,13 +1,15 @@
 import {CanvasItem,Node2D} from './canvas.js'
 import {Signal} from './object.js'
 import {entered,internalActive,internalStep} from './tree.js'
-import {Color,Vector2} from './value.js'
+import {Color,Vector2,colorProduct,markPacked} from './value.js'
+import {accessors} from './accessors.js'
 import {RandomStream} from './random.js'
 import {compose,identity} from './affine.js'
 import type {Affine,DrawCommand,Texture} from './ports.js'
 
 type Particle={active:boolean;x:number;y:number;vx:number;vy:number;age:number;life:number;scaleRand:number;
-  seed:number;state:number;angleRand:number;offsetRand:number;rotation:number;phase:number}
+  seed:number;state:number;angleRand:number;offsetRand:number;rotation:number;phase:number;hueRand:number;
+  initial?:Color;base?:Color}
 const f=Math.fround
 const unit=new Vector2(1,1)
 const lerp=(a:number,b:number,t:number)=>f(a+f(f(b-a)*t))
@@ -29,8 +31,15 @@ function nonnegative(value:number,label:string){
 }
 
 declare const GDMINI_PARTICLE_MOTION:boolean
-const motion=typeof GDMINI_PARTICLE_MOTION==='undefined'||GDMINI_PARTICLE_MOTION
 type CurveSampler={sample(offset:number):number}
+type GradientSampler={sample(offset:number):Color}
+const params=['initial_velocity','angular_velocity','orbit_velocity','linear_accel','radial_accel',
+  'tangential_accel','damping','angle','scale_amount','hue_variation','anim_speed','anim_offset']
+function parameter(i:number){
+  if(!Number.isInteger(i)||!params[i])throw RangeError('Invalid CPU particle parameter')
+  return params[i]
+}
+let registered=false
 function randStep(p:Particle){
   // Per-particle acceleration/rotation use a seed-local Park-Miller sequence,
   // separate from the PCG sequence consumed when a particle spawns.
@@ -44,12 +53,79 @@ function randStep(p:Particle){
 class MotionEmitter extends Node2D {
   #shape=0
   #radius=1
-  #params=new Float32Array(12)
+  #params=new Float32Array(20)
+  #points:Vector2[]=[]
+  #normals:Vector2[]=[]
+  #colors:Color[]=[]
+  particle_flag_align_y=false
   emission_rect_extents=new Vector2(1,1)
+  emission_ring_inner_radius=f(.8)
+  emission_ring_radius=1
+  angular_velocity_curve:CurveSampler|null=null
+  orbit_velocity_curve:CurveSampler|null=null
+  linear_accel_curve:CurveSampler|null=null
+  radial_accel_curve:CurveSampler|null=null
+  tangential_accel_curve:CurveSampler|null=null
+  damping_curve:CurveSampler|null=null
+  angle_curve:CurveSampler|null=null
   scale_amount_curve:CurveSampler|null=null
+  hue_variation_curve:CurveSampler|null=null
+  anim_speed_curve:CurveSampler|null=null
+  anim_offset_curve:CurveSampler|null=null
+  private initial_velocity_curve:CurveSampler|null=null
+  split_scale=false
+  scale_curve_x:CurveSampler|null=null
+  scale_curve_y:CurveSampler|null=null
+  color_ramp:GradientSampler|null=null
+  color_initial_ramp:GradientSampler|null=null
+  constructor(){
+    super()
+    if(registered)return
+    registered=true
+    accessors(MotionEmitter,'emission_points emission_normals emission_colors emission_ring_inner_radius emission_ring_radius '+
+      'split_scale scale_curve_x scale_curve_y color_ramp color_initial_ramp')
+  }
+  get emission_points(){return markPacked(this.#points.slice(),35)}
+  set emission_points(v:Vector2[]){this.#points=v.slice()}
+  get emission_normals(){return markPacked(this.#normals.slice(),35)}
+  set emission_normals(v:Vector2[]){this.#normals=v.slice()}
+  get emission_colors(){return markPacked(this.#colors.slice(),37)}
+  set emission_colors(v:Color[]){this.#colors=v.slice()}
+  get_particle_flag(i:number){return i===0&&this.particle_flag_align_y}
+  set_particle_flag(i:number,flag:boolean){if(i===0)this.particle_flag_align_y=flag}
+  get_param_min(i:number):number{return (this as any)[parameter(i)+'_min']}
+  get_param_max(i:number):number{return (this as any)[parameter(i)+'_max']}
+  set_param_min(i:number,n:number){(this as any)[parameter(i)+'_min']=n}
+  set_param_max(i:number,n:number){(this as any)[parameter(i)+'_max']=n}
+  get_param_curve(i:number):CurveSampler|null{return (this as any)[parameter(i)+'_curve']}
+  set_param_curve(i:number,c:CurveSampler|null){(this as any)[parameter(i)+'_curve']=c}
+  convert_from_particles(gpu:Record<string,any>){
+    if(typeof gpu?.emit_particle!=='function')throw TypeError('Expected a GPUParticles2D')
+    for(const name of ['amount','lifetime','one_shot','preprocess','explosiveness','randomness','local_coords',
+      'fixed_fps','fract_delta','speed_scale','texture','emitting'])(this as any)[name]=gpu[name]
+    if(gpu.draw_order<=1)(this as any).draw_order=gpu.draw_order
+    if(gpu.material)this.material=gpu.material
+    const material=gpu.process_material
+    if(!material)return
+    for(const key of ['spread','color','lifetime_randomness','emission_shape','emission_sphere_radius',
+      'emission_ring_inner_radius','emission_ring_radius','particle_flag_align_y'])(this as any)[key]=material[key]
+    for(const key of ['direction','gravity'])(this as any)[key]=new Vector2(material[key].x,material[key].y)
+    this.emission_rect_extents=new Vector2(material.emission_box_extents.x,material.emission_box_extents.y)
+    this.color_ramp=material.color_ramp?.gradient??null
+    this.color_initial_ramp=material.color_initial_ramp?.gradient??null
+    for(let i=0;i<params.length;i++){
+      this.set_param_min(i,material.get_param_min(i));this.set_param_max(i,material.get_param_max(i))
+      const tex=material.get_param_texture(i)
+      if(tex?.curve)this.set_param_curve(i,tex.curve)
+      if(i===8&&tex&&'curve_x' in tex){
+        this.split_scale=true
+        this.scale_curve_x=tex.curve_x;this.scale_curve_y=tex.curve_y
+      }
+    }
+  }
   get emission_shape(){return this.#shape}
   set emission_shape(v:number){
-    if(!Number.isInteger(v)||v<0||v>3)throw RangeError('Unsupported particle emission shape')
+    if(!Number.isInteger(v)||v<0||v>6)throw RangeError('Unsupported particle emission shape')
     this.#shape=v
   }
   get emission_sphere_radius(){return this.#radius}
@@ -90,8 +166,25 @@ class MotionEmitter extends Node2D {
   set anim_offset_min(v:number){this.#limit(10,v)}
   get anim_offset_max(){return this.#params[11]}
   set anim_offset_max(v:number){this.#limit(11,v)}
+  get linear_accel_min(){return this.#params[12]}
+  set linear_accel_min(v:number){this.#limit(12,v)}
+  get linear_accel_max(){return this.#params[13]}
+  set linear_accel_max(v:number){this.#limit(13,v)}
+  get radial_accel_min(){return this.#params[14]}
+  set radial_accel_min(v:number){this.#limit(14,v)}
+  get radial_accel_max(){return this.#params[15]}
+  set radial_accel_max(v:number){this.#limit(15,v)}
+  get damping_min(){return this.#params[16]}
+  set damping_min(v:number){this.#limit(16,v)}
+  get damping_max(){return this.#params[17]}
+  set damping_max(v:number){this.#limit(17,v)}
+  get hue_variation_min(){return this.#params[18]}
+  set hue_variation_min(v:number){this.#limit(18,v)}
+  get hue_variation_max(){return this.#params[19]}
+  set hue_variation_max(v:number){this.#limit(19,v)}
   protected emitPoint(p:Particle,m:Affine,rng:RandomStream){
     let x=0,y=0
+    p.base=undefined
     if(this.#shape===1||this.#shape===2){
       const sphere=this.#shape===2,s=sphere?sample(rng):0
       const t=f(2*Math.PI*sample(rng))
@@ -102,38 +195,81 @@ class MotionEmitter extends Node2D {
       // right-to-left. Swapping them changes fixed-seed positions substantially.
       y=f(f(2*sample(rng)-1)*this.emission_rect_extents.y)
       x=f(f(2*sample(rng)-1)*this.emission_rect_extents.x)
+    }else if((this.#shape===4||this.#shape===5)&&this.#points.length){
+      const count=this.#points.length,i=rng.randi()%count
+      x=this.#points[i].x;y=this.#points[i].y
+      if(this.#shape===5&&this.#normals.length===count){
+        const n=this.#normals[i],vx=p.vx
+        p.vx=f(f(vx*n.x)+f(p.vy*n.y));p.vy=f(f(vx*n.y)-f(p.vy*n.x))
+      }
+      if(this.#colors.length===count)p.base=this.#colors[i]
+    }else if(this.#shape===6){
+      const a=2*Math.PI*sample(rng),r=this.emission_ring_radius**2,s=this.emission_ring_inner_radius**2
+      const radius=Math.sqrt(s+(r-s)*sample(rng))
+      x=f(Math.cos(a)*radius);y=f(Math.sin(a)*radius)
     }
     p.x=f(p.x+f(f(m[0]*x)+f(m[2]*y)))
     p.y=f(p.y+f(f(m[1]*x)+f(m[3]*y)))
-    p.rotation=f(lerp(this.angle_min,this.angle_max,p.angleRand)*Math.PI/180)
-    p.phase=lerp(this.anim_offset_min,this.anim_offset_max,p.offsetRand)
+    const factor=this.angle_curve?.sample(0)??1
+    p.rotation=f(factor*lerp(this.angle_min,this.angle_max,p.angleRand)*Math.PI/180)
+    p.phase=f(factor*lerp(this.anim_offset_min,this.anim_offset_max,p.offsetRand))
   }
   protected animateParticle(p:Particle,m:Affine,dt:number,gravity:Vector2,lifetime:number){
     p.state=p.seed
+    const t=p.life?f(p.age/p.life):0
     let ax=gravity.x,ay=gravity.y
-    if(p.vx||p.vy)randStep(p) // linear acceleration draw, even at zero
+    if(p.vx||p.vy){
+      const len=f(Math.sqrt(f(f(p.vx*p.vx)+f(p.vy*p.vy))))
+      const force=f((this.linear_accel_curve?.sample(t)??1)*lerp(this.linear_accel_min,this.linear_accel_max,randStep(p)))
+      if(len){ax=f(ax+f(f(p.vx/len)*force));ay=f(ay+f(f(p.vy/len)*force))}
+    }
     const dx=f(p.x-m[4]),dy=f(p.y-m[5])
     const radius=f(Math.sqrt(f(f(dx*dx)+f(dy*dy))))
     if(radius>0){
-      randStep(p) // radial acceleration draw
-      const accel=lerp(this.tangential_accel_min,this.tangential_accel_max,randStep(p))
+      const radial=f((this.radial_accel_curve?.sample(t)??1)*lerp(this.radial_accel_min,this.radial_accel_max,randStep(p)))
+      ax=f(ax+f(f(dx/radius)*radial));ay=f(ay+f(f(dy/radius)*radial))
+      const accel=f((this.tangential_accel_curve?.sample(t)??1)*lerp(this.tangential_accel_min,this.tangential_accel_max,randStep(p)))
       ax=f(ax-f(f(dy/radius)*accel));ay=f(ay+f(f(dx/radius)*accel))
     }
     p.vx=f(p.vx+f(ax*f(dt)));p.vy=f(p.vy+f(ay*f(dt)))
-    const orbit=lerp(this.orbit_velocity_min,this.orbit_velocity_max,randStep(p))
+    const orbit=f((this.orbit_velocity_curve?.sample(t)??1)*lerp(this.orbit_velocity_min,this.orbit_velocity_max,randStep(p)))
     if(orbit!==0){
       const angle=f(-orbit*dt*2*Math.PI),c=f(Math.cos(angle)),s=f(Math.sin(angle))
       p.x=f(f(p.x-dx)+f(f(c*dx)-f(s*dy)));p.y=f(f(p.y-dy)+f(f(s*dx)+f(c*dy)))
     }
-    randStep(p) // zero damping
-    const speed=lerp(this.angular_velocity_min,this.angular_velocity_max,randStep(p))
-    const base=lerp(this.angle_min,this.angle_max,p.angleRand)
+    if(this.initial_velocity_curve){
+      const len=f(Math.sqrt(f(f(p.vx*p.vx)+f(p.vy*p.vy)))),speed=this.initial_velocity_curve.sample(t)
+      if(len){p.vx=f(f(p.vx/len)*speed);p.vy=f(f(p.vy/len)*speed)}
+    }
+    const damping=this.damping_curve?.sample(t)??1
+    if(this.damping_max+damping>0){
+      const len=f(Math.sqrt(f(f(p.vx*p.vx)+f(p.vy*p.vy))))
+      const damp=f(damping*lerp(this.damping_min,this.damping_max,randStep(p)))
+      const next=Math.max(0,f(len-damp*dt))
+      if(len){p.vx=f(f(p.vx/len)*next);p.vy=f(f(p.vy/len)*next)}
+    }
+    const speed=f((this.angular_velocity_curve?.sample(t)??1)*lerp(this.angular_velocity_min,this.angular_velocity_max,randStep(p)))
+    const base=f((this.angle_curve?.sample(t)??1)*lerp(this.angle_min,this.angle_max,p.angleRand))
     p.rotation=f(f(base+f(p.age/lifetime)*lifetime*speed)*Math.PI/180)
-    const rate=lerp(this.anim_speed_min,this.anim_speed_max,randStep(p))
-    p.phase=f(lerp(this.anim_offset_min,this.anim_offset_max,p.offsetRand)+f(f(p.age/p.life)*rate))
+    const rate=f((this.anim_speed_curve?.sample(t)??1)*lerp(this.anim_speed_min,this.anim_speed_max,randStep(p)))
+    p.phase=f(f((this.anim_offset_curve?.sample(t)??1)*lerp(this.anim_offset_min,this.anim_offset_max,p.offsetRand))+f(t*rate))
+  }
+  protected particleColor(p:Particle,t:number,base:Color){
+    let color=this.color_ramp?colorProduct(base,this.color_ramp.sample(t)):base
+    const hue=(this.hue_variation_curve?.sample(t)??0)*lerp(this.hue_variation_min,this.hue_variation_max,p.hueRand)
+    if(hue){
+      const {r,g,b,a}=color,c=Math.cos(hue*2*Math.PI),s=Math.sin(hue*2*Math.PI)
+      color=new Color(
+        r*(.299+.701*c+.168*s)+g*(.299-.299*c-.328*s)+b*(.299-.300*c+1.25*s),
+        r*(.587-.587*c+.330*s)+g*(.587+.413*c+.035*s)+b*(.587-.588*c-1.05*s),
+        r*(.114-.114*c-.497*s)+g*(.114-.114*c+.292*s)+b*(.114+.886*c-.203*s),a)
+    }
+    if(p.base)color=colorProduct(color,p.base)
+    return p.initial?colorProduct(color,p.initial):color
   }
 }
-const ParticleBase=(motion?MotionEmitter:Node2D) as typeof MotionEmitter
+const ParticleBase=(typeof GDMINI_PARTICLE_MOTION==='undefined'||GDMINI_PARTICLE_MOTION?
+  MotionEmitter:Node2D) as typeof MotionEmitter
 
 /** The simulation advances from the scene clock,
  * never from presentation. Slots are allocated on first emission and reused. */
@@ -290,22 +426,24 @@ export class CPUParticles2D extends ParticleBase {
     rng.seed(seed)
     const angleRand=sample(rng)
     const scaleRand=sample(rng)
-    sample(rng) // hue variation
+    const hueRand=sample(rng)
     const offsetRand=sample(rng)
+    const initial=(typeof GDMINI_PARTICLE_MOTION==='undefined'||GDMINI_PARTICLE_MOTION)&&this.color_initial_ramp?this.color_initial_ramp.sample(sample(rng)):undefined
     const angle=f(f(Math.atan2(this.direction.y,this.direction.x))+
       (sample(rng)*2-1)*f(this.spread)*Math.PI/180)
     const speed=lerp(this.#minVelocity,this.#maxVelocity,sample(rng))
     const vx=f(f(Math.cos(angle))*speed),vy=f(f(Math.sin(angle))*speed)
     const p=this.#slots[i]??={active:true,x:0,y:0,vx:0,vy:0,age:0,life:0,scaleRand,
-      seed,state:0,angleRand,offsetRand,rotation:0,phase:0}
+      seed,state:0,angleRand,offsetRand,hueRand,rotation:0,phase:0}
     p.active=true;p.age=0;p.scaleRand=scaleRand
     p.life=this.#lifetime*f(1-sample(rng)*this.lifetime_randomness)
-    p.x=f(m[4]);p.y=f(m[5])
-    if(motion){
-      p.seed=seed;p.angleRand=angleRand;p.offsetRand=offsetRand
+    p.x=f(m[4]);p.y=f(m[5]);p.vx=vx;p.vy=vy
+    if(typeof GDMINI_PARTICLE_MOTION==='undefined'||GDMINI_PARTICLE_MOTION){
+      p.seed=seed;p.angleRand=angleRand;p.offsetRand=offsetRand;p.initial=initial;p.hueRand=hueRand
       this.emitPoint(p,m,rng)
     }
-    p.vx=f(f(m[0]*vx)+f(m[2]*vy));p.vy=f(f(m[1]*vx)+f(m[3]*vy))
+    const x=p.vx,y=p.vy
+    p.vx=f(f(m[0]*x)+f(m[2]*y));p.vy=f(f(m[1]*x)+f(m[3]*y))
     return p
   }
   #step(delta:number){
@@ -341,14 +479,14 @@ export class CPUParticles2D extends ParticleBase {
       else if(p.age>=p.life)p.active=false
       else{
         p.age+=dt
-        if(motion)this.animateParticle(p,m,dt,this.gravity,lifetime)
+        if(typeof GDMINI_PARTICLE_MOTION==='undefined'||GDMINI_PARTICLE_MOTION)this.animateParticle(p,m,dt,this.gravity,lifetime)
         else {
           p.vx=f(p.vx+f(this.gravity.x*f(dt)))
           p.vy=f(p.vy+f(this.gravity.y*f(dt)))
+          // Godot's zero-damping path still normalizes and rescales the velocity.
+          const length=f(Math.sqrt(f(f(p.vx*p.vx)+f(p.vy*p.vy))))
+          if(length>0){p.vx=f(f(p.vx/length)*length);p.vy=f(f(p.vy/length)*length)}
         }
-        // Godot's zero-damping path still normalizes and rescales the velocity.
-        const length=f(Math.sqrt(f(f(p.vx*p.vx)+f(p.vy*p.vy))))
-        if(length>0){p.vx=f(f(p.vx/length)*length);p.vy=f(f(p.vy/length)*length)}
       }
       p.x=f(p.x+f(p.vx*f(dt)))
       p.y=f(p.y+f(p.vy*f(dt)))
@@ -363,7 +501,7 @@ export class CPUParticles2D extends ParticleBase {
     const basis=this.local_coords?matrix:this.canvasMatrix()
     const texture=this.#texture
     let columns=1,rows=1,loop=false
-    if(motion&&texture){
+    if((typeof GDMINI_PARTICLE_MOTION==='undefined'||GDMINI_PARTICLE_MOTION)&&texture){
       let item:CanvasItem=this
       while(item.use_parent_material){
         const parent=item.get_parent()
@@ -381,23 +519,35 @@ export class CPUParticles2D extends ParticleBase {
     const slots=this.#order===1?this.#slots.filter(p=>p.active).sort((a,b)=>b.age-a.age):this.#slots
     for(const p of slots){
       if(!p?.active)continue
-      const factor=motion&&this.scale_amount_curve?this.scale_amount_curve.sample(p.life?f(p.age/p.life):0):1
-      const scale=Math.max(.00001,f(factor*lerp(this.#minScale,this.#maxScale,p.scaleRand)))
-      const c=motion&&p.rotation?f(f(Math.cos(p.rotation))*scale):scale
-      const s=motion&&p.rotation?f(f(Math.sin(p.rotation))*scale):0
+      const t=p.life?f(p.age/p.life):0
+      const size=lerp(this.#minScale,this.#maxScale,p.scaleRand)
+      let sx=size,sy=size,c=1,s=0,color=this.color
+      if(typeof GDMINI_PARTICLE_MOTION==='undefined'||GDMINI_PARTICLE_MOTION){
+        if(this.split_scale){
+          sx=f(size*(this.scale_curve_x?.sample(t)??1));sy=f(size*(this.scale_curve_y?.sample(t)??1))
+        }else if(this.scale_amount_curve)sx=sy=f(size*this.scale_amount_curve.sample(t))
+        if(this.particle_flag_align_y){
+          const len=Math.hypot(p.vx,p.vy)
+          if(len){c=f(p.vy/len);s=f(p.vx/len)}
+        }else if(p.rotation){c=f(Math.cos(p.rotation));s=f(Math.sin(p.rotation))}
+        color=this.particleColor(p,t,color)
+      }
+      sx=Math.max(.00001,sx);sy=Math.max(.00001,sy)
+      const a=f(c*sx),b=f(-s*sx),u=f(s*sy),v=f(c*sy)
       if(texture){
-        const transform=compose(basis,[c,-s,s,c,p.x,p.y])
+        const transform=compose(basis,[a,b,u,v,p.x,p.y])
         const count=columns*rows
         let image=texture
-        if(motion&&count>1){
+        if((typeof GDMINI_PARTICLE_MOTION==='undefined'||GDMINI_PARTICLE_MOTION)&&count>1){
           const frame=Math.floor(f(p.phase*count))
           const i=loop?((frame%count)+count)%count:Math.max(0,Math.min(count-1,frame))
-          image={asset:texture.asset,width,height,source:[(i%columns)*width,Math.floor(i/columns)*height,width,height],filterClip:true}
+          image={asset:texture.asset,width,height,source:[(i%columns)*width,Math.floor(i/columns)*height,width,height],
+            filterClip:true,runtimePixels:texture.runtimePixels?.bind(texture),canvasMaps:texture.canvasMaps}
         }
-        out.push({kind:'image',texture:image,transform,offset:offset!,tint:this.color})
+        out.push({kind:'image',texture:image,transform,offset:offset!,tint:color})
       }else{
-        const transform=compose(basis,[c,-s,s,c,p.x-(c+s)/2,p.y-(c-s)/2])
-        out.push({kind:'rect',transform,size:unit,color:this.color})
+        const transform=compose(basis,[a,b,u,v,p.x-(a+u)/2,p.y-(b+v)/2])
+        out.push({kind:'rect',transform,size:unit,color})
       }
     }
   }

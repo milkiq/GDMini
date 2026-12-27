@@ -1,6 +1,6 @@
 // Godot string offsets count Unicode code points. Never use UTF-16 offsets
 // in a return value, a maxsplit budget or a slice range.
-import {safeInteger} from './value.js'
+import {safeInteger,markPacked} from './value.js'
 
 export function stringSubstr(s:string,start:number,count=-1){
   safeInteger(start)
@@ -43,6 +43,9 @@ export function stringPathJoin(base:string,file:string){
   return !base||base.endsWith('/')||file.startsWith('/')?base+file:base+'/'+file
 }
 export function stringSplit(s:string,separator='',allowEmpty=true,maxSplit=0){
+  return markPacked(splitParts(s,separator,allowEmpty,maxSplit),34)
+}
+function splitParts(s:string,separator:string,allowEmpty:boolean,maxSplit:number){
   const out:string[]=[]
   safeInteger(maxSplit)
   if(!s.length)return allowEmpty?['']:[]

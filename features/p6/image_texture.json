@@ -1,0 +1,12 @@
+{
+  "id":"image_texture",
+  "depends":["image","resource_changed"],
+  "types":{
+    "ImageTexture":{"constructible":true,"statics":"create_from_image","methods":"set_image update set_size_override"}
+  },
+  "members":{
+    "Texture2D.get_image":"image_texture","Texture2D.get_format":"image_texture",
+    "Texture2D.has_alpha":"image_texture","Texture2D.has_mipmaps":"image_texture","Texture2D.get_mipmap_count":"image_texture"
+  },
+  "limits":["Writable ImageTexture snapshots on Canvas2D and WebGL. Imported texture readback requires a host pixel reader. No viewport readback or GPU mipmap sampling."]
+}

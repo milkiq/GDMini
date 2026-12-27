@@ -1,0 +1,8 @@
+{
+  "id": "ui_box",
+  "types": {
+    "Container": {"methods":"queue_sort fit_child_in_rect","signals":"pre_sort_children sort_children"},
+    "HBoxContainer": {"constructible": true},
+    "VBoxContainer": {"constructible": true}
+  }
+}

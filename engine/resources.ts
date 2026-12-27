@@ -1,7 +1,11 @@
 import {Node} from './tree.js'
+import {ResourceIndex,type ResourceInfo} from './resource-index.js'
+declare const GDMINI_RESOURCE_INDEX:boolean
 import {is_instance_valid} from './object.js'
-import {Vector2} from './value.js'
-import type {Texture,SaveStorage} from './ports.js'
+import {Rect2i,Vector2,Vector2i} from './value.js'
+import type {PixelReader,Texture} from './ports.js'
+import {Image} from './image.js'
+declare const GDMINI_IMAGE_TEXTURE:boolean
 
 import {Resource} from './resource.js'
 export {Resource} from './resource.js'
@@ -29,90 +33,7 @@ export class ResourceScope {
     return value
   }
 }
-type DataFile=Readonly<{text:string,bytes:number,declared?:boolean}>
-type DataFiles=Readonly<Record<string,DataFile|string>>
-function utf8Length(text:string){
-  let bytes=0
-  for(const ch of text){
-    const cp=ch.codePointAt(0)!
-    bytes+=cp<0x80?1:cp<0x800?2:cp<0x10000?3:4
-  }
-  return bytes
-}
-export class FileAccess {
-  static readonly READ=1
-  static readonly WRITE=2
-  #content:string
-  #length:number
-  #commit?: (text:string)=>void
-  #closed=false
-  constructor(content:DataFile|string='',commit?:(text:string)=>void){
-    this.#commit=commit
-    if(typeof content==='string'){
-      // Existing JS callers can supply raw strings. Exported files carry their original byte count.
-      this.#length=utf8Length(content)
-      this.#content=content.replace(/^\uFEFF/,'')
-    }else{
-      this.#length=content.bytes
-      this.#content=content.text
-    }
-  }
-  get_as_text(skip_cr=false){return this.#closed||this.#commit?'':skip_cr?this.#content.replace(/\r/g,''):this.#content}
-  get_length(){return this.#closed?0:this.#length}
-  store_string(text:string){
-    if(this.#closed||!this.#commit||typeof text!=='string')return false
-    this.#content+=text
-    this.#length+=utf8Length(text)
-    return true
-  }
-  close(){
-    if(this.#closed)return
-    this.#closed=true
-    this.#commit?.(this.#content)
-    this.#commit=undefined
-  }
-  static file_exists(path:string,scope:ResourceScope,files?:DataFiles){
-    const file=FileAccess.#lookup(path,files)
-    return (typeof file==='object'&&file.declared===true)||scope.exists(path)
-  }
-  static #lookup(path:string,files?:DataFiles){
-    if(typeof path==='string'&&files&&Object.prototype.hasOwnProperty.call(files,path))return files[path]
-  }
-  static open(path:string,flags:number,files?:DataFiles,dynamic=false):FileAccess|null{
-    if(flags!==FileAccess.READ)throw Error('Only FileAccess.READ is supported for project files')
-    const file=FileAccess.#lookup(path,files)
-    if(dynamic&&(typeof file!=='object'||file.declared!==true))throw TypeError('FileAccess path outside declared dataFiles')
-    return file===undefined?null:new FileAccess(file)
-  }
-  static get_file_as_string(path:string,files?:DataFiles,dynamic=false):string{
-    return FileAccess.open(path,FileAccess.READ,files,dynamic)?.get_as_text()??''
-  }
-}
-// A per-game key/value store, separate from the immutable res:// inventory.
-// Never hand a script-supplied path to a filesystem or use it as a host key.
-export class UserFiles {
-  readonly #prefix:string
-  readonly #storage:SaveStorage
-  constructor(storage?:SaveStorage,namespace='default'){
-    this.#prefix='gdmini:user:'+encodeURIComponent(namespace)+':'
-    const session=new Map<string,string>()
-    this.#storage=storage??{getItem:key=>session.get(key)??null,setItem:(key,value)=>session.set(key,value)}
-  }
-  #key(path:string){
-    if(typeof path!=='string'||!path.startsWith('user://')||path.length>103||
-      !/^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/.test(path.slice(7)))throw TypeError('Invalid user save name')
-    return this.#prefix+path.slice(7)
-  }
-  file_exists(path:string){return this.#storage.getItem(this.#key(path))!=null}
-  open(path:string,flags:number):FileAccess|null{
-    const key=this.#key(path)
-    if(flags===FileAccess.WRITE)return new FileAccess('',text=>this.#storage.setItem(key,text))
-    if(flags!==FileAccess.READ)throw TypeError('Expected FileAccess.READ or FileAccess.WRITE')
-    const text=this.#storage.getItem(key)
-    return typeof text==='string'?new FileAccess(text):null
-  }
-  get_file_as_string(path:string){return this.open(path,FileAccess.READ)?.get_as_text()??''}
-}
+export {FileAccess,UserFiles,DirAccess} from './files.js'
 export class Translation extends Resource{
   readonly #messages:Map<string,string>
   constructor(path='',readonly locale='en',pairs:readonly (readonly [string,string,string])[]=[]){
@@ -124,14 +45,50 @@ export class Translation extends Resource{
   get_message_list(){return Array.from(this.#messages.keys())}
   get_message(key:string,context=''){return this.#messages.get(context?context+'\u0004'+key:key)??''}
 }
-export class Texture2D extends Resource implements Texture {
-  constructor(path='',readonly asset='',readonly width=0,readonly height=0,readonly repeat=0){super(path)}
+class ReadableTexture extends Resource {
+  declare imageFormat?:number
+  declare readPixels?:PixelReader
+  #alpha?:Image
+  get_format(){return this.imageFormat??5}
+  has_alpha(){return this.get_format()===1||this.get_format()===5}
+  has_mipmaps(){return false}
+  get_mipmap_count(){return 0}
+  get_image(this:Texture2D):Image|null{
+    const tex=this as Texture2D&Texture
+    const pixels=tex.runtimePixels?.()??this.readPixels?.(this.asset)
+    if(!pixels)return null
+    const img=Image.create_from_data(pixels.width,pixels.height,false,5,pixels.data)
+    img.convert(this.get_format())
+    if(!tex.source)return img
+    const [x,y,w,h]=tex.source
+    return img.get_region(new Rect2i(new Vector2i(x,y),new Vector2i(w,h)))
+  }
+  opaqueAt(this:Texture2D,x:number,y:number){
+    const img=this.#alpha??this.get_image()
+    if(!img||!this.width||!this.height)return !!this.width&&!!this.height
+    if(!(this as Texture).runtimePixels)this.#alpha=img
+    const px=Math.max(0,Math.min(Math.floor(x*img.get_width()/this.width),img.get_width()-1))
+    const py=Math.max(0,Math.min(Math.floor(y*img.get_height()/this.height),img.get_height()-1))
+    return img.get_pixel(px,py).a>.1
+  }
+}
+const TextureBase=(typeof GDMINI_IMAGE_TEXTURE==='undefined'||GDMINI_IMAGE_TEXTURE?
+  ReadableTexture:Resource) as typeof ReadableTexture
+export class Texture2D extends TextureBase implements Texture {
+  constructor(path='',readonly asset='',readonly width=0,readonly height=0,readonly repeat=0,
+              format?:number,readPixels?:PixelReader){
+    super(path)
+    if(typeof GDMINI_IMAGE_TEXTURE==='undefined'||GDMINI_IMAGE_TEXTURE){
+      this.imageFormat=format;this.readPixels=readPixels
+    }
+  }
   get_width(){return this.width}
   get_height(){return this.height}
   get_size(){return new Vector2(this.width,this.height)}
 }
 export class PackedScene<T extends Node=Node> extends Resource {
   constructor(path='',private readonly factory?:()=>T){super(path)}
+  can_instantiate(){return !!this.factory}
   instantiate(edit_state=0):T {
     if(edit_state!==0)throw Error('Unsupported editor edit state')
     if(!this.factory)throw Error('No scene factory')
@@ -146,7 +103,7 @@ export class PackedScene<T extends Node=Node> extends Resource {
 export type ResourceSpec=({
   kind:'PackedScene',create:()=>Node
 }|{
-  kind:'Texture2D',asset:string,width:number,height:number,repeat?:number,create?:()=>Texture2D
+  kind:'Texture2D',asset:string,width:number,height:number,repeat?:number,format?:number,readPixels?:PixelReader,create?:()=>Texture2D
 }|{
   kind:'RectangleShape2D',create:()=>Resource
 }|{
@@ -165,6 +122,14 @@ export class ResourceNotReady extends Error {
 }
 
 export class ResourceLoader {
+  #index?:ResourceIndex
+  linkIndex(index:ResourceInfo){
+    if(typeof GDMINI_RESOURCE_INDEX==='undefined'||GDMINI_RESOURCE_INDEX)this.#index=new ResourceIndex(index)
+  }
+  list_directory(path:string){return this.#index!.list(path)}
+  get_resource_type(path:string){return this.#index!.getType(this.#key(path))}
+  get_dependencies(path:string){return this.#index!.getDependencies(this.#key(path))}
+  get_cached_ref(path:string){return this.has_cached(path)?this.#cache.get(this.#key(path))??null:null}
   #defs=new Map<string,ResourceSpec>()
   #aliases=new Map<string,string>()
   #cache=new Map<string,Resource>()
@@ -246,7 +211,7 @@ export class ResourceLoader {
         const item=this.#defs.get(path)!
         if(item.kind==='PackedScene')this.#cache.set(path,new PackedScene(path,item.create))
         else if(item.kind==='Texture2D'&&!item.create)
-          this.#cache.set(path,new Texture2D(path,item.asset,item.width,item.height,item.repeat))
+          this.#cache.set(path,new Texture2D(path,item.asset,item.width,item.height,item.repeat,item.format,item.readPixels))
         else if(item.kind!=='GDScript'){
           if(this.#building.has(path))throw Error('Resource factory cycle at '+path)
           this.#building.add(path)
@@ -255,6 +220,11 @@ export class ResourceLoader {
             if(!(value instanceof Resource)||value.resource_path!==path||
                item.kind==='Texture2D'&&!(value instanceof Texture2D))
               throw Error('Invalid resource factory '+path)
+            if((typeof GDMINI_IMAGE_TEXTURE==='undefined'||GDMINI_IMAGE_TEXTURE)&&
+                item.kind==='Texture2D'&&value instanceof Texture2D){
+              value.readPixels=item.readPixels
+              value.imageFormat=item.format
+            }
             this.#cache.set(path,value)
           }finally{this.#building.delete(path)}
         }

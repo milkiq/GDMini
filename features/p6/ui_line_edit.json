@@ -1,0 +1,13 @@
+{
+  "id": "ui_line_edit",
+  "depends": ["control","gui_focus","fonts"],
+  "types": {
+    "LineEdit": {
+      "constructible": true,
+      "properties": "text placeholder_text alignment max_length editable keep_editing_on_text_submit expand_to_text_length clear_button_enabled shortcut_keys_enabled selecting_enabled deselect_on_focus_loss_enabled flat select_all_on_focus virtual_keyboard_enabled virtual_keyboard_show_on_focus virtual_keyboard_type caret_blink caret_blink_interval caret_column caret_force_displayed secret secret_character",
+      "methods": "set_horizontal_alignment get_horizontal_alignment edit unedit is_editing set_keep_editing_on_text_submit is_editing_kept_on_text_submit clear select select_all deselect has_selection get_selected_text get_selection_from_column get_selection_to_column set_text get_text set_placeholder get_placeholder set_caret_column get_caret_column get_scroll_offset set_expand_to_text_length_enabled is_expand_to_text_length_enabled set_caret_blink_enabled is_caret_blink_enabled set_caret_force_displayed is_caret_force_displayed set_caret_blink_interval get_caret_blink_interval set_max_length get_max_length insert_text_at_caret delete_char_at_caret delete_text set_editable is_editable set_secret is_secret set_secret_character get_secret_character set_virtual_keyboard_enabled is_virtual_keyboard_enabled set_virtual_keyboard_show_on_focus get_virtual_keyboard_show_on_focus set_virtual_keyboard_type get_virtual_keyboard_type set_clear_button_enabled is_clear_button_enabled set_shortcut_keys_enabled is_shortcut_keys_enabled set_selecting_enabled is_selecting_enabled set_deselect_on_focus_loss_enabled is_deselect_on_focus_loss_enabled set_flat is_flat set_select_all_on_focus is_select_all_on_focus",
+      "signals": "text_changed text_change_rejected text_submitted editing_toggled"
+    }
+  },
+  "limits": ["Left-to-right single-line editing. Code point indices, no custom context menu or IME preedit drawing. Native composition and virtual keyboards depend on host support."]
+}

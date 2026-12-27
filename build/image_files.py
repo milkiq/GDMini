@@ -5,6 +5,36 @@ import struct
 from source import check,sha
 
 
+def pixel_format(data):
+    """Uncompressed CPU format of the source image, for linked readback."""
+    if data.startswith(b'\xff\xd8'):
+        return 4
+    check(len(data)>=26,'TEXTURE','image','missing PNG color type')
+    color_type=data[25]
+    if color_type in (0,2,3):
+        if b'tRNS' in data[8:data.find(b'IDAT')]:
+            return 1 if color_type==0 else 5
+        return 0 if color_type==0 else 4
+    return 1 if color_type==4 else 5
+
+
+def image_arguments(method,args,where):
+    """Reject unsupported constants before a game can reach the upload path."""
+    def bounded(index,low,high,code,detail):
+        if len(args)>index and args[index]['kind']=='literal':
+            value=args[index].get('value')
+            check(type(value) is int and low<=value<=high,code,where,'Image.'+method,detail)
+    if method in ('create','create_empty','create_from_data','set_data','resize','crop'):
+        for i in (0,1):
+            bounded(i,1,16384,'IMAGE_SIZE','image dimensions must be in 1..16384')
+    if method in ('create','create_empty','create_from_data','set_data','convert'):
+        bounded(0 if method=='convert' else 3,0,15,'IMAGE_FORMAT','expected L8 through RGBAH')
+    if method in ('resize','resize_to_po2'):
+        bounded(2 if method=='resize' else 1,0,4,'IMAGE_SCALE','invalid interpolation')
+    if method=='generate_mipmaps' and len(args)>1 and args[1]['kind']=='literal':
+        check(not args[1]['value'],'IMAGE_MIPMAP',where,method,'alpha coverage preservation')
+
+
 def jpeg_size(data):
     # Walk segment lengths up to the frame header. Do not decode pixel data
     # twice. Reject truncated headers and arbitrary bytes named ".jpg".
@@ -29,7 +59,7 @@ def texture(project,res,meta):
     check(meta.get('repeat',0) in (0,1,2),'TEXTURE',res,'unsupported repeat mode')
     generated=meta.get('generated')
     if generated is not None:
-        check(isinstance(generated,dict) and generated.get('kind') in ('svg','webp','gradient','diffuse','noise'),
+        check(isinstance(generated,dict) and generated.get('kind') in ('svg','webp','gradient','diffuse','noise','canvas'),
               'TEXTURE',res,'unknown generated image')
     if generated and generated['kind']!='diffuse':
         try:data=base64.b64decode(generated.get('png',''),validate=True)

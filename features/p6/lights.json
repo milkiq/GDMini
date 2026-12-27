@@ -1,0 +1,27 @@
+{
+  "id": "lights",
+  "depends": [
+    "shaders",
+    "tint"
+  ],
+  "types": {
+    "Light2D": {
+      "abstract": true,
+      "properties": "enabled editor_only color energy blend_mode range_z_min range_z_max range_layer_min range_layer_max range_item_cull_mask shadow_enabled shadow_color shadow_filter shadow_filter_smooth shadow_item_cull_mask",
+      "methods": "set_enabled is_enabled set_editor_only is_editor_only set_color get_color set_energy get_energy set_z_range_min get_z_range_min set_z_range_max get_z_range_max set_layer_range_min get_layer_range_min set_layer_range_max get_layer_range_max set_item_cull_mask get_item_cull_mask set_item_shadow_cull_mask get_item_shadow_cull_mask set_shadow_enabled is_shadow_enabled set_shadow_smooth get_shadow_smooth set_shadow_filter get_shadow_filter set_shadow_color get_shadow_color set_blend_mode get_blend_mode set_height get_height"
+    },
+    "PointLight2D": {
+      "constructible": true,
+      "properties": "texture offset texture_scale height",
+      "methods": "set_texture get_texture set_texture_offset get_texture_offset set_texture_scale get_texture_scale"
+    },
+    "DirectionalLight2D": {
+      "constructible": true,
+      "properties": "height max_distance",
+      "methods": "set_max_distance get_max_distance"
+    }
+  },
+  "limits": [
+    "WebGL2 canvas lighting for sprites and shapes. At most eight matching lights per draw within the available sampler budget. CanvasTexture supplies normal and specular maps."
+  ]
+}

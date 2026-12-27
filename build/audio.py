@@ -1,10 +1,11 @@
-"""Preserve imported sample bytes and encode immutable interactive clip tables."""
+"""Preserve imported samples and link shared or generated audio streams."""
 import io
 import math
 import base64
 import struct
 import wave
 from source import check, sha
+from catalog import AUDIO_TYPES, AUDIO_EFFECT_TYPES
 
 _EXTENSIONS={'AudioStreamWAV':'.wav','AudioStreamMP3':'.mp3','AudioStreamOggVorbis':'.ogg'}
 
@@ -157,8 +158,55 @@ def prepare(project,raw,reg):
 
 
 def validate(path,spec,raw,reg):
+    if spec['kind'] in AUDIO_EFFECT_TYPES:
+        check(not spec['dependencies'] and spec.get('effect',{}).get('kind')==spec['kind'],
+              'AUDIO_BUS_EFFECT',path,'unexpected effect resource')
+        _effect(spec['effect'],path,reg)
+        return
+    if spec['kind']=='AudioBusLayout':
+        check(not spec['dependencies'],'AUDIO_BUS',path,'unexpected dependency')
+        spec['buses']=bus_layout(spec['buses'],path,reg)
+        return
     check(math.isfinite(spec['panning']) and spec['panning']>=0,
           'AUDIO_PAN',path,'audio/general/2d_panning_strength')
+    kind=spec['kind']
+    if kind=='AudioStreamGenerator':
+        mode,rate,seconds=spec.get('mode'),spec.get('rate'),spec.get('seconds')
+        check(not spec['dependencies'] and type(mode) is int and mode in (0,1,2)
+              and type(rate) in (int,float) and 0<rate<=384000
+              and type(seconds) in (int,float) and 0<=seconds<=60
+              and (mode!=2 or rate*seconds<4194304),
+              'AUDIO_GENERATOR',path,'invalid rate, duration or capacity')
+        return
+    if kind=='AudioStreamPolyphonic':
+        check(not spec['dependencies'] and type(spec.get('polyphony')) is int and 0<=spec['polyphony']<=128,
+              'AUDIO_POLYPHONY',path,'expected 0 to 128 voices')
+        return
+    if kind in ('AudioStreamRandomizer','AudioStreamSynchronized'):
+        randomizer=kind=='AudioStreamRandomizer'
+        if randomizer:
+            check(type(spec.get('mode')) is int and spec['mode'] in (0,1,2)
+                  and all(type(spec.get(k)) in (int,float) and math.isfinite(spec[k]) for k in ('pitch','volume'))
+                  and spec['pitch']>0 and spec['volume']>=0,
+                  'AUDIO_RANDOMIZER',path,'invalid mode or random range')
+        check(isinstance(spec.get('streams'),list) and len(spec['streams'])<=(65536 if randomizer else 32),
+              'AUDIO_GROUP',path,'invalid stream count')
+        used=set()
+        key='weight' if randomizer else 'db'
+        for i,entry in enumerate(spec['streams']):
+            loc=path+'#'+str(i)
+            check(isinstance(entry,dict) and set(entry)=={'path',key},
+                  'AUDIO_GROUP',loc,'invalid layer')
+            value=entry[key]
+            check((not randomizer and value is None) or type(value) in (int,float) and math.isfinite(value),
+                  'AUDIO_GROUP',loc,key)
+            child=entry['path']
+            if child is None:continue
+            check(isinstance(child,str) and child in spec['dependencies']
+                  and raw['catalog'].get(child,{}).get('kind') in AUDIO_TYPES,'AUDIO_GROUP',loc,'invalid dependency')
+            used.add(child)
+        check(used==set(spec['dependencies']),'AUDIO_GROUP',path,'unused dependency')
+        return
     if spec['kind']=='AudioStreamInteractive':
         clips=spec['clips']
         check(0<=spec['initial']<len(clips)<=63,'AUDIO_CLIP',path,'invalid initial clip')
@@ -189,20 +237,74 @@ def validate(path,spec,raw,reg):
           'AUDIO_LOOP',path,'only disabled or whole-clip forward loops')
 
 
+def _effect(effect,where,reg):
+    check(isinstance(effect,dict),'AUDIO_BUS_EFFECT',where,'expected an effect')
+    kind=effect.get('kind')
+    check(kind in AUDIO_EFFECT_TYPES,'AUDIO_BUS_EFFECT',where,str(kind),'unsupported stereo bus effect')
+    if reg is not None:reg.use(kind,where)
+    path=effect.get('path','')
+    check(isinstance(path,str) and (not path or path.startswith('res://')),
+          'AUDIO_BUS_EFFECT',where,'invalid effect path')
+    props=effect.get('properties')
+    keys={'AudioEffectAmplify':{'volume_db'},'AudioEffectPanner':{'pan'}}.get(
+        kind,{'cutoff_hz','resonance','gain','db'})
+    check(isinstance(props,dict) and set(props)==keys and
+          all((key=='volume_db' and value is None) or type(value) in (int,float) and math.isfinite(value)
+              for key,value in props.items()),'AUDIO_BUS_EFFECT',where,'invalid '+kind+' properties')
+    if 'db' in keys:
+        check(type(props['db']) is int and 0<=props['db']<=3 and props['cutoff_hz']>=1,
+              'AUDIO_BUS_EFFECT',where,'invalid filter stage count or cutoff')
+
+
+def bus_layout(rows,where,reg=None):
+    check(isinstance(rows,list) and 1<=len(rows)<=255,'AUDIO_BUS',where,'invalid bus count')
+    linked=[]
+    names=set()
+    for i,bus in enumerate(rows):
+        loc=where+'#'+str(i)
+        check(isinstance(bus,dict),'AUDIO_BUS',loc,'expected bus')
+        name=bus.get('name')
+        check(isinstance(name,str) and name not in names and (i!=0 or name=='Master'),
+              'AUDIO_BUS',loc,'invalid or duplicate bus name')
+        names.add(name)
+        effects=bus.get('effects')
+        if effects!=0:
+            check(isinstance(effects,list),'AUDIO_BUS_EFFECT',loc,name,'invalid effect table')
+            for j,slot in enumerate(effects):
+                check(isinstance(slot,dict) and type(slot.get('enabled')) is bool,
+                      'AUDIO_BUS_EFFECT',loc,name,'invalid effect slot')
+                _effect(slot.get('effect'),loc+'/'+str(j),reg)
+        db=bus.get('db')
+        check((db is None or type(db) in (int,float) and math.isfinite(db))
+              and isinstance(bus.get('send'),str)
+              and all(type(bus.get(k)) is bool for k in ('mute','solo','bypass')),
+              'AUDIO_BUS',loc,'invalid bus properties')
+        spec={'name':name}
+        if effects:spec['effects']=effects
+        if db!=0:spec['db']=db
+        spec.update((key,bus[key]) for key in ('send','mute','solo','bypass') if bus[key])
+        linked.append(spec)
+    return linked
+
+
 def validate_node(node,raw):
     where=node['source']
     props=dict(node['props'])
     ref=props.get('stream')
     if ref is not None:
-        check(isinstance(ref,dict) and ref.get('k') in (*_EXTENSIONS,'AudioStreamInteractive') and
+        check(isinstance(ref,dict) and ref.get('k') in AUDIO_TYPES and
               raw.get('catalog',{}).get(ref.get('path'),{}).get('kind')==ref['k'],
               'AUDIO_STREAM',where,'stream')
     for key in ('autoplay','stream_paused','playing'):
         check(key not in props or type(props[key]) is bool,'AUDIO_VALUE',where,key)
     check(not props.get('playing'),'AUDIO_PLAYER',where,'playing','use autoplay for initial playback')
-    check(props.get('bus','Master')=='Master','AUDIO_BUS',where,'non-Master bus')
+    bus=props.get('bus','Master')
+    check(bus=='Master' or any(isinstance(row,dict) and row.get('name')==bus for row in raw.get('audioBuses',())),
+          'AUDIO_BUS',where,str(bus),'bus not found in the default layout')
     check(type(props.get('max_polyphony',1)) is int and props.get('max_polyphony',1)>0,
           'AUDIO_VALUE',where,'max_polyphony')
+    for key in ('mix_target','playback_type'):
+        check(type(props.get(key,0)) is int and props.get(key,0) in (0,1,2),'AUDIO_VALUE',where,key)
     for key in ('volume_db','volume_linear','pitch_scale','max_distance','attenuation','panning_strength'):
         if key not in props:
             continue
@@ -216,6 +318,29 @@ def validate_node(node,raw):
 
 
 def factory(path,spec,imp,q):
+    if spec['kind'] in AUDIO_EFFECT_TYPES:
+        return 'scriptAudio._effectResource('+q(spec['effect'])+')'
+    if spec['kind']=='AudioBusLayout':
+        rack=',scriptAudio._rack' if any(bus.get('effects') for bus in spec['buses']) else ''
+        return 'new '+imp('AudioBusLayout')+'('+q(spec['buses'])+','+q(path)+rack+')'
+    kind=spec['kind']
+    if kind=='AudioStreamGenerator':
+        config={k:spec[k] for k in ('mode','rate','seconds','panning')}
+        return 'new '+imp(kind)+'('+q(config)+','+q(path)+',audioSource)'
+    if kind=='AudioStreamPolyphonic':
+        return 'new '+imp(kind)+'('+q(spec['polyphony'])+','+q(path)+','+q(spec['panning'])+')'
+    if kind in ('AudioStreamRandomizer','AudioStreamSynchronized'):
+        key='weight' if kind=='AudioStreamRandomizer' else 'db'
+        entries=[]
+        for item in spec['streams']:
+            child='resources.load('+q(item['path'])+')' if item['path'] else 'null'
+            value=q(item[key]) if item[key] is not None else '-Infinity'
+            entries.append('{stream:'+child+','+key+':'+value+'}')
+        args='['+','.join(entries)+'],'+q(path)
+        if kind=='AudioStreamRandomizer':
+            config={k:spec[k] for k in ('mode','pitch','volume','panning')}
+            return 'new '+imp(kind)+'('+q(config)+','+args+',random)'
+        return 'new '+imp(kind)+'('+args+','+q(spec['panning'])+')'
     if spec['kind']=='AudioStreamInteractive':
         clips=','.join('{...'+q({k:v for k,v in c.items() if k!='path'})+
                        ',stream:resources.load('+q(c['path'])+')}' for c in spec['clips'])
@@ -223,6 +348,6 @@ def factory(path,spec,imp,q):
         return 'new '+imp(spec['kind'])+'('+q(info)+',['+clips+'],'+q(path)+')'
     if spec['kind']!='AudioStreamWAV':
         values={k:spec[k] for k in ('asset','duration','rate','loop','offset','bpm','beats','bar','panning')}
-        return 'new '+imp(spec['kind'])+'('+q(values)+','+q(path)+')'
+        return 'new '+imp(spec['kind'])+'('+q(values)+','+q(path)+',audioSource)'
     values={k:spec[k] for k in ('asset','duration','rate','stereo','format','loop','begin','end','panning')}
-    return 'new '+imp('AudioStreamWAV')+'('+q(values)+','+q(path)+')'
+    return 'new '+imp('AudioStreamWAV')+'('+q(values)+','+q(path)+',audioSource)'

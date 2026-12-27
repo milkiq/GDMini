@@ -4,120 +4,8 @@ import {compose} from './affine.js'
 import {cropSprite} from './sprite-region.js'
 import type {Affine,DrawCommand,PointerEvent2D,Services,Texture} from './ports.js'
 
-export type FlatBox={
-  margins:readonly [number,number,number,number]
-  color?:readonly [number,number,number,number]
-  radius?:number
-  smooth?:boolean
-  detail?:number
-  border?:number
-  edge?:readonly [number,number,number,number]
-}
-
-// The stock rounded rectangle uses a polygonal arc with two concentric
-// rings. Interpolating alpha normal to each side reproduces the AA ramp.
-// Cache only the corner, independent of each control's size, colour or state.
-type Arc=readonly {pad:number;fringe:readonly number[]}[]
-const corners=new Map<number,Arc>()
-function cornerRows(radius:number,detail:number,smooth:boolean):Arc{
-  const key=radius*64+detail*2+Number(smooth)
-  const cached=corners.get(key)
-  if(cached)return cached
-  const arc=[]
-  const step=Math.PI/(2*detail),unit=Math.cos(step*.5)
-  for(let row=0;row<radius;row++){
-    const y=radius-row-.5,fringe=[]
-    let pad=0
-    for(;pad<radius;pad++){
-      const x=radius-pad-.5
-      const angle=(Math.floor(Math.atan2(y,x)/step)+.5)*step
-      const distance=(x*Math.cos(angle)+y*Math.sin(angle))/unit
-      const alpha=smooth?radius+.5-distance:Number(distance<=radius)
-      if(alpha>=1)break
-      if(alpha>0)fringe.push(alpha)
-    }
-    arc.push({pad,fringe})
-  }
-  if(corners.size>=128)corners.clear()
-  corners.set(key,arc)
-  return arc
-}
-
-// Non-overlapping strips keep translucent boxes single blended.
-export function drawBox(out:DrawCommand[],m:Affine,size:Vector2,box:FlatBox){
-  const {x:w,y:h}=size
-  const color=new Color(...(box.color??[0,0,0,0]))
-  if(box.edge&&box.border){
-    const x=Math.min(box.border,w/2),y=Math.min(box.border,h/2)
-    const edge=new Color(...box.edge)
-    const radius=Math.min(box.radius??0,Math.floor(w/2),Math.floor(h/2))
-    if(radius){
-      const border=box.border
-      if(2*border>=Math.min(w,h)){
-        drawBox(out,m,size,{...box,border:0,color:box.edge})
-        return
-      }
-      const outer=cornerRows(radius,box.detail??8,!!box.smooth)
-      const inner=cornerRows(Math.max(0,radius-border),box.detail??8,!!box.smooth)
-      const band=Math.max(radius,border)
-      // Composite edge and center coverage once per texel. Drawing a smaller
-      // rounded box on top would bleed a translucent border into its center.
-      const span=(row:number,dy:number,dh:number)=>{
-        const a=outer[row],left=a?.pad??0
-        if(a)for(let i=0;i<a.fringe.length;i++){
-          const start=left-a.fringe.length+i
-          rect(start,dy,1,dh,a.fringe[i],edge)
-          rect(w-start-1,dy,1,dh,a.fringe[i],edge)
-        }
-        if(row<border){rect(left,dy,w-left*2,dh,1,edge);return}
-        const b=inner[row-border],cut=border+(b?.pad??0),end=cut-(b?.fringe.length??0)
-        rect(left,dy,end-left,dh,1,edge)
-        rect(w-end,dy,end-left,dh,1,edge)
-        if(b)for(let i=0;i<b.fringe.length;i++){
-          const t=b.fringe[i],e=edge.a*(1-t),v=color.a*t,alpha=e+v
-          if(!alpha)continue
-          const mix=new Color((edge.r*e+color.r*v)/alpha,(edge.g*e+color.g*v)/alpha,
-                              (edge.b*e+color.b*v)/alpha,alpha)
-          rect(end+i,dy,1,dh,1,mix)
-          rect(w-end-i-1,dy,1,dh,1,mix)
-        }
-        if(color.a)rect(cut,dy,w-cut*2,dh)
-      }
-      for(let row=0;row<band;row++){
-        span(row,row,1)
-        span(row,h-row-1,1)
-      }
-      span(band,band,h-2*band)
-      return
-    }
-    for(const [dx,dy,width,height] of [[0,0,w,y],[0,h-y,w,y],[0,y,x,h-y*2],[w-x,y,x,h-y*2]]){
-      if(width>0&&height>0)out.push({kind:'rect',color:edge,size:new Vector2(width,height),transform:compose(m,[1,0,0,1,dx,dy])})
-    }
-    if(color.a)rect(x,y,w-2*x,h-2*y)
-    return
-  }
-  if(!color.a)return
-  function rect(x:number,y:number,width:number,height:number,alpha=1,paint=color){
-    if(width<=0||height<=0||alpha<=0)return
-    const fill=alpha===1?paint:new Color(paint.r,paint.g,paint.b,paint.a*alpha)
-    out.push({kind:'rect',color:fill,size:new Vector2(width,height),transform:compose(m,[1,0,0,1,x,y])})
-  }
-  const r=Math.min(box.radius??0,Math.floor(w/2),Math.floor(h/2))
-  rect(0,r,w,h-r*2)
-  if(!r)return
-  const arc=cornerRows(r,box.detail??8,!!box.smooth)
-  for(let y=0;y<r;y++){
-    const {pad,fringe}=arc[y]
-    for(const row of [y,h-1-y]){
-      rect(pad,row,w-2*pad,1)
-      for(let i=0;i<fringe.length;i++){
-        const left=pad-fringe.length+i
-        rect(left,row,1,1,fringe[i])
-        rect(w-1-left,row,1,1,fringe[i])
-      }
-    }
-  }
-}
+import {drawBox,type FlatBox} from './ui-box.js'
+export {drawBox,type FlatBox} from './ui-box.js'
 
 type PanelBox=FlatBox&{
   slice?:readonly [number,number,number,number]
@@ -242,21 +130,31 @@ export class TextureRect extends Control {
   }
 }
 
-const sortContainerChildren=Symbol('sortContainerChildren')
+export const sortContainerChildren=Symbol('sortContainerChildren')
 export abstract class Container extends Control {
   #pendingSort=false
+  readonly pre_sort_children=new Signal(this)
+  readonly sort_children=new Signal(this)
   constructor(){super();this.mouse_filter=1}
   override get [isContainer]():boolean{return true}
   abstract [sortContainerChildren]():void
+  queue_sort(){this[containerQueueSort]()}
+  fit_child_in_rect(child:Control,rect:Rect2){
+    if(child.get_parent()!==this)return
+    fitControl(child,rect.position.x,rect.position.y,rect.size.x,rect.size.y)
+  }
   override [containerQueueSort](){
     if(!this.is_inside_tree()||this.#pendingSort)return
     this.#pendingSort=true
     this.get_tree()[queueLayoutSort](this)
   }
   [flushLayoutSort](){
-    this.#pendingSort=false
-    if(!this.is_inside_tree())return
-    this[sortContainerChildren]()
+    try{
+      if(!this.is_inside_tree())return
+      this.pre_sort_children.emit()
+      if(this.is_inside_tree())this[sortContainerChildren]()
+      if(this.is_inside_tree())this.sort_children.emit()
+    }finally{this.#pendingSort=false}
   }
   override [childOrderChanged](){
     this[invalidateMinSize]()
@@ -271,12 +169,20 @@ export abstract class Container extends Control {
 function align(slot:number,min:number,flags:number){
   return flags&1?[0,slot]:[flags&8?slot-min:flags&4?Math.floor((slot-min)/2):0,min]
 }
+export function fitControl(node:Control,left:number,top:number,width:number,height:number){
+  const min=node.get_combined_minimum_size()
+  const [x,w]=align(width,min.x,node.size_flags_horizontal)
+  const [y,h]=align(height,min.y,node.size_flags_vertical)
+  node[fitChildRect](left+x,top+y,Math.max(min.x,w),Math.max(min.y,h))
+  node.rotation=0
+  if(node.scale.x!==1||node.scale.y!==1)node.scale=new Vector2(1,1)
+}
 
 type Margins=readonly [number,number,number,number]
 function insetMinimum(container:Container,[l,t,r,b]:Margins){
   let w=0,h=0
   for(const node of childrenOf(container)){
-    if(!(node instanceof Control)||!node.visible)continue
+    if(!(node instanceof Control)||!node.visible||node.top_level)continue
     const min=node.get_combined_minimum_size()
     w=Math.max(w,min.x);h=Math.max(h,min.y)
   }
@@ -285,11 +191,8 @@ function insetMinimum(container:Container,[l,t,r,b]:Margins){
 function sortInset(container:Container,[l,t,r,b]:Margins){
   const size=container.size
   for(const node of childrenOf(container)){
-    if(!(node instanceof Control)||!node.visible)continue
-    const min=node.get_combined_minimum_size()
-    const [x,w]=align(size.x-l-r,min.x,node.size_flags_horizontal)
-    const [y,h]=align(size.y-t-b,min.y,node.size_flags_vertical)
-    node[fitChildRect](l+x,t+y,w,h)
+    if(!(node instanceof Control)||!node.visible||node.top_level)continue
+    fitControl(node,l,t,size.x-l-r,size.y-t-b)
   }
 }
 type MarginStyle={margin_left?:number;margin_top?:number;margin_right?:number;margin_bottom?:number}
@@ -361,7 +264,7 @@ export abstract class BoxContainer extends Container {
   is_vertical(){return this.vertical}
   #children(){
     const out:Control[]=[]
-    for(const c of childrenOf(this))if(c instanceof Control&&c.visible)out.push(c)
+    for(const c of childrenOf(this))if(c instanceof Control&&c.visible&&!c.top_level)out.push(c)
     return out
   }
   get_minimum_size(){
@@ -486,73 +389,161 @@ function snapRange(value:number,step:number){
 // convention (an exponent of zero corresponds to a value of one).
 function rangeExponent(value:number){return Math.log(value)/Math.LN2}
 
+export const startRangeDrag=/* @__PURE__ */Symbol('startRangeDrag')
 export class Range extends Control {
   readonly value_changed=new Signal<[number]>(this)
-  #min=0
-  #max=100
-  #step=1
-  #value=0
-  exp_edit=false
-  rounded=false
-  allow_greater=false
-  allow_lesser=false
-  get min_value(){return this.#min}
+  readonly changed=new Signal(this)
+  // Shared ranges keep a common state object. Only mounted nodes subscribe.
+  // A detached node still observes edits through its getters.
+  #state={min:0,max:100,step:1,page:0,value:0,exponential:false,greater:false,lesser:false,owners:new Set<Range>()}
+  rounded=false;
+  [entered](){
+    this.#state.owners.add(this)
+    super[entered]()
+  }
+  [leaving](){
+    this.#state.owners.delete(this)
+    super[leaving]()
+  }
+  #changed(){
+    for(const node of [...this.#state.owners])if(node.#state===this.#state&&node.is_inside_tree())node.changed.emit()
+  }
+  _value_changed(_value:number):void{}
+  #notify(signal:boolean){
+    const state=this.#state
+    for(const node of [...state.owners]){
+      if(node.#state!==state||!node.is_inside_tree())continue
+      node._value_changed(node.value)
+      if(signal)node.value_changed.emit(node.value)
+    }
+  }
+  share(other:Range){
+    if(!(other instanceof Range))return
+    other.#state.owners.delete(other)
+    other.#state=this.#state
+    if(other.is_inside_tree())this.#state.owners.add(other)
+    other.changed.emit()
+    other._value_changed(other.value)
+    other.value_changed.emit(other.value)
+  }
+  unshare(){
+    this.#state.owners.delete(this)
+    this.#state={...this.#state,owners:new Set<Range>()}
+    if(this.is_inside_tree())this.#state.owners.add(this)
+  }
+  get min_value(){return this.#state.min}
   set min_value(v:number){
-    if(v===this.#min)return
-    this.#min=v
-    this.#max=Math.max(this.#max,v)
-    this.value=this.#value
+    if(v===this.min_value)return
+    this.#state.min=v
+    this.#state.max=Math.max(this.max_value,v)
+    this.#state.page=Math.min(this.page,this.max_value-v)
+    this.value=this.value
+    this.#changed()
   }
-  get max_value(){return this.#max}
+  get max_value(){return this.#state.max}
   set max_value(v:number){
-    v=Math.max(v,this.#min)
-    if(v===this.#max)return
-    this.#max=v
-    this.value=this.#value
+    v=Math.max(v,this.min_value)
+    if(v===this.max_value)return
+    this.#state.max=v
+    this.#state.page=Math.min(this.page,v-this.min_value)
+    this.value=this.value
+    this.#changed()
   }
-  get step(){return this.#step}
-  set step(v:number){this.#step=v}
-  get value(){return this.#value}
+  get step(){return this.#state.step}
+  set step(v:number){
+    if(this.step===v)return
+    this.#state.step=v
+    this.#changed()
+  }
+  get page(){return this.#state.page}
+  set page(v:number){
+    v=Math.max(0,Math.min(v,this.max_value-this.min_value))
+    if(this.page===v)return
+    this.#state.page=v
+    this.value=this.value
+    this.#changed()
+  }
+  get exp_edit(){return this.#state.exponential}
+  set exp_edit(v:boolean){
+    if(v===this.exp_edit)return
+    this.#state.exponential=v
+    this.#notify(false)
+  }
+  get allow_greater(){return this.#state.greater}
+  set allow_greater(v:boolean){this.#state.greater=v}
+  get allow_lesser(){return this.#state.lesser}
+  set allow_lesser(v:boolean){this.#state.lesser=v}
+  get value(){return this.#state.value}
   set value(v:number){
-    const previous=this.#value
-    this.set_value_no_signal(v)
-    if(this.is_inside_tree()&&previous!==this.#value&&!(Number.isNaN(previous)&&Number.isNaN(this.#value)))
-      this.value_changed.emit(this.#value)
+    const previous=this.value
+    this.#assign(v)
+    if(previous!==this.value&&!(Number.isNaN(previous)&&Number.isNaN(this.value)))this.#notify(true)
   }
   set_value_no_signal(v:number){
-    if(this.#step>0&&Number.isFinite(v)){
-      const base=Math.abs(this.#min)>this.#step*1e14?0:this.#min
-      v=base+snapRange(v-base,this.#step)
+    const previous=this.value
+    this.#assign(v)
+    if(previous!==this.value)this.#notify(false)
+  }
+  #assign(v:number){
+    const {min,max,step,page}=this.#state
+    if(step>0&&Number.isFinite(v)){
+      const base=Math.abs(min)>step*1e14?0:min
+      v=base+snapRange(v-base,step)
     }
     // Step ties go up, but integer rounding takes negative ties away from zero.
     if(this.rounded)v=v<0?-Math.round(-v):Math.round(v)
-    if(!this.allow_greater&&v>this.#max)v=this.#max
-    if(!this.allow_lesser&&v<this.#min)v=this.#min
-    this.#value=v
+    if(!this.allow_greater&&v>max-page)v=max-page
+    if(!this.allow_lesser&&v<min)v=min
+    this.#state.value=v
   }
   get ratio(){
-    const span=this.#max-this.#min
-    if(span<1e-5*Math.max(1,Math.abs(this.#max)))return 1
-    const v=Math.max(this.#min,Math.min(this.#max,this.#value))
-    if(this.exp_edit&&this.#min>=0){
-      const low=this.#min===0?0:rangeExponent(this.#min)
-      return Math.max(0,Math.min(1,(rangeExponent(v)-low)/(rangeExponent(this.#max)-low)))
+    const {min,max,value}=this.#state,span=max-min
+    if(span<1e-5*Math.max(1,Math.abs(max)))return 1
+    const v=Math.max(min,Math.min(max,value))
+    if(this.exp_edit&&min>=0){
+      const low=min===0?0:rangeExponent(min)
+      return Math.max(0,Math.min(1,(rangeExponent(v)-low)/(rangeExponent(max)-low)))
     }
-    return (v-this.#min)/span
+    return (v-min)/span
   }
-  set ratio(r:number){
+  set ratio(r:number){this.value=this.#fromRatio(r)}
+  #fromRatio(r:number){
+    const {min,max,step}=this.#state
     let v:number
-    if(this.exp_edit&&this.#min>=0){
-      const low=this.#min===0?0:rangeExponent(this.#min)
-      v=2**(low+(rangeExponent(this.#max)-low)*r)
+    if(this.exp_edit&&min>=0){
+      const low=min===0?0:rangeExponent(min)
+      v=2**(low+(rangeExponent(max)-low)*r)
     }else{
-      const offset=(this.#max-this.#min)*r
-      v=this.#min+(this.#step>0?Math.round(offset/this.#step)*this.#step:offset)
+      const offset=(max-min)*r
+      v=min+(step>0?Math.round(offset/step)*step:offset)
     }
-    this.value=Math.max(this.#min,Math.min(this.#max,v))
+    return Math.max(min,Math.min(max,v))
+  }
+  // A slider press reports its snapped value even when it did not move.
+  [startRangeDrag](ratio:number){
+    this.#assign(this.#fromRatio(ratio))
+    this.#notify(true)
   }
   set_as_ratio(r:number){this.ratio=r}
   get_as_ratio(){return this.ratio}
+  get_value(){return this.value}
+  set_value(v:number){this.value=v}
+  get_min(){return this.min_value}
+  set_min(v:number){this.min_value=v}
+  get_max(){return this.max_value}
+  set_max(v:number){this.max_value=v}
+  get_step(){return this.step}
+  set_step(v:number){this.step=v}
+  get_page(){return this.page}
+  set_page(v:number){this.page=v}
+  set_use_rounded_values(v:boolean){this.rounded=v}
+  is_using_rounded_values(){return this.rounded}
+  set_exp_ratio(v:boolean){this.exp_edit=v}
+  is_ratio_exp(){return this.exp_edit}
+  set_allow_greater(v:boolean){this.allow_greater=v}
+  is_greater_allowed(){return this.allow_greater}
+  set_allow_lesser(v:boolean){this.allow_lesser=v}
+  is_lesser_allowed(){return this.allow_lesser}
 }
 
 // Angles run clockwise from twelve o'clock in the unit texture rectangle.

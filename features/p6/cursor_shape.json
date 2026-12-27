@@ -1,0 +1,18 @@
+{
+  "id":"cursor_shape",
+  "types":{},
+  "depends":["window_events"],
+  "members":{
+    "Input.mouse_mode":"cursor_shape",
+    "Input.set_mouse_mode":"cursor_shape",
+    "Input.get_mouse_mode":"cursor_shape",
+    "Input.set_default_cursor_shape":"cursor_shape",
+    "Input.get_current_cursor_shape":"cursor_shape",
+    "DisplayServer.cursor_set_shape":"cursor_shape",
+    "DisplayServer.cursor_get_shape":"cursor_shape",
+    "DisplayServer.mouse_set_mode":"cursor_shape",
+    "DisplayServer.mouse_get_mode":"cursor_shape",
+    "DisplayServer.has_feature":"cursor_shape"
+  },
+  "limits":["Canvas cursor shapes, visible and hidden only. Pointer lock and cursor confinement are unavailable."]
+}

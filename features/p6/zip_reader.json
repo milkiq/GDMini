@@ -1,0 +1,10 @@
+{
+  "id":"zip_reader",
+  "depends":["user_storage"],
+  "types":{
+    "ZIPReader":{"constructible":true,"methods":"open close get_files read_file file_exists get_compression_level"}
+  },
+  "limits":[
+    "Linked or explicitly declared data files and user saves. Single-disk ZIP32, UTF-8 relative paths, stored and DEFLATE entries only. No encrypted entries, ZIP64, links, extraction or resource mounts."
+  ]
+}

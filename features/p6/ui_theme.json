@@ -1,0 +1,18 @@
+{
+  "id":"ui_theme",
+  "depends":["ui_stylebox","native_names"],
+  "types":{
+    "Theme":{"constructible":true,
+      "properties":"default_base_scale default_font_size",
+      "methods":"set_color get_color has_color rename_color clear_color get_color_list get_color_type_list set_constant get_constant has_constant rename_constant clear_constant get_constant_list get_constant_type_list set_font_size get_font_size has_font_size rename_font_size clear_font_size get_font_size_list get_font_size_type_list set_stylebox get_stylebox has_stylebox rename_stylebox clear_stylebox get_stylebox_list get_stylebox_type_list set_theme_item get_theme_item has_theme_item rename_theme_item clear_theme_item get_theme_item_list get_theme_item_type_list set_default_base_scale get_default_base_scale has_default_base_scale set_default_font_size get_default_font_size has_default_font_size set_type_variation is_type_variation clear_type_variation get_type_variation_base get_type_variation_list add_type remove_type rename_type get_type_list merge_with clear"}
+  },
+  "members":{
+    "Control.theme":"ui_theme",
+    "Control.theme_type_variation":"ui_theme",
+    "Control.set_theme":"ui_theme",
+    "Control.get_theme":"ui_theme",
+    "Control.set_theme_type_variation":"ui_theme",
+    "Control.get_theme_type_variation":"ui_theme"
+  },
+  "limits":["Runtime native Theme resources, scalar and flat/empty style slots, type variations and parent propagation. Font, sound and icon resources are not runtime theme items."]
+}

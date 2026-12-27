@@ -2,8 +2,9 @@
   "id":"gradient_texture",
   "depends":["curves"],
   "types":{
-    "GradientTexture2D":{"properties":"gradient","methods":"set_gradient get_gradient"},
-    "GradientTexture1D":{"properties":"gradient width","methods":"set_gradient get_gradient"}
+    "GradientTexture2D":{"constructible":true,"properties":"gradient width height fill fill_from fill_to repeat",
+      "methods":"set_gradient get_gradient set_width set_height set_fill get_fill set_fill_from get_fill_from set_fill_to get_fill_to set_repeat get_repeat"},
+    "GradientTexture1D":{"constructible":true,"properties":"gradient width","methods":"set_gradient get_gradient set_width"}
   },
-  "limits":["Stock LDR raster stays external and is used until gradient data changes. Linear, radial, square and conic fill modes. Geometry and dimensions are authored at import time."]
+  "limits":["Imported LDR pixels are shared until a stop, layout, repeat mode or dimension changes. Runtime gradients support linear, radial, square and conic fill modes."]
 }

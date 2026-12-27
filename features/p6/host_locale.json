@@ -1,0 +1,11 @@
+{
+  "id":"host_locale",
+  "depends":["engine_state"],
+  "types":{},
+  "members":{
+    "OS.get_locale":"host_locale",
+    "OS.get_locale_language":"host_locale",
+    "OS.get_preferred_locales":"host_locale"
+  },
+  "limits":["The host's selected UI language only. TranslationServer and its test locale remain independent."]
+}

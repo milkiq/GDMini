@@ -1,0 +1,12 @@
+{
+  "id":"packet_peer",
+  "depends":["packed_bytes","scripts"],
+  "types":{
+    "PacketPeer":{
+      "abstract":true,
+      "properties":"encode_buffer_max_size",
+      "methods":"get_packet put_packet get_packet_error get_available_packet_count put_var get_var set_encode_buffer_max_size get_encode_buffer_max_size"
+    }
+  },
+  "limits":["Only data Variants are allowed. Object decoding and full-object encoding are rejected."]
+}

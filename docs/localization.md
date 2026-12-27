@@ -1,0 +1,42 @@
+# 游戏语言与翻译
+
+2D 和 3D 导出都读取项目设置中已注册的语言包。浏览器使用宿主语言，小游戏使用平台 SDK 返回的语言。设置了 `internationalization/locale/test` 时优先使用该语言。每个游戏实例独立选择语言。
+
+## 配置
+
+1. 在 Godot 中导入 CSV，或加入 gettext 的 PO 文件。CSV 可使用 `?context` 和 `?plural` 列。
+2. 在项目的国际化设置中添加生成的 `.translation` 资源或 PO 文件，并设置回退语言。只设置 POT 生成目录不会安装翻译。
+3. 把键名作为标签、按钮、选项或页签的文字。运行时可在脚本中切换语言。
+
+```gdscript
+func switch_language(language: String):
+    TranslationServer.set_locale(language)
+    print(TranslationServer.get_loaded_locales())
+    print(tr("SAVE", "verb"))
+    for count in [0, 1, 2]:
+        print(count, " ", tr_n("COIN", "COINS", count))
+```
+
+引擎按语言、文字和地区匹配每个键，再尝试项目回退语言。仍无译文时返回原文。复数查询优先使用导入文本中指定的规则，否则使用 Godot 的语言规则。多个包里的同名键按 Godot 的优先级查找。单词的不同含义可以用上下文区分。压缩 CSV 的运行时结构只保留单一译文，和 Godot 一样会忽略查询的上下文及复数数量。
+
+## 自动更新界面
+
+- 2D 的 Label、RichTextLabel、按钮、OptionButton、TabBar 和 TabContainer 会按当前译文重新测量。LineEdit 只翻译占位文字，保留用户实际输入。读取控件的 `text` 属性仍得到原始内容。
+- 设置 `auto_translate_mode` 可以让整个子树继承、禁用或强制启用自动翻译。手动调用 `tr()` 和 `tr_n()` 不依赖这个开关。若需要按节点的自动翻译规则查询，请用 `atr()`。
+- 2D 导出预先收集已配置的译文及各个复数形式，交给 Godot 生成字体图集。默认可在缺字时使用宿主字体。若项目用 `gdmini/ui_text` 启用严格词表，所有语言都需要字体覆盖，缺字会触发 `FONT_GLYPH`。项目自带字体应包含目标语种所需字形。
+- 3D 配置下的画布标签、按钮和三维标签使用相同的语言服务与宿主字体。
+
+## 边界与排查
+
+- 压缩 CSV 导出的资源不保留原键。请让 CSV 和对应导入设置一同进入项目。导出器从 CSV 恢复键名，再从 Godot 已导入的资源读取译文。缺少源键时报告 `TRANSLATION_CATALOG`。
+- 支持常见语言、文字和区域代码。暂不处理自定义翻译域、伪本地化、运行时增删语言包、完整的地区变体和双向文字排版。图片、音频等按语种切换的资源映射会报告 `TRANSLATION_REMAP`。
+- 复数规则支持基于 `n` 的整数运算、比较、逻辑运算和条件表达式。无法解析的表达式会报告 `TRANSLATION_PLURAL`。
+
+## 验证
+
+完成 TypeScript 构建，准备好本地 Godot 与 Recorder 后运行下列命令。
+
+```powershell
+node --test tests/web-locale.test.mjs
+python -B -X utf8 tests/web_locale.py
+```

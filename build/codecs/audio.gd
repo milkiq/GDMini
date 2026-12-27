@@ -1,7 +1,65 @@
 extends RefCounted
 
 func accepts(v) -> bool:
-    return v is AudioStream
+    return v is AudioStream or v is AudioBusLayout or v is AudioEffect
+
+func _effect(v):
+    var info = {"kind":v.get_class() if v != null else "null", "properties":{}}
+    if v == null:
+        return info
+    if v.get_script() != null or v.resource_local_to_scene:
+        info.kind = "custom effect"
+        return info
+    if v.resource_path.begins_with("res://"):
+        info.path = v.resource_path
+    if v is AudioEffectAmplify:
+        info.properties.volume_db = null if v.volume_db == -INF else v.volume_db
+    elif v is AudioEffectPanner:
+        info.properties.pan = v.pan
+    elif v is AudioEffectFilter:
+        info.properties = {"cutoff_hz":v.cutoff_hz, "resonance":v.resonance, "gain":v.gain, "db":v.db}
+    return info
+
+# Read the actual resource, never install it into the exporter's global
+# mixer. A project can preload several layouts without changing its default.
+func _layout(layout):
+    var rows = []
+    for prop in layout.get_property_list():
+        if not prop.name.begins_with("bus/"):
+            continue
+        var index = int(prop.name.get_slice("/", 1))
+        if prop.name.ends_with("/name"):
+            var prefix = "bus/" + str(index) + "/"
+            var db = layout.get(prefix+"volume_db")
+            rows.append({"name":str(layout.get(prop.name)), "send":str(layout.get(prefix+"send")),
+                "db":null if db == -INF else db, "mute":layout.get(prefix+"mute"),
+                "solo":layout.get(prefix+"solo"), "bypass":layout.get(prefix+"bypass_fx"), "effects":0})
+        elif "/effect/" in prop.name and prop.name.ends_with("/effect"):
+            if rows[index].effects is int:
+                rows[index].effects = []
+            rows[index].effects.append({"effect":_effect(layout.get(prop.name)),
+                "enabled":layout.get(prop.name.get_base_dir()+"/enabled")})
+    return rows
+
+# AudioServer has already resolved the project's default AudioBusLayout,
+# including binary resources and UID paths. Keep the stock layout implicit.
+func read_buses():
+    var rows = []
+    for i in range(AudioServer.get_bus_count()):
+        var db = AudioServer.get_bus_volume_db(i)
+        var effects = []
+        for j in range(AudioServer.get_bus_effect_count(i)):
+            effects.append({"effect":_effect(AudioServer.get_bus_effect(i,j)),
+                "enabled":AudioServer.is_bus_effect_enabled(i,j)})
+        rows.append({"name":AudioServer.get_bus_name(i), "send":str(AudioServer.get_bus_send(i)),
+            "db":null if db == -INF else db, "mute":AudioServer.is_bus_mute(i),
+            "solo":AudioServer.is_bus_solo(i), "bypass":AudioServer.is_bus_bypassing_effects(i),
+            "effects":0 if effects.is_empty() else effects})
+    if rows.size() == 1:
+        var m = rows[0]
+        if m.name == "Master" and m.send.is_empty() and m.db == 0 and not m.mute and not m.solo and not m.bypass and m.effects == 0:
+            return []
+    return rows
 
 func _sample_data(reader, stream, path):
     # Only the disposable importer sees these bytes. The linker emits a
@@ -74,11 +132,48 @@ func encode(reader, v, loc):
     var ref = {"k":v.get_class(), "path":path}
     if reader.catalog.has(path):
         return ref
-    if AudioServer.get_bus_count() != 1 or AudioServer.get_bus_effect_count(0) > 0 or AudioServer.is_bus_mute(0) or AudioServer.get_bus_volume_db(0) != 0:
-        reader.problem(path, "only an unmodified Master bus is supported")
     if not path.contains("::"):
         reader.identity(path)
+    if v is AudioBusLayout:
+        reader.catalog[path] = {"kind":ref.k, "dependencies":[], "buses":_layout(v)}
+        return ref
+    if v is AudioEffect:
+        reader.catalog[path] = {"kind":ref.k, "dependencies":[], "effect":_effect(v)}
+        return ref
     var pan = ProjectSettings.get_setting("audio/general/2d_panning_strength",0.5)
+    if v is AudioStreamGenerator:
+        reader.catalog[path] = {"kind":ref.k, "dependencies":[], "panning":pan,
+            "mode":v.mix_rate_mode, "rate":v.mix_rate, "seconds":v.buffer_length}
+        return ref
+    if v is AudioStreamPolyphonic:
+        reader.catalog[path] = {"kind":ref.k, "dependencies":[], "panning":pan, "polyphony":v.polyphony}
+        return ref
+    if v is AudioStreamRandomizer or v is AudioStreamSynchronized:
+        var group = {"kind":ref.k, "dependencies":[], "panning":pan, "streams":[]}
+        reader.catalog[path] = group
+        var randomizer = v is AudioStreamRandomizer
+        if randomizer:
+            group.mode = v.playback_mode
+            group.pitch = v.random_pitch
+            group.volume = v.random_volume_offset_db
+        var count = v.streams_count if randomizer else v.stream_count
+        for i in range(count):
+            var child = v.get_stream(i) if randomizer else v.get_sync_stream(i)
+            var item = {"path":null}
+            if child != null:
+                var substream = reader.value(child, path + "#stream_" + str(i))
+                if substream == null:
+                    continue
+                item.path = substream.path
+                if not group.dependencies.has(item.path):
+                    group.dependencies.append(item.path)
+            if randomizer:
+                item.weight = v.get_stream_probability_weight(i)
+            else:
+                var db = v.get_sync_stream_volume(i)
+                item.db = null if db == -INF else db
+            group.streams.append(item)
+        return ref
     if v is AudioStreamInteractive:
         var info = {"kind":ref.k, "dependencies":[], "panning":pan, "initial":v.initial_clip, "clips":[], "transitions":[]}
         reader.catalog[path] = info
@@ -105,7 +200,7 @@ func encode(reader, v, loc):
                 "beats":v.get_transition_fade_beats(a,b), "hold":v.is_transition_holding_previous(a,b)})
         return ref
     var extensions = {"AudioStreamWAV":"wav", "AudioStreamOggVorbis":"ogg", "AudioStreamMP3":"mp3"}
-    var embedded = path.contains("::") or path.get_extension().to_lower() == "tres"
+    var embedded = path.contains("::") or path.get_extension().to_lower() in ["tres", "res"]
     if not extensions.has(ref.k) or (not embedded and path.get_extension().to_lower() != extensions[ref.k]):
         reader.problem(loc, "expected WAV, Ogg Vorbis or MP3, got " + v.get_class())
         return null

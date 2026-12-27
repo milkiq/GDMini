@@ -1,5 +1,6 @@
 // XSH-RR PCG32, Godot 4.8 global Math::randf (one uint32, unlike RandomPCG::randf).
 // Use 32-bit limbs so the emitted module needs no BigInt or native extension.
+import {markPacked} from './value.js'
 const f=Math.fround
 // @GlobalScope.randf_range uses RandomPCG::randd. The exponent draw and
 // the two significand draws must advance the same global stream as randf().
@@ -50,5 +51,55 @@ export class RandomStream {
   }
   randf(){
     return f(this.#next())/4294967296
+  }
+}
+export function randomize(stream:RandomStream){stream.seed(Math.floor(Math.random()*0x20000000000000))}
+export function rand_from_seed(seed:number){
+  const rng=new RandomStream(seed)
+  return markPacked([rng.randi(),seed],31)
+}
+export function randfn(stream:RandomStream,mean:number,deviation:number){
+  let u=randf_range(stream,0,1)
+  if(u<1e-5)u+=1e-5
+  const v=randf_range(stream,0,1)
+  return mean+deviation*(Math.cos(2*Math.PI*v)*Math.sqrt(-2*Math.log(u)))
+}
+
+// The instance API draws two words for a float. Global randf draws one,
+// and global double-precision ranges may consume three.
+export class InstanceRandom {
+  #seed=Math.floor(Math.random()*0x20000000000000)
+  readonly #stream=new RandomStream(this.#seed)
+  get seed(){return this.#seed}
+  set seed(value:number){this.#stream.seed(value);this.#seed=value}
+  randomize(){this.seed=Math.floor(Math.random()*0x20000000000000)}
+  randi(){return this.#stream.randi()}
+  randi_range(a:number,b:number){return this.#stream.randi_range(a,b)}
+  randf(){
+    const bits=this.randi()
+    return bits?f((this.randi()|0x80000001)>>>0)*2**(-32-Math.clz32(bits)):0
+  }
+  randf_range(a:number,b:number){return f(f(this.randf()*f(f(b)-f(a)))+f(a))}
+  randfn(mean=0,deviation=1){
+    let u=this.randf()
+    if(u<1e-5)u=f(u+1e-5)
+    const phase=f(f(2*Math.PI)*this.randf())
+    return f(f(mean)+f(f(deviation)*f(f(Math.cos(phase))*f(Math.sqrt(-2*f(Math.log(u)))))))
+  }
+  rand_weighted(weights:number[]){
+    let sum=0,last=-1
+    if(!weights.length)return -1
+    for(let i=0;i<weights.length;i++){
+      const w=f(weights[i])
+      if(w<0||!Number.isFinite(w))return -1
+      if(w>0)last=i
+      sum=f(sum+w)
+    }
+    let x=f(this.randf()*sum)
+    for(let i=0;i<weights.length;i++){
+      x=f(x-f(weights[i]))
+      if(x<0)return i
+    }
+    return last
   }
 }

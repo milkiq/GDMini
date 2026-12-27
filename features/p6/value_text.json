@@ -1,0 +1,6 @@
+{
+  "id":"value_text",
+  "depends":["script_math"],
+  "types":{},
+  "limits":["Portable formatting for data values and collections only. Native objects require explicit property reads."]
+}

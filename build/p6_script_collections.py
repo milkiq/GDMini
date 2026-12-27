@@ -1,8 +1,10 @@
 """Validate typed container shapes before choosing direct Array/Dictionary helpers."""
 from typing import NamedTuple
 from source import check
+import space_values as space
 
-KEYS=('String','StringName','bool','int')
+KEYS=('String','StringName','NodePath','bool','int','Vector2','Vector2i','Vector3','Vector3i',
+      'Vector4','Vector4i','Color','Rect2','Rect2i','Quaternion',*space.WIDTH)
 class Packed(NamedTuple):
     element:str
     feature:str
@@ -10,12 +12,17 @@ class Packed(NamedTuple):
     write:str
     tag:int
 
-PACKED={'PackedInt32Array':Packed('int','packed_int32','packedInts','packedIntWrite',30),
+PACKED={'PackedByteArray':Packed('int','packed_bytes','packedBytes','packedByteWrite',29),
+        'PackedInt32Array':Packed('int','packed_int32','packedInts','packedIntWrite',30),
         'PackedStringArray':Packed('String','packed_strings','packedStrings','packedStringWrite',34),
         'PackedFloat32Array':Packed('float','packed_values','packedFloats','packedFloatWrite',32),
         'PackedVector2Array':Packed('Vector2','packed_values','packedVectors','packedVectorWrite',35),
+        'PackedInt64Array':Packed('int','packed_extended','packedLongs','packedSet',31),
+        'PackedFloat64Array':Packed('float','packed_extended','packedDoubles','packedSet',33),
+        'PackedVector3Array':Packed('Vector3','packed_extended','packedVectors3','packedSet',36),
+        'PackedVector4Array':Packed('Vector4','packed_extended','packedVectors4','packedSet',38),
         'PackedColorArray':Packed('Color','packed_values','packedColors','packedColorWrite',37)}
-VALUES=(*KEYS,'NodePath','float','Color','Vector2','Vector2i','Vector3','Vector3i','Rect2','Rect2i',
+VALUES=(*KEYS,'RID','float',
         'Variant','Callable','Signal','Array','Dictionary',*PACKED)
 
 def object_key(reg,ty):
@@ -30,6 +37,16 @@ def value_type(reg,ty):
     ty=reg.global_names.get(ty,ty)
     return ty in VALUES or ty in reg.classes or bool(reg.script(ty))
 
+def spatial_collection(ty):
+    return (ty.startswith(('Array[','Dictionary[')) and ty.endswith(']')
+            and any(name in space.TYPES for name in ty.split('[',1)[1][:-1].split(',')))
+
+def check_spatial_collection(reg,ty,source,loc):
+    key,value=element_types(reg,ty,loc)
+    check(key in VALUES and value in VALUES and source['type'] in ('Variant',family(ty),ty),'CONVERSION',loc,ty)
+    reg.feature('collection_types',loc)
+    return space.helper(ty,'checkedTypedValues',source,dict(kind='literal',type='String',value=ty))
+
 def element_types(reg,ty,loc):
     if ty in ('Array','Dictionary'):return ('int' if ty=='Array' else 'Variant'),'Variant'
     key='int'
@@ -40,6 +57,8 @@ def element_types(reg,ty,loc):
         key,value=(reg.global_names.get(t,t) for t in parts)
         check(key in (*KEYS,'Variant') or object_key(reg,key),'DICTIONARY_KEY',loc,ty)
     check(value_type(reg,value),'COLLECTION_TYPE',loc,ty)
+    for item in (key,value):
+        if item in space.TYPES:space.feature(reg,item,loc)
     return key,value
 
 def assignable(reg,ty,arg,loc):
@@ -97,11 +116,14 @@ def method_call(reg,base,method,args,loc):
     ty=base['type'];owner=family(ty)
     key,element=element_types(reg,ty,loc)
     link,result=reg.builtin(owner,method,args,loc)
-    if method in ('duplicate','slice','filter'):
+    if method in ('get_typed_class_name','get_typed_key_class_name','get_typed_value_class_name') and reg.global_names:
+        reg.feature('scripts',loc)
+    if method in ('duplicate','duplicate_deep','slice','filter'):
         result=ty
     if owner=='Dictionary':
-        if method in ('has','get','set','erase'):check_key(reg,key,args[0],loc)
-        if method=='set':assignable(reg,element,args[1],loc)
+        if method in ('has','get','set','erase','get_or_add'):check_key(reg,key,args[0],loc)
+        if method in ('set','get_or_add') and len(args)>1:assignable(reg,element,args[1],loc)
+        if method=='get_or_add' and len(args)>1:result=element
         if method=='get' and len(args)>1 and element==args[1]['type']:result=element
         if method in ('keys','values'):
             inner=key if method=='keys' else element
@@ -118,7 +140,7 @@ def method_call(reg,base,method,args,loc):
             # Lookup never inserts a value. A Node-typed lookup in an
             # Array[Node2D] compares object identity even for a non-Node2D.
             if not lookup:assignable(reg,element,args[0],loc)
-        if method=='insert':assignable(reg,element,args[1],loc)
+        if method in ('insert','set'):assignable(reg,element,args[1],loc)
         if method=='append_array':
             check(ty=='Array' or ty==args[0]['type'],'COLLECTION_VALUE',loc,method)
         if method in ('get','front','back'):result=element

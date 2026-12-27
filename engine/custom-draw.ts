@@ -2,11 +2,10 @@ import {Color,Rect2,Vector2} from './value.js'
 import {compose} from './affine.js'
 import type {DrawCommand,Texture} from './ports.js'
 import {cropSprite} from './sprite-region.js'
-import {arc,circle,stroke,type DrawBuffer} from './custom-geometry.js'
+import {arc,circle,stroke} from './custom-geometry.js'
+import {recording,type DrawBuffer,type DrawTarget} from './custom-replay.js'
 import {triangulate} from './triangulate.js'
 
-export const recording=Symbol('recording')
-export interface DrawTarget {[recording]():DrawBuffer}
 const white=/* @__PURE__ */new Color(1,1,1)
 export function textureSize(texture:Texture){return new Vector2(texture.width,texture.height)}
 
@@ -15,9 +14,22 @@ export function textureSize(texture:Texture){return new Vector2(texture.width,te
 export const paintText=Symbol('paintText')
 interface DrawingFont {
   [paintText](out:DrawBuffer,pos:Vector2,text:string,align:number,width:number,size:number,
-              stroke:number,tint:Color,direction:number,orientation:number,oversampling:number):void
+              stroke:number,tint:Color,direction:number,orientation:number,oversampling:number,
+              paragraph?:{maxLines:number;breaks:number}):void
+}
+function character(out:DrawBuffer,font:DrawingFont,pos:Vector2,ch:string,size:number,stroke:number,tint:Color,oversampling:number){
+  if(!ch||String.fromCodePoint(ch.codePointAt(0)!)!==ch)
+    throw RangeError('Canvas character requires exactly one Unicode code point')
+  // FreeType draws the original glyph for the default (-1) and zero outline.
+  font[paintText](out,pos,ch,0,-1,size,stroke===-1?0:stroke,tint,0,0,oversampling)
 }
 export const textMethods={
+  draw_char(this:DrawTarget,font:DrawingFont,pos:Vector2,ch:string,size=16,tint=white,oversampling=0){
+    character(this[recording](),font,pos,ch,size,0,tint,oversampling)
+  },
+  draw_char_outline(this:DrawTarget,font:DrawingFont,pos:Vector2,ch:string,size=16,stroke=-1,tint=white,oversampling=0){
+    character(this[recording](),font,pos,ch,size,stroke,tint,oversampling)
+  },
   draw_string(this:DrawTarget,font:DrawingFont,pos:Vector2,text:string,align=0,width=-1,size=16,tint=white,
               flags=3,direction=0,orientation=0,oversampling=0){
     const out=this[recording]()
@@ -27,6 +39,18 @@ export const textMethods={
                       stroke=1,tint=white,flags=3,direction=0,orientation=0,oversampling=0){
     const out=this[recording]()
     if(stroke)font[paintText](out,pos,text,align,width,size,stroke,tint,direction,orientation,oversampling)
+  }
+}
+export const paragraphMethods={
+  draw_multiline_string(this:DrawTarget,font:DrawingFont,pos:Vector2,text:string,align=0,width=-1,size=16,
+                        maxLines=-1,tint=white,breaks=3,flags=3,direction=0,orientation=0,oversampling=0){
+    const out=this[recording]()
+    font[paintText](out,pos,text,align,width,size,0,tint,direction,orientation,oversampling,{maxLines,breaks})
+  },
+  draw_multiline_string_outline(this:DrawTarget,font:DrawingFont,pos:Vector2,text:string,align=0,width=-1,size=16,
+                                maxLines=-1,stroke=1,tint=white,breaks=3,flags=3,direction=0,orientation=0,oversampling=0){
+    const out=this[recording]()
+    if(stroke)font[paintText](out,pos,text,align,width,size,stroke,tint,direction,orientation,oversampling,{maxLines,breaks})
   }
 }
 

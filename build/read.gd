@@ -211,15 +211,36 @@ func value(v, loc, depth=0):
             return v
         TYPE_VECTOR2:
             return {"k":"Vector2","v":[v.x,v.y]}
+        TYPE_VECTOR3I:
+            return {"k":"Vector3i","v":[v.x,v.y,v.z]}
+        TYPE_VECTOR4, TYPE_VECTOR4I, TYPE_QUATERNION:
+            if typeof(v)!=TYPE_VECTOR4I and not v.is_finite():problem(loc,"nonfinite vector")
+            return {"k":type_string(typeof(v)),"v":[v.x,v.y,v.z,v.w]}
         TYPE_VECTOR3:
             if not v.is_finite():problem(loc,"nonfinite Vector3")
             return {"k":"Vector3","v":[v.x,v.y,v.z]}
+        TYPE_PLANE:
+            if not v.is_finite():problem(loc,"nonfinite Plane")
+            return {"k":"Plane","v":[v.x,v.y,v.z,v.d]}
+        TYPE_AABB:
+            if not v.is_finite():problem(loc,"nonfinite AABB")
+            return {"k":"AABB","v":[v.position.x,v.position.y,v.position.z,v.size.x,v.size.y,v.size.z]}
+        TYPE_BASIS:
+            if not v.is_finite():problem(loc,"nonfinite Basis")
+            return {"k":"Basis","v":[v.x.x,v.x.y,v.x.z,v.y.x,v.y.y,v.y.z,v.z.x,v.z.y,v.z.z]}
+        TYPE_TRANSFORM3D:
+            if not v.is_finite():problem(loc,"nonfinite Transform3D")
+            return {"k":"Transform3D","v":value(v.basis,loc).v + [v.origin.x,v.origin.y,v.origin.z]}
+        TYPE_PROJECTION:
+            return {"k":"Projection","v":value(v.x,loc).v + value(v.y,loc).v + value(v.z,loc).v + value(v.w,loc).v}
         TYPE_COLOR:
             return {"k":"Color","v":[v.r,v.g,v.b,v.a]}
-        TYPE_ARRAY, TYPE_PACKED_STRING_ARRAY, TYPE_PACKED_INT32_ARRAY, TYPE_PACKED_FLOAT32_ARRAY:
+        TYPE_ARRAY, TYPE_PACKED_BYTE_ARRAY, TYPE_PACKED_STRING_ARRAY, TYPE_PACKED_INT32_ARRAY, TYPE_PACKED_INT64_ARRAY, TYPE_PACKED_FLOAT32_ARRAY, TYPE_PACKED_FLOAT64_ARRAY, TYPE_PACKED_VECTOR3_ARRAY, TYPE_PACKED_VECTOR4_ARRAY, TYPE_PACKED_COLOR_ARRAY:
             var values=[]
             for i in v.size():values.append(value(v[i],loc+"["+str(i)+"]",depth+1))
-            return {"k":"Array","v":values}
+            var encoded={"k":"Array","v":values}
+            if typeof(v)!=TYPE_ARRAY:encoded.packed=type_string(typeof(v))
+            return encoded
         TYPE_DICTIONARY:
             var pairs=[]
             for key in v:
@@ -231,7 +252,7 @@ func value(v, loc, depth=0):
         TYPE_PACKED_VECTOR2_ARRAY:
             var a = []
             for x in v: a.append(value(x,loc))
-            return {"k":"Vector2[]","v":a}
+            return {"k":"Vector2[]","v":a,"packed":"PackedVector2Array"}
         TYPE_OBJECT:
             if v == null:
                 return null
@@ -305,6 +326,8 @@ func _constant_refs(c, path, item, depth=0):
 
 func _read_script_record(s, path, outer_path, inner_name):
     var item = {"base":s.get_instance_base_type(),"exports":[], "fields":[], "methods":[], "signals":[], "signal_arity":{}, "field_types":{}}
+    if s.is_tool():item.tool=true
+    if s.is_abstract():item.abstract=true
     if not outer_path.is_empty():
         item.outer = outer_path
         item.inner_name = inner_name
@@ -379,6 +402,16 @@ func _read_script_record(s, path, outer_path, inner_name):
         if not method.default_args.is_empty():
             if not item.has("optional"):item.optional={}
             item.optional[method.name]=method.default_args.size()
+            # The Recorder cannot encode RID constants. Both readers can
+            # independently identify empty handles in the declared defaults.
+            var empty_handles=[]
+            for i in method.default_args.size():
+                var arg_value=method.default_args[i]
+                if typeof(arg_value)==TYPE_RID and not arg_value.is_valid():
+                    empty_handles.append(i)
+            if not empty_handles.is_empty():
+                if not item.has("empty_rid_defaults"):item.empty_rid_defaults={}
+                item.empty_rid_defaults[method.name]=empty_handles
     if item.has("statics"):item.statics.sort()
     for signal_data in s.get_script_signal_list():
         item.signals.append(signal_data.name)
@@ -395,10 +428,13 @@ func read_script(s, loc, as_parent=false):
         _read_script_record(s, path, "", "")
     return path
 
+func scene_path_supported(path):
+    return path.ends_with(".tscn")
+
 func read_scene(packed):
     var path = packed.resource_path
     if scenes.has(path):return
-    if not path.begins_with("res://") or path.contains("::") or not path.ends_with(".tscn"):
+    if not path.begins_with("res://") or path.contains("::") or not scene_path_supported(path):
         problem(path, "only external tscn scenes are supported")
         return
     identity(path)
@@ -421,7 +457,17 @@ func read_scene(packed):
             if instance:
                 item.instance=instance.resource_path
                 read_scene(instance)
+        # The collision polygon codec must know the build mode before it
+        # sees the points, even for hand-written scenes with reversed keys.
+        var mode_index = -1
+        if item.type == "CollisionPolygon2D":
+            for j in state.get_node_property_count(i):
+                if str(state.get_node_property_name(i,j)) == "build_mode":
+                    item.props.append(["build_mode",state.get_node_property_value(i,j)])
+                    mode_index = j
+                    break
         for j in state.get_node_property_count(i):
+            if j == mode_index: continue
             var key = str(state.get_node_property_name(i,j))
             var v = state.get_node_property_value(i,j)
             if key == "script" and v != null:
@@ -445,6 +491,10 @@ func read_inputs():
         problem("project.godot","unable to read actions")
         return
     var names = project_file.get_section_keys("input") if project_file.has_section("input") else PackedStringArray()
+    if request.get("input_all",false):
+        for action in InputMap.get_actions():
+            if not names.has(action) and ProjectSettings.has_setting("input/"+action):
+                names.append(action)
     for action in request.get("input_defaults",[]):
         if not names.has(action) and ProjectSettings.has_setting("input/"+action):
             names.append(action)
@@ -456,10 +506,11 @@ func read_inputs():
             if e is InputEventWithModifiers:
                 mods = {"ctrl":e.ctrl_pressed,"meta":e.meta_pressed,"shift":e.shift_pressed,"alt":e.alt_pressed}
                 if e.command_or_control_autoremap:
-                    events.append({"unsupported":"command_or_control_autoremap"})
-                    continue
-            if e is InputEventKey and not e.key_label and not e.location:
+                    mods.ctrl=true
+            if e is InputEventKey:
                 events.append({"kind":"key","logical":int(e.keycode),"physical":int(e.physical_keycode),"modifiers":mods})
+                if e.key_label:events.back().label=int(e.key_label)
+                if e.location:events.back().location=int(e.location)
                 # InputMap normalizes legacy device 0 to the keyboard or
                 # mouse. Preserve explicit device filters including ALL (-1).
                 if e.device not in [0,16]:
@@ -468,13 +519,47 @@ func read_inputs():
                 events.append({"kind":"pad","device":e.device,"button":int(e.button_index)})
             elif e is InputEventJoypadMotion:
                 events.append({"kind":"axis","device":e.device,"axis":int(e.axis),"direction":signf(e.axis_value)})
-            elif e is InputEventMouseButton and not e.double_click:
+            elif e is InputEventMouseButton:
                 events.append({"kind":"mouse","button":int(e.button_index),"modifiers":mods})
+                if e.double_click:events.back().double_click=true
                 if e.device not in [0,32]:
                     events.back().device=e.device
             else:
                 events.append({"unsupported":e.get_class() if e else "null"})
+            if e is InputEventWithModifiers and e.command_or_control_autoremap:
+                events.back().auto=true
         actions[name] = {"deadzone":float(data.deadzone),"events":events}
+
+# Settings come from a fixed list of engine-defined game properties.
+# Keep the values in a portable form and preserve the override order.
+func setting_data(v):
+    if v is Vector2 or v is Vector2i:return [v.x,v.y]
+    if v is Vector3:return [v.x,v.y,v.z]
+    if v is Color:return [v.r,v.g,v.b,v.a]
+    return v
+
+func read_public_settings():
+    var types = request.get("public_settings", {})
+    if types.is_empty():return []
+    var entries = {}
+    for key in types:
+        if not ProjectSettings.has_setting(key):continue
+        var v = ProjectSettings.get_setting(key)
+        var kind = type_string(typeof(v))
+        if kind != types[key] and not (kind in ["String","StringName"] and types[key] in ["String","StringName"]):
+            continue
+        entries[key] = [key,types[key],setting_data(v),[]]
+    for prop in ProjectSettings.get_property_list():
+        var sections = prop.name.split(".")
+        if sections.size() < 2 or not entries.has(sections[0]):continue
+        var key = sections[0]
+        var v = ProjectSettings.get_setting(prop.name)
+        if type_string(typeof(v)) != types[key]:continue
+        for i in range(1,sections.size()):
+            # Tool-only defaults are absent in export templates.
+            if sections[i] in ["editor","editor_hint","editor_runtime"]:continue
+            entries[key][3].append([sections[i].to_lower(),setting_data(v)])
+    return entries.values()
 
 func _initialize():
     request = JSON.parse_string(FileAccess.get_file_as_string("res://.godot/gdmini-request.json"))
@@ -542,20 +627,55 @@ func _initialize():
     cfg.stretch_rounding=ProjectSettings.get_setting("display/window/stretch/scale_mode","fractional")
     cfg.jitter = ProjectSettings.get_setting("physics/common/physics_jitter_fix", 0.5)
     cfg.max_steps = ProjectSettings.get_setting("physics/common/max_physics_steps_per_frame", 8)
+    var gravity2d = ProjectSettings.get_setting("physics/2d/default_gravity_vector",Vector2.DOWN) * ProjectSettings.get_setting("physics/2d/default_gravity",980.0)
+    if gravity2d != Vector2(0,980):
+        cfg.gravity2d = [gravity2d.x,gravity2d.y]
+    var damping2d = [ProjectSettings.get_setting("physics/2d/default_linear_damp",0.1),
+        ProjectSettings.get_setting("physics/2d/default_angular_damp",1.0)]
+    if not is_equal_approx(damping2d[0],0.1) or not is_equal_approx(damping2d[1],1.0):
+        cfg.damping2d = damping2d
+    if request.get("physics3d",false):
+        var pan3d = ProjectSettings.get_setting("audio/general/3d_panning_strength",0.5)
+        if pan3d != 0.5:cfg.panning_strength_3d = pan3d
+        var direction = ProjectSettings.get_setting("physics/3d/default_gravity_vector",Vector3.DOWN)
+        cfg.physics3d = {"gravity":ProjectSettings.get_setting("physics/3d/default_gravity",9.8),
+            "engine":ProjectSettings.get_setting("physics/3d/physics_engine","DEFAULT"),
+            "direction":[direction.x,direction.y,direction.z],
+            "linear_damp":ProjectSettings.get_setting("physics/3d/default_linear_damp",0.1),
+            "angular_damp":ProjectSettings.get_setting("physics/3d/default_angular_damp",0.1)}
     if ProjectSettings.get_setting("physics/common/physics_interpolation", false):
         cfg.physics_interpolation = true
     var fallback = ProjectSettings.get_setting("internationalization/locale/fallback", "en")
     if fallback != "en":
         cfg.locale_fallback = fallback
+    var test_locale = str(ProjectSettings.get_setting("internationalization/locale/test","")).strip_edges()
+    if not test_locale.is_empty():
+        cfg.locale_test = test_locale
     # gettext POT inputs alone do not install runtime translations.
-    if not ProjectSettings.get_setting("internationalization/locale/translations", PackedStringArray()).is_empty() or not ProjectSettings.get_setting("internationalization/locale/translation_remaps", {}).is_empty():
+    var translations = ProjectSettings.get_setting("internationalization/locale/translations", PackedStringArray())
+    if not translations.is_empty():
         cfg.translation_catalog = true
+        for codec in codecs:
+            if codec.has_method("read_catalog"):
+                cfg.translation_catalog = codec.read_catalog(translations)
+                break
+    if not ProjectSettings.get_setting("internationalization/locale/translation_remaps", {}).is_empty():
+        cfg.translation_remaps = true
     if not ProjectSettings.get_setting("input_devices/pointing/emulate_mouse_from_touch", true):
         cfg.emulate_mouse_from_touch = false
     if ProjectSettings.get_setting("input_devices/pointing/emulate_touch_from_mouse", false):
         cfg.emulate_touch_from_mouse = true
+    if ProjectSettings.get_setting("input_devices/joypads/ignore_joypad_on_unfocused_application", false):
+        cfg.ignore_joypad_on_unfocused_application = true
     var result={"schema":2,"project":cfg,"scenes":scenes,"scripts":scripts,"issues":problems,"textures":assets,"rectangles":rectangles,
         "aliases":aliases,"autoloads":autoloads,"actions":actions,"optional":additional}
+    if request.get("input_all",false):result.actionOrder = InputMap.get_actions()
+    var game_settings = read_public_settings()
+    if not game_settings.is_empty():result.publicSettings=game_settings
+    for codec in codecs:
+        if codec.has_method("read_buses"):
+            var buses = codec.read_buses()
+            if not buses.is_empty():result.audioBuses = buses
     # Only linked literal queries can expose a resource setting. Never
     # serialize arbitrary project values, non-resource strings or filenames.
     var linked_paths = {}
@@ -576,6 +696,9 @@ func _initialize():
         if ResourceLoader.exists(setting_value):
             linked_paths[property_name]=setting_value
     if not linked_paths.is_empty():result.resourceSettings=linked_paths
+    for property_name in request.get("setting_probes",[]):
+        if not ProjectSettings.has_setting(property_name) and not property_name in missing_paths:
+            missing_paths.append(property_name)
     if not missing_paths.is_empty():result.missingResourceSettings=missing_paths
     var native_properties = {}
     for native_class in request.get("property_types", []):
@@ -603,13 +726,23 @@ func _initialize():
     if not catalog.is_empty():
         result.catalog = catalog
     if not warnings.is_empty():result.warnings=warnings
+    # Preserve Godot's dependency strings, including any persisted UID. The
+    # linker drops this index for scripts that never query resource metadata.
+    var listing = {}
+    for key in resources.keys() + scripts.keys() + scenes.keys() + assets.keys() + catalog.keys():
+        if listing.has(key) or not key.begins_with("res://") or key.contains("::") or not ResourceLoader.exists(key):
+            continue
+        var resource_kind = ResourceLoader.get_resource_type(key)
+        if not resource_kind.is_empty():
+            listing[key] = [resource_kind, ResourceLoader.get_dependencies(key)]
+    if not listing.is_empty():result.resourceIndex=listing
     var output=FileAccess.open("res://.godot/gdmini-state.json",FileAccess.WRITE)
     output.store_string(JSON.stringify(result,"",true,true))
     output.close()
     # MainLoop._initialize precedes SceneTree's root enter_tree. The packed
     # autoload scenes have already been recorded with their original flags.
     # Prevent only the disposable reader's copies from starting the mixer.
-    for player_type in ["AudioStreamPlayer", "AudioStreamPlayer2D"]:
+    for player_type in ["AudioStreamPlayer", "AudioStreamPlayer2D", "AudioStreamPlayer3D"]:
         for player in root.find_children("*", player_type, true, false):
             player.autoplay = false
     quit()

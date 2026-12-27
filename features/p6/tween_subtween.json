@@ -1,0 +1,6 @@
+{
+  "id":"tween_subtween",
+  "depends":["tween"],
+  "members":{"Tween.tween_subtween":"tween_subtween"},
+  "types":{"SubtweenTweener":{"abstract":true,"methods":"set_delay"}}
+}

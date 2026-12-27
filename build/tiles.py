@@ -15,12 +15,67 @@ def finite(values, size):
     return isinstance(values,list) and len(values)==size and all(
         type(n) in (int,float) and math.isfinite(n) for n in values)
 
+def custom_value(value, depth=0):
+    if depth>32:return False
+    if value is None or type(value) in (str,bool):return True
+    if type(value) is int:return abs(value)<=9007199254740991
+    if type(value) is float:return math.isfinite(value)
+    if type(value) is not list or len(value)!=2 or type(value[1]) is not list:return False
+    tag,items=value
+    if tag==28:return all(custom_value(v,depth+1) for v in items)
+    if tag==27:return all(type(pair) is list and len(pair)==2 and type(pair[0]) in (str,bool,int) and
+                          custom_value(pair[0],depth+1) and custom_value(pair[1],depth+1) for pair in items)
+    return tag in (5,6,7,8,20) and finite(items,2 if tag in (5,6) else 4)
+
+
+def pattern(path,spec):
+    size,cells=spec.get('size'),spec.get('cells')
+    check(pair(size) and isinstance(cells,list) and len(cells)%6==0 and not spec.get('dependencies'),
+          'TILE_PATTERN',path,'invalid size or cell data')
+    seen=set()
+    for i in range(0,len(cells),6):
+        x,y,source,u,v,alt=cells[i:i+6]
+        check(integer(x,0,size[0]-1) and integer(y,0,size[1]-1) and (x,y) not in seen and
+              all(integer(n,-1,32767) for n in (source,u,v,alt)),'TILE_PATTERN',path,str((x,y)))
+        seen.add((x,y))
+
+
+def animation(source,tile,texture,where,reg):
+    spec=tile['animation']
+    check(isinstance(spec,dict) and integer(spec.get('columns')) and pair(spec.get('separation')) and
+          finite([spec.get('speed')],1) and spec['speed']>0,'TILE_ANIMATION',where,'animation layout or speed')
+    durations=spec.get('durations')
+    check(isinstance(durations,list) and durations and finite(durations,len(durations)) and min(durations)>0,
+          'TILE_ANIMATION',where,'frame durations')
+    columns=spec['columns'] or len(durations)
+    for frame in range(len(durations)):
+        for axis,key in enumerate(('width','height')):
+            offset=(frame%columns,frame//columns)[axis]*(tile['span'][axis]+spec['separation'][axis])
+            pitch=source['region'][axis]+source['separation'][axis]
+            end=source['margins'][axis]+(tile['coords'][axis]+offset+tile['span'][axis])*pitch-source['separation'][axis]
+            check(end<=texture[key],'TILE_ANIMATION',where,str(frame),'frame outside source texture')
+    reg.feature('tile_animation',where)
+
 
 def validate(path,spec,raw,reg):
+    if spec['kind']=='TileMapPattern':return pattern(path,spec)
     check(pair(spec['size'],1) and type(spec['clip']) is bool,'TILE_GRID',path,'size')
     physics=spec['physics']
     check(all(pair(p,0,4294967295) for p in physics),'TILE_PHYSICS',path,'layer/mask')
+    if 'priorities' in spec:
+        values=spec['priorities']
+        check(finite(values,len(physics)) and all(p>0 for p in values),'TILE_PHYSICS',path,'layer priority')
     keys=set()
+    for resource in spec.get('patterns',()):
+        check(raw.get('catalog',{}).get(resource,{}).get('kind')=='TileMapPattern','TILE_PATTERN',path,resource)
+        keys.add(resource)
+    custom=spec.get('custom',[])
+    check(isinstance(custom,list) and all(isinstance(row,list) and len(row)==2 and type(row[0]) is str and
+          row[1] in (0,1,2,3,4,5,6,7,8,20,21,22,27,28) for row in custom),'TILE_METADATA',path,'custom layers')
+    if custom or spec.get('terrains'):reg.feature('tile_metadata',path)
+    for terrain in spec.get('terrains',()):
+        check(integer(terrain.get('mode'),0,2) and all(type(item['name']) is str and finite(item['color'],4)
+              for item in terrain['items']),'TILE_METADATA',path,'terrain layers')
     ids=set()
     for source in spec['sources']:
         sid=source['id']
@@ -39,6 +94,7 @@ def validate(path,spec,raw,reg):
             check(pair(xy,0,32767) and tuple(xy) not in coords and pair(tile['span'],1),
                   'TILE_INDEX',where,str(xy))
             coords.add(tuple(xy))
+            if 'animation' in tile:animation(source,tile,texture,where,reg)
             for i,k in enumerate(('width','height')):
                 pitch=source['region'][i]+source['separation'][i]
                 end=source['margins'][i]+(xy[i]+tile['span'][i])*pitch-source['separation'][i]
@@ -59,6 +115,32 @@ def validate(path,spec,raw,reg):
                 for rect in alt.get('rects',()):
                     check(finite(rect,5) and rect[2]>0 and rect[3]>0 and integer(rect[4],0,len(physics)-1),
                           'TILE_PHYSICS',where,str(xy))
+                values=alt.get('custom',[])
+                check(isinstance(values,list) and len(values)==len(custom) and all(custom_value(v) for v in values) and
+                      finite([alt.get('probability',1)],1) and alt.get('probability',1)>=0 and
+                      integer(alt.get('y',0),-2147483648),'TILE_METADATA',where,str(xy))
+                if 'y' in alt or 'probability' in alt:reg.feature('tile_metadata',where)
+                motion=alt.get('motion',[])
+                check(isinstance(motion,list) and all(finite(v,4) and integer(v[0],0,len(physics)-1) for v in motion)
+                      and len({v[0] for v in motion})==len(motion),'TILE_PHYSICS',where,'surface motion')
+                if motion:
+                    reg.feature('tile_surfaces',where)
+                    reg.feature('moving_platform',where)
+                for outline in alt.get('outlines',()):
+                    check(integer(outline.get('layer'),0,len(physics)-1) and
+                          type(outline.get('oneWay',False)) is bool and
+                          finite([outline.get('margin',1)],1) and outline.get('margin',1)>=0 and
+                          isinstance(outline.get('points'),list) and len(outline['points'])>=3 and
+                          all(finite(p,2) for p in outline['points']),'TILE_PHYSICS',where,str(xy))
+                    if outline.get('oneWay'):
+                        reg.feature('tile_surfaces',where)
+                        reg.feature('one_way',where)
+                    elif outline.get('margin',1)!=1:
+                        reg.feature('tile_surfaces',where)
+                    if 'pieces' in outline:
+                        from physics import _contour
+                        _contour({'k':'Data','v':outline},where,raw)
+                        reg.feature('tile_polygons',where)
             check(0 in alts,'TILE_ALTERNATIVE',where,str(xy),'no base tile')
     check(sorted(keys)==spec['dependencies'],'TILE_DEPENDENCIES',path,'textures')
 
@@ -69,6 +151,7 @@ def validate_node(node,raw):
     for name in ('enabled','collision_enabled'):
         check(name not in props or type(props[name]) is bool,'TILE_LAYER',where,name)
     check(integer(props.get('rendering_quadrant_size',16),1),'TILE_LAYER',where,'rendering_quadrant_size')
+    check(integer(props.get('physics_quadrant_size',16),1),'TILE_LAYER',where,'physics_quadrant_size')
     ref=props.get('tile_set')
     spec=None
     if ref is not None:
@@ -99,7 +182,13 @@ def validate_node(node,raw):
 def factory(path,spec,imp,q):
     # Keep resource references in the ordinary dependency graph. Region data
     # only indexes a shared atlas. No duplicated images or inline image bytes.
-    data={k:spec[k] for k in ('size','clip','physics')}
+    if spec['kind']=='TileMapPattern':
+        data={k:spec[k] for k in ('size','cells')}
+        return 'new '+imp('TileMapPattern')+'('+q(data)+','+q(path)+')'
+    data={k:spec[k] for k in ('size','clip','physics','priorities','next','axis','layout','custom','terrains') if k in spec}
     data['sources']=[{k:v for k,v in s.items() if k!='texture'} for s in spec['sources']]
     textures=','.join('resources.load('+q(s['texture'])+')' for s in spec['sources'])
-    return 'new '+imp('TileSet')+'('+q(data)+',['+textures+'],'+q(path)+')'
+    patterns=''
+    if spec.get('patterns'):
+        patterns=', ['+','.join('resources.load('+q(p)+')' for p in spec['patterns'])+']'
+    return 'new '+imp('TileSet')+'('+q(data)+',['+textures+'],'+q(path)+patterns+')'

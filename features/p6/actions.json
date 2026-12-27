@@ -1,5 +1,18 @@
 {
   "id":"actions",
-  "types":{"Input":{"methods":"is_physical_key_pressed is_key_pressed is_mouse_button_pressed vibrate_handheld"}},
-  "limits":["Physical keyboard state uses host key codes. Built-in UI action defaults are loaded for static action names."]
+  "types":{
+    "Input":{
+      "methods":"is_physical_key_pressed is_key_pressed is_key_label_pressed is_mouse_button_pressed vibrate_handheld get_action_raw_strength get_vector is_anything_pressed get_connected_joypads is_joy_button_pressed get_joy_axis get_joy_name is_joy_known parse_input_event get_mouse_button_mask get_last_mouse_velocity get_last_mouse_screen_velocity is_action_just_pressed_by_event is_action_just_released_by_event set_emulate_mouse_from_touch is_emulating_mouse_from_touch set_emulate_touch_from_mouse is_emulating_touch_from_mouse set_default_cursor_shape get_current_cursor_shape set_mouse_mode get_mouse_mode set_ignore_joypad_on_unfocused_application is_ignoring_joypad_on_unfocused_application set_use_accumulated_input is_using_accumulated_input flush_buffered_events",
+      "properties":"emulate_touch_from_mouse emulate_mouse_from_touch mouse_mode ignore_joypad_on_unfocused_application use_accumulated_input",
+      "signals":"joy_connection_changed"
+    },
+    "InputMap":{
+      "methods":"get_actions add_action erase_action get_action_description action_set_deadzone action_get_deadzone action_add_event action_has_event action_erase_event action_erase_events action_get_events event_is_action load_from_project_settings",
+      "signals":"project_settings_loaded"
+    }
+  },
+  "limits":[
+    "Physical keys use host key codes. Dynamic action lookups retain the declared event table.",
+    "Keyboard and mouse plus W3C standard gamepads. Device-specific remapping and nonstandard controller profiles require a host adapter."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id":"shape_bounds",
   "depends":["areas"],
-  "types":{"Shape2D":{"abstract":true,"methods":"get_rect"}},
-  "limits":["Local axis-aligned bounds for rectangle, circle, capsule and segment shape resources."]
+  "types":{"Shape2D":{"abstract":true,"methods":"get_rect collide collide_with_motion collide_and_get_contacts collide_with_motion_and_get_contacts"}},
+  "limits":["Local axis-aligned bounds for rectangle, circle, capsule, convex polygon and segment shape resources."]
 }

@@ -1,0 +1,7 @@
+{
+  "id":"layer",
+  "types":{"CanvasLayer":{"constructible":true,"properties":"transform follow_viewport_enabled follow_viewport_scale",
+    "methods":"set_layer get_layer set_visible is_visible show hide set_transform get_transform get_final_transform set_offset get_offset set_rotation get_rotation set_scale get_scale set_follow_viewport is_following_viewport set_follow_viewport_scale get_follow_viewport_scale",
+    "signals":"visibility_changed"}},
+  "limits":["P6 supports camera following in the containing viewport. Custom viewport assignment is unavailable."]
+}

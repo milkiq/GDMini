@@ -1,9 +1,15 @@
 import {CollisionObject2D} from './collision.js'
 import {entered} from './tree.js'
+import {alive} from './object.js'
+import type {PhysicsMaterial} from './physics-material.js'
+import {surfaceVelocity} from './tile-surface.js'
+import type {Transform2D} from './affine.js'
 import {Vector2} from './value.js'
-import {KinematicCollision2D,dot,normalAngle,type BodyQuery2D} from './physics-hit.js'
+import {KinematicCollision2D,dot,normalAngle,motionOutput,type BodyQuery2D} from './physics-hit.js'
 export {CollisionObject2D} from './collision.js'
 declare const GDMINI_TRANSFORM_2D:boolean
+declare const GDMINI_MOVING_PLATFORM:boolean
+declare const GDMINI_TILE_SURFACES:boolean
 
 // A closed, shape-free package may select this implementation. Direct SDK
 // users, editable modules and any game using contact APIs keep the full class.
@@ -31,6 +37,7 @@ export class EmptyCharacterBody2D extends CollisionObject2D {
 
 const f=Math.fround
 const bodyMotion=Symbol('bodyMotion')
+export const excludeMotion=Symbol('excludeMotion')
 const zero=new Vector2()
 const epsilon=1e-5
 function small(v:Vector2){return Math.abs(v.x)<epsilon&&Math.abs(v.y)<epsilon}
@@ -52,13 +59,37 @@ function positive(v:number){
 // Godot-MIT.txt and design/physics.md. The motion backend never sets a pose.
 export abstract class PhysicsBody2D extends CollisionObject2D {
   input_pickable=false
-  protected [bodyMotion](motion:Vector2,testOnly:boolean,margin:number,recover:boolean,cancelSlide:boolean){
+  #exceptions?:Set<PhysicsBody2D>
+  get_collision_exceptions(){
+    return this.#exceptions?Array.from(this.#exceptions).filter(n=>n[alive]):[]
+  }
+  add_collision_exception_with(body:PhysicsBody2D){
+    if(!(body instanceof PhysicsBody2D))throw TypeError('Expected a PhysicsBody2D')
+    ;(this.#exceptions??=new Set()).add(body)
+  }
+  remove_collision_exception_with(body:PhysicsBody2D){this.#exceptions?.delete(body)}
+  [excludeMotion](body:PhysicsBody2D){return this.#exceptions?.has(body)||body.#exceptions?.has(this)}
+  get_gravity(){
+    if(!this.is_inside_tree())return zero
+    const backend=this.get_tree().services.motion as BodyQuery2D|undefined
+    return backend?.gravityFor?.(this)??zero
+  }
+  test_move(from:Transform2D,motion:Vector2,collision:KinematicCollision2D|null=null,
+            safe_margin=.08,recovery_as_collision=false){
+    const backend=this.get_tree().services.motion as BodyQuery2D|undefined
+    if(!backend)throw Error('No motion provider')
+    const result=backend.testMotion(from.origin,motion,this,positive(safe_margin),recovery_as_collision,from.affine)
+    collision?.[motionOutput](result,motion)
+    return result.collided
+  }
+  protected [bodyMotion](motion:Vector2,testOnly:boolean,margin:number,recover:boolean,cancelSlide:boolean,exclude?:object,snap=false){
     const tree=this.get_tree()
     if(!tree.inPhysics)throw Error('This profile requires movement in the physics phase')
     const backend=tree.services.motion as BodyQuery2D|undefined
     if(!backend)throw Error('No motion provider')
     const start=this.global_position
-    const result=backend.testMotion(start,motion,this,margin,recover)
+    const skip=exclude instanceof PhysicsBody2D?{node:exclude}:exclude?{rids:new Set([exclude])}:snap?{separation:true}:undefined
+    const result=backend.testMotion(start,motion,this,margin,recover,undefined,skip)
     const info=result.contact
     if(result.collided&&!info)throw Error('This controller requires detailed contacts')
     let travel=result.travel,remainder=result.remainder??motion.minus(travel)
@@ -87,9 +118,22 @@ export abstract class PhysicsBody2D extends CollisionObject2D {
     return this[bodyMotion](motion,test_only,positive(safe_margin),recovery_as_collision,true).hit
   }
 }
-export class StaticBody2D extends PhysicsBody2D {}
+export class StaticBody2D extends PhysicsBody2D {
+  physics_material_override:PhysicsMaterial|null=null
+  constant_linear_velocity=zero
+  constant_angular_velocity=0
+  set_physics_material_override(v:PhysicsMaterial|null){this.physics_material_override=v}
+  get_physics_material_override(){return this.physics_material_override}
+  set_constant_linear_velocity(v:Vector2){this.constant_linear_velocity=v}
+  get_constant_linear_velocity(){return this.constant_linear_velocity}
+  set_constant_angular_velocity(v:number){this.constant_angular_velocity=v}
+  get_constant_angular_velocity(){return this.constant_angular_velocity}
+}
 
 export class CharacterBody2D extends PhysicsBody2D {
+  static readonly PLATFORM_ON_LEAVE_ADD_VELOCITY=0
+  static readonly PLATFORM_ON_LEAVE_ADD_UPWARD_VELOCITY=1
+  static readonly PLATFORM_ON_LEAVE_DO_NOTHING=2
   static readonly MOTION_MODE_GROUNDED=0
   static readonly MOTION_MODE_FLOATING=1
   velocity=new Vector2()
@@ -112,6 +156,19 @@ export class CharacterBody2D extends PhysicsBody2D {
   #last=zero
   #previous=zero
   #real=zero
+  #platform?:PhysicsBody2D
+  #tile?:ReturnType<KinematicCollision2D['$tilePlatform']>
+  #platformVelocity=zero
+  platform_on_leave=0
+  platform_floor_layers=0xffffffff
+  platform_wall_layers=0
+  get_platform_velocity(){return this.#platformVelocity}
+  get_platform_on_leave(){return this.platform_on_leave}
+  set_platform_on_leave(v:number){this.platform_on_leave=v}
+  get_platform_floor_layers(){return this.platform_floor_layers}
+  set_platform_floor_layers(v:number){this.platform_floor_layers=v>>>0}
+  get_platform_wall_layers(){return this.platform_wall_layers}
+  set_platform_wall_layers(v:number){this.platform_wall_layers=v>>>0}
   #hits:KinematicCollision2D[]=[]
   override [entered](){
     super[entered]()
@@ -158,27 +215,43 @@ export class CharacterBody2D extends PhysicsBody2D {
   is_on_floor_only(){return this.#floor&&!this.#wall&&!this.#ceiling}
   is_on_wall_only(){return this.#wall&&!this.#floor&&!this.#ceiling}
   is_on_ceiling_only(){return this.#ceiling&&!this.#floor&&!this.#wall}
+  #rememberPlatform(hit:KinematicCollision2D){
+    const body=hit.get_collider()
+    if(body instanceof PhysicsBody2D){
+      this.#platform=body
+      this.#tile=undefined
+      this.#platformVelocity=hit.get_collider_velocity()
+    }else if(typeof GDMINI_TILE_SURFACES==='undefined'||GDMINI_TILE_SURFACES){
+      this.#platform=undefined
+      this.#tile=hit.$tilePlatform()
+      this.#platformVelocity=hit.get_collider_velocity()
+    }
+  }
   #classify(hit:KinematicCollision2D){
     this.#hits.push(hit)
     const n=hit.get_normal()
     if(!this.motion_mode&&hit.get_angle(this.#up)<=this.#angle+.01){
       this.#floor=true;this.#floorNormal=n
+      if(typeof GDMINI_MOVING_PLATFORM==='undefined'||GDMINI_MOVING_PLATFORM)this.#rememberPlatform(hit)
     }else if(!this.motion_mode&&hit.get_angle(this.#up.times(-1))<=this.#angle+.01){
       this.#ceiling=true
     }else{
       this.#wall=true;this.#wallNormal=n
+      if((typeof GDMINI_MOVING_PLATFORM==='undefined'||GDMINI_MOVING_PLATFORM)&&!this.#floor&&
+        !(hit.get_collider() instanceof CharacterBody2D))this.#rememberPlatform(hit)
     }
     return n
   }
   #snapFloor(wallAsFloor=false,checkOnly=false){
     if(this.#floor)return false
     const down=this.#up.times(-Math.max(this.#snap,this.#margin))
-    const {hit,travel}=this[bodyMotion](down,true,this.#margin,true,false)
+    const {hit,travel}=this[bodyMotion](down,true,this.#margin,true,false,undefined,true)
     if(!hit)return false
     const slope=hit.get_angle(this.#up)<=this.#angle+.01
     if(!slope&&!(wallAsFloor&&hit.get_angle(this.#up.times(-1))>this.#angle+.01))return false
     if(!checkOnly){
       this.#floor=true;this.#floorNormal=hit.get_normal()
+      if(typeof GDMINI_MOVING_PLATFORM==='undefined'||GDMINI_MOVING_PLATFORM)this.#rememberPlatform(hit)
       if(travel.length()>this.#margin)this.global_position=this.global_position.plus(project(travel,this.#up))
     }
     return true
@@ -189,14 +262,42 @@ export class CharacterBody2D extends PhysicsBody2D {
     if(!tree.inPhysics)throw Error('This profile requires movement in the physics phase')
     this.#previous=this.global_position
     const wasFloor=this.#floor,previousNormal=this.#floorNormal
+    let carry=zero
+    const platform=this.#platform
+    let exclude:object|undefined=platform
+    if(typeof GDMINI_MOVING_PLATFORM==='undefined'||GDMINI_MOVING_PLATFORM){
+      const layers=wasFloor?this.platform_floor_layers:this.#wall?this.platform_wall_layers:0
+      if(platform?.[alive]&&platform.is_inside_tree()&&(platform.collision_layer&layers)){
+        const provider=tree.services.motion as BodyQuery2D|undefined
+        carry=provider?.velocityFor?.(platform,this.global_position)??this.#platformVelocity
+      }else if((typeof GDMINI_TILE_SURFACES==='undefined'||GDMINI_TILE_SURFACES)&&this.#tile){
+        const {node,rid,layer,surface}=this.#tile
+        if(node[alive]&&node.is_inside_tree()&&(layer&layers)&&'has_body_rid' in node&&
+          typeof node.has_body_rid==='function'&&node.has_body_rid(rid)){
+          carry=surfaceVelocity(surface,this.global_position)
+          exclude=rid
+        }
+        this.#tile=undefined
+      }
+      this.#platform=undefined;this.#platformVelocity=zero
+    }
     this.#hits.length=0
     this.#last=this.#floorNormal=zero
     this.#floor=this.#ceiling=this.#wall=false
+    if((typeof GDMINI_MOVING_PLATFORM==='undefined'||GDMINI_MOVING_PLATFORM)&&!small(carry)){
+      const {hit}=this[bodyMotion](carry.times(tree.dt),false,this.#margin,true,false,exclude)
+      if(hit)this.#classify(hit)
+    }
     const motion=this.velocity.times(tree.dt)
     if(this.#motionMode===1)this.#floating(motion)
     else this.#grounded(motion,wasFloor,previousNormal)
     const delta=this.get_position_delta()
     this.#real=new Vector2(delta.x/f(tree.dt),delta.y/f(tree.dt))
+    if((typeof GDMINI_MOVING_PLATFORM==='undefined'||GDMINI_MOVING_PLATFORM)&&!this.#floor&&!this.#wall&&
+        this.platform_on_leave!==2&&!small(carry)){
+      if(this.platform_on_leave===1&&dot(carry,this.#up)<0)carry=slide(carry,this.#up)
+      this.velocity=this.velocity.plus(carry)
+    }
     return this.#hits.length>0
   }
   #floating(motion:Vector2){

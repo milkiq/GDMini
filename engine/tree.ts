@@ -1,6 +1,13 @@
 import {InputState,InputEventScreenTouch,InputEventScreenDrag,InputEventMouseButton,InputEventMouseMotion,InputEventKey,
+  InputEventJoypadMotion,InputEventJoypadButton,InputEventAction,copyMotion,type GameInputEvent,
   type Services,type PointerEvent2D,type InputEvent,type DigitalMap,type KeyModifiers} from './ports.js'
-import {GDObject,Signal,alive,defer,dispose} from './object.js'
+import {GDObject,Signal,alive,defer,dispose,translator,matchesClass,replaceSignalTarget} from './object.js'
+import {invokeGroupMember} from './group-actions.js'
+import {readField,missingField} from './indexed-property.js'
+import {ResourceParent} from './resource.js'
+declare const GDMINI_INDEXED_PROPERTY:boolean
+import {MultiplayerAPI} from './scene-multiplayer.js'
+declare const GDMINI_SCENE_MULTIPLAYER:boolean
 
 // Kept out of the dynamic property namespace exposed to game scripts.
 const state=Symbol('treeState')
@@ -9,14 +16,35 @@ export const afterReady=Symbol('afterReady')
 export const entered=Symbol('entered')
 export const visibilityMounted=Symbol('visibilityMounted')
 declare const GDMINI_VISIBILITY:boolean
+declare const GDMINI_TRANSLATION:boolean
+declare const GDMINI_INSTANCE_SCOPE:boolean
+export const translationChanged=/* @__PURE__ */Symbol('translationChanged')
 export const leaving=Symbol('leaving')
 export const internalStep=Symbol('internalStep')
+declare const GDMINI_AUDIO:boolean
+declare const GDMINI_TOUCH_BUTTON:boolean
+declare const GDMINI_COLLISION_DISABLE_MODE:boolean
+const processingListeners=typeof GDMINI_AUDIO==='undefined'||GDMINI_AUDIO||
+  typeof GDMINI_TOUCH_BUTTON==='undefined'||GDMINI_TOUCH_BUTTON||
+  typeof GDMINI_COLLISION_DISABLE_MODE==='undefined'||GDMINI_COLLISION_DISABLE_MODE
+export const processingChanged=/* @__PURE__ */Symbol('processingChanged')
+function notifyProcessing(tree:SceneTree){
+  const listeners=tree[processingChanged]
+  if(listeners)for(const fn of [...listeners])fn()
+}
 // Optional systems are attached by scene nodes. The core never imports a physics provider.
 export const physicsSystems=Symbol('physicsSystems')
 declare const GDMINI_PHYSICS:boolean
 export interface PhysicsSystem { readonly whilePaused?:boolean; flushQueries():void; step():void }
 declare const GDMINI_SCENE_TIMERS:boolean
 const timing=typeof GDMINI_SCENE_TIMERS==='undefined'||GDMINI_SCENE_TIMERS
+declare const GDMINI_NOTIFICATIONS:boolean
+declare const GDMINI_GROUP_ACTIONS:boolean
+const notifications=typeof GDMINI_NOTIFICATIONS==='undefined'||GDMINI_NOTIFICATIONS
+const groupActions=typeof GDMINI_GROUP_ACTIONS==='undefined'||GDMINI_GROUP_ACTIONS
+declare const GDMINI_NODE_REPLACE:boolean
+declare const GDMINI_TREE_SIGNALS:boolean
+const treeSignals=typeof GDMINI_TREE_SIGNALS==='undefined'||GDMINI_TREE_SIGNALS
 declare const GDMINI_NODE_GROUPS:boolean
 declare const GDMINI_NODE_DUPLICATE:boolean
 export const nodeGroups=typeof GDMINI_NODE_GROUPS==='undefined'||GDMINI_NODE_GROUPS
@@ -24,6 +52,8 @@ declare const GDMINI_INTERPOLATION:boolean
 export const interpolation=typeof GDMINI_INTERPOLATION==='undefined'||GDMINI_INTERPOLATION
 export const samplePose=Symbol('samplePose')
 declare const GDMINI_MOUSE_INPUT:boolean
+declare const GDMINI_WINDOW_INPUT:boolean
+declare const GDMINI_CURSOR_SHAPE:boolean
 declare const GDMINI_EVENT_ACTIONS:boolean
 declare const GDMINI_TOUCH_CONTROLS:boolean
 declare const GDMINI_PICKING:boolean
@@ -34,6 +64,7 @@ declare const GDMINI_VIEWPORTS:boolean
 export const nestedViewports=typeof GDMINI_VIEWPORTS==='undefined'||GDMINI_VIEWPORTS
 export const canvasViewport=Symbol('canvasViewport')
 export const viewportInput=Symbol('viewportInput')
+export const nativeInput=Symbol('nativeInput')
 const trackHandled=emitMouse||nestedViewports
 export function hasMounted(node:Node){return node[state].generation>0}
 export function childrenOf(node:Node):readonly Node[]{return node[state].children}
@@ -67,6 +98,9 @@ const unique=Symbol('unique'),invalidateGroups=Symbol('invalidateGroups')
 export const internalActive=Symbol('internalActive')
 type State={
   parent:Node|null, children:Node[], tree:SceneTree|null, last:SceneTree|null,
+  // Internal controls participate in lifecycle, drawing and picking. Public
+  // child indices and duplication normally cover only the middle segment.
+  internal?:number,front?:number,back?:number,
   queued:boolean, request:boolean, ready:boolean, blocked:number, generation:number,
   idle:boolean, physics:boolean, input:boolean, unhandled?:boolean,
   hasInternal:boolean, order:number, enteredStep:number, stepMask:number, subCanvases:number, viewport?:Services['viewport']
@@ -88,7 +122,46 @@ function matches(name:string,pattern:string){
 
 // Two optional bases keep group bookkeeping out of closed builds that do
 // not query ownership, relative paths or group membership.
-class PlainNode extends GDObject {name=''}
+const assignGeneratedName=/* @__PURE__ */ Symbol('assignGeneratedName')
+const compareOrder=/* @__PURE__ */ Symbol('compareOrder')
+let autoName=1
+function readableName(input:string,parent:Node,child:Node){
+  const used=new Set(parent[state].children.filter(n=>n!==child).map(n=>n.name))
+  if(!used.has(input))return input
+  const tail=/^(.*?)(\d+)$/.exec(input)
+  const stem=tail?tail[1]:input
+  let i=tail?Number(tail[2])+1:2
+  if(!Number.isSafeInteger(i))throw Error('Child name counter out of range')
+  let name:string
+  do{name=stem+String(i++).padStart(tail?.[2].length??0,'0')}while(used.has(name))
+  return name
+}
+function notifyScript(node:Node,code:number,reversed=false){
+  if(notifications&&'_notification' in node)node.notification(code,reversed)
+}
+export function effectiveMode(node:Node){
+  for(let n:Node|null=node;n;n=n.get_parent())if(n.process_mode)return n.process_mode
+  return 1
+}
+function processChanges(node:Node,previous:boolean,enabled:boolean){
+  const now=node.can_process(),active=effectiveMode(node)!==4
+  if(now!==previous)notifyScript(node,now?15:14)
+  if(enabled!==active)notifyScript(node,active?29:28)
+  for(const child of childrenOf(node))if(!child.process_mode)processChanges(child,previous,enabled)
+}
+function propagate(node:Node,visit:(target:Node)=>void,parentFirst:boolean){
+  const s=node[state]
+  s.blocked++
+  try{
+    if(parentFirst)visit(node)
+    for(const child of s.children)propagate(child,visit,parentFirst)
+    if(!parentFirst)visit(node)
+  }finally{s.blocked--}
+}
+class PlainNode extends GDObject {
+  name='';
+  [assignGeneratedName](name:string){this.name=name}
+}
 class IndexedNode extends GDObject {
   #owner:Node|null=null
   #members?:Set<string>
@@ -97,7 +170,20 @@ class IndexedNode extends GDObject {
   #names?:Map<string,Node>
   get name(){return this.#name}
   set name(value:string){
-    if(this.#name===value)return
+    if(!value)return
+    const node=this as unknown as Node
+    const parent=node[state]?.parent
+    value=value.replace(/[.:@/"%]/g,'_')
+    this[assignGeneratedName](parent?readableName(value,parent,node):value)
+    const tree=node[state]?.tree
+    if(notifications&&node[state])propagate(node,n=>notifyScript(n,23),true)
+    if(treeSignals&&tree){
+      node.renamed.emit()
+      tree.node_renamed.emit(node)
+      tree.tree_changed.emit()
+    }
+  }
+  [assignGeneratedName](value:string){
     this.#release();this.#name=value;this.#claim()
   }
   #claim(){
@@ -146,13 +232,32 @@ class IndexedNode extends GDObject {
   is_in_group(group:string){return this.#members?.has(group)??false}
   get_groups(){return this.#members?[...this.#members]:[]}
   has_node(path:string):boolean{return !!(this as unknown as Node).get_node_or_null(path)}
+  has_node_and_resource(path:string){return this.get_node_and_resource(path)[0]!=null}
+  get_node_and_resource(path:string):[Node|null,InstanceType<typeof ResourceParent>|null,string]{
+    if(typeof GDMINI_INDEXED_PROPERTY!=='undefined'&&!GDMINI_INDEXED_PROPERTY)throw Error('Node resource paths not linked')
+    const [target,...sub]=path.split(':')
+    const self=this as unknown as Node
+    const node=target?self.get_node_or_null(target):sub.length?self:null
+    if(!node)return [null,null,'']
+    if(sub[sub.length-1]==='')sub.pop()
+    let resource:InstanceType<typeof ResourceParent>|null=null
+    for(let i=0;i<sub.length;i++){
+      const next=readField(resource??node,sub[i])
+      if(next===missingField)return [null,resource,'']
+      if(!(next instanceof ResourceParent))return [node,resource,':'+sub.slice(i).join(':')]
+      resource=next
+    }
+    return [node,resource,'']
+  }
   is_ancestor_of(other:Node):boolean{
     for(let p=other.get_parent();p;p=p.get_parent())if(p===(this as unknown as Node))return true
     return false
   }
-  get_index(_includeInternal=false):number{
+  get_index(includeInternal=false):number{
     const self=this as unknown as Node
-    return self[state].parent?.[state].children.indexOf(self)??-1
+    const parent=self[state].parent?.[state]
+    if(!parent||!includeInternal&&self[state].internal)return -1
+    return parent.children.indexOf(self)-(includeInternal?0:parent.front??0)
   }
   move_child(child:Node,index:number,diagnostic:((detail:string)=>void)|undefined=undefined){
     const self=this as unknown as Node,s=self[state]
@@ -163,17 +268,24 @@ class IndexedNode extends GDObject {
       if(diagnostic){diagnostic(message);return}
       throw Error(message)
     }
-    if(index<0)index+=s.children.length
-    if(!Number.isInteger(index)||index<0||index>s.children.length){
+    const mode=child[state].internal,front=s.front??0,back=s.back??0
+    const base=mode===1?0:mode===2?s.children.length-back:front
+    const count=mode===1?front:mode===2?back:s.children.length-front-back
+    if(index<0)index+=count
+    if(!Number.isInteger(index)||index<0||index>count){
       if(diagnostic){diagnostic('Invalid new child index: '+index+'.');return}
       throw RangeError('Invalid child index')
     }
     // The public index exactly one beyond the final child means append.
-    if(index===s.children.length)index--
+    if(index===count)index--
+    index+=base
     if(s.children[index]===child)return
     s.children.splice(s.children.indexOf(child),1)
     s.children.splice(index,0,child)
+    if(treeSignals)s.tree?.tree_changed.emit()
     self[childOrderChanged]?.()
+    notifyScript(self,24)
+    if(treeSignals)self.child_order_changed.emit()
     if(typeof GDMINI_PHYSICS==='undefined'||GDMINI_PHYSICS)s.tree?.services.motion?.invalidateTopology?.()
     s.tree?.[invalidateOrder]()
     s.tree?.[invalidateGroups]()
@@ -186,6 +298,77 @@ class IndexedNode extends GDObject {
       if(match)return match
     }
     return null
+  }
+  replace_by(next:Node,keepGroups=false){
+    if(typeof GDMINI_NODE_REPLACE!=='undefined'&&!GDMINI_NODE_REPLACE)return
+    const node=this as unknown as Node,parent=node.get_parent()
+    if(!next||next===node||next.get_parent()||next.is_inside_tree()||!next[alive]||next.is_ancestor_of(node))return
+    const owner=node.owner,owned:Node[]=[],inherited:Node[]=[]
+    for(const child of node.get_children()){
+      propagate(child,n=>{
+        if(n.owner===node)owned.push(n)
+        else if(owner&&n.owner===owner)inherited.push(n)
+      },true)
+    }
+    if(keepGroups)for(const name of node.get_groups())next.add_to_group(name)
+    replaceSignalTarget(node,next)
+    if(parent){
+      const at=node.get_index()
+      parent.remove_child(node)
+      parent.add_child(next)
+      if(at>=0)parent.move_child(next,at)
+    }
+    node.replacing_by.emit(next)
+    for(const child of node.get_children()){
+      node.remove_child(child)
+      next.add_child(child)
+    }
+    next.owner=owner
+    for(const n of owned)if(next.is_ancestor_of(n))n.owner=next
+    for(const n of inherited)if(owner?.is_ancestor_of(n))n.owner=owner
+    next.scene_file_path=node.scene_file_path
+  }
+  propagate_call(method:string,args:unknown[]=[],parentFirst=false){
+    if(groupActions)propagate(this as unknown as Node,n=>invokeGroupMember(n,false,method,args),parentFirst)
+  }
+  propagate_notification(what:number){
+    if(notifications)propagate(this as unknown as Node,n=>notifyScript(n,what),true)
+  }
+  find_children(pattern:string,type='',recursive=true,owned=true){
+    const found:Node[]=[]
+    const visit=(parent:Node)=>{
+      for(const child of childrenOf(parent)){
+        if(owned&&!child.owner)continue
+        if((!pattern||matches(child.name,pattern))&&(!type||child[matchesClass](type)))found.push(child)
+        if(recursive)visit(child)
+      }
+    }
+    visit(this as unknown as Node)
+    return found
+  }
+  is_greater_than(other:Node):boolean{
+    const node=this as unknown as Node,tree=node[state].tree
+    return !!tree&&!!other&&tree===other[state].tree&&tree[compareOrder](node,other)
+  }
+  get_tree_string(){
+    const root=this as unknown as Node
+    let result=''
+    const visit=(node:Node,base:string)=>{
+      result+=(base||'.')+'\n'
+      for(const child of childrenOf(node))visit(child,(base?base+'/':'')+child.name)
+    }
+    visit(root,'')
+    return result
+  }
+  get_tree_string_pretty(){
+    let result=''
+    const visit=(node:Node,prefix:string,last:boolean)=>{
+      result+=prefix+(last?' ┖╴':' ┠╴')+node.name+'\n'
+      const children=childrenOf(node)
+      children.forEach((child,i)=>visit(child,prefix+(last?'   ':' ┃ '),i===children.length-1))
+    }
+    visit(this as unknown as Node,'',true)
+    return result
   }
   find_parent(pattern:string):Node|null{
     for(let p=(this as unknown as Node).get_parent();p;p=p.get_parent())if(matches(p.name,pattern))return p
@@ -287,18 +470,74 @@ class DuplicableNode extends NodeBase {
   }
 }
 const DuplicateBase=(typeof GDMINI_NODE_DUPLICATE==='undefined'||GDMINI_NODE_DUPLICATE?DuplicableNode:NodeBase) as typeof DuplicableNode
+function retranslate(node:Node){
+  node[translationChanged]?.()
+  notifyScript(node,2010)
+  for(const child of childrenOf(node))retranslate(child)
+}
+class LocalizedNode extends DuplicateBase {
+  #mode=0
+  get auto_translate_mode(){return this.#mode}
+  set auto_translate_mode(mode:number){
+    if(mode===this.#mode)return
+    if(mode!==0&&mode!==1&&mode!==2)throw RangeError('Invalid auto translate mode')
+    this.#mode=mode
+    retranslate(this as unknown as Node)
+  }
+  set_auto_translate_mode(mode:number){this.auto_translate_mode=mode}
+  get_auto_translate_mode(){return this.#mode}
+  can_auto_translate():boolean{
+    for(let n:Node|null=this as unknown as Node;n;n=n.get_parent()){
+      if(n.auto_translate_mode!==0)return n.auto_translate_mode===1
+    }
+    return true
+  }
+  atr(message:string,context='',service=this[translator]){
+    return this.can_auto_translate()?this.tr(message,context,service):message
+  }
+}
+const LocaleNodeBase=(typeof GDMINI_TRANSLATION==='undefined'||GDMINI_TRANSLATION?LocalizedNode:DuplicateBase) as typeof LocalizedNode
+class MultiplayerNode extends LocaleNodeBase {
+  #authority=1
+  get multiplayer(){return this.get_multiplayer()}
+  get_multiplayer():MultiplayerAPI|null{
+    const node=this as unknown as Node
+    return node[state].tree?.get_multiplayer(node.get_path())??null
+  }
+  set_multiplayer_authority(id:number,recursive=true){
+    this.#authority=id
+    if(recursive)for(const child of childrenOf(this as unknown as Node))child.set_multiplayer_authority(id)
+  }
+  get_multiplayer_authority(){return this.#authority}
+  is_multiplayer_authority(){return this.multiplayer?.get_unique_id()===this.#authority}
+}
+const NetworkNodeBase=(typeof GDMINI_SCENE_MULTIPLAYER==='undefined'||GDMINI_SCENE_MULTIPLAYER?
+  MultiplayerNode:LocaleNodeBase) as typeof MultiplayerNode
+const aboutToDelete=/* @__PURE__ */ new WeakSet<Node>()
+export function beforeDelete(node:Node){
+  if(notifications&&!aboutToDelete.has(node)){
+    aboutToDelete.add(node)
+    notifyScript(node,1,true)
+  }
+}
 function releaseDetached(n:Node){
   if(!n[alive])return
   const s=n[state]
   if(s.tree||s.parent)throw Error('Release requires a detached root')
+  beforeDelete(n)
   for(let i=s.children.length-1;i>=0;i--){
     const child=s.children[i]
+    beforeDelete(child)
+    notifyScript(child,19)
     child[state].parent=null;releaseDetached(child)
   }
-  s.children.length=0;s.subCanvases=0;s.last=null;n[dispose]()
+  s.children.length=0;s.subCanvases=0;s.last=null
+  notifyScript(n,3,true)
+  n[dispose]()
 }
 
-export class Node extends DuplicateBase {
+export class Node extends NetworkNodeBase {
+  [translationChanged]?():void
   [visibilityMounted]?():void
   [childOrderChanged]?():void
   [samplePose]?(phase:'reset'|'tick'|'pause'):void
@@ -307,6 +546,14 @@ export class Node extends DuplicateBase {
     request:true,ready:false,blocked:0,generation:0,idle:false,physics:false,input:false,
     hasInternal:false,order:0,enteredStep:0,stepMask:0,subCanvases:0}
   scene_file_path=''
+  get_scene_file_path(){return this.scene_file_path}
+  set_scene_file_path(path:string){this.scene_file_path=path}
+  get_name(){return this.name}
+  set_name(value:string){this.name=value}
+  get_process_priority(){return this.process_priority}
+  set_process_priority(priority:number){this.process_priority=priority}
+  get_physics_process_priority(){return this.process_physics_priority}
+  set_physics_process_priority(priority:number){this.process_physics_priority=priority}
   #priority=0
   #physicsPriority=0
   get process_priority(){return this.#priority}
@@ -327,9 +574,13 @@ export class Node extends DuplicateBase {
     if(!Number.isInteger(value)||value<0||value>4)throw RangeError('Invalid Node process mode')
     if(this.#mode===value)return
     const prev=this.#mode
-    this.#mode=value
     const tree=this[state].tree
+    const previous=notifications&&tree?this.can_process():false
+    const enabled=notifications&&tree?effectiveMode(this)!==4:false
+    this.#mode=value
     if(tree&&(prev!==0)!==(value!==0))tree[adjustProcessMode](value!==0?1:-1)
+    if(notifications&&tree)processChanges(this,previous,enabled)
+    if(processingListeners&&tree)notifyProcessing(tree)
   }
   set_process_mode(value:number){this.process_mode=value}
   get_process_mode(){return this.process_mode}
@@ -346,6 +597,9 @@ export class Node extends DuplicateBase {
       default:return !tree.paused
     }
   }
+  readonly replacing_by=(typeof GDMINI_NODE_REPLACE==='undefined'||GDMINI_NODE_REPLACE)?new Signal<[Node]>(this):undefined!
+  readonly renamed=treeSignals?new Signal(this):undefined!
+  readonly child_order_changed=treeSignals?new Signal(this):undefined!
   readonly ready=new Signal(this)
   readonly tree_entered=new Signal(this)
   readonly tree_exiting=new Signal(this)
@@ -353,11 +607,18 @@ export class Node extends DuplicateBase {
   readonly child_entered_tree=new Signal<[Node]>(this)
   readonly child_exiting_tree=new Signal<[Node]>(this)
   get_parent(){return this[state].parent}
-  get_children(_includeInternal=false){return [...this[state].children]}
-  get_child_count(){return this[state].children.length}
-  get_child(i:number):Node|null{
-    const a=this[state].children
-    return a[i<0?a.length+i:i]??null
+  get_children(includeInternal=false){
+    const {children,front=0,back=0}=this[state]
+    return includeInternal?[...children]:children.slice(front,children.length-back)
+  }
+  get_child_count(includeInternal=false){
+    const s=this[state]
+    return s.children.length-(includeInternal?0:(s.front??0)+(s.back??0))
+  }
+  get_child(i:number,includeInternal=false):Node|null{
+    const s=this[state],count=this.get_child_count(includeInternal)
+    if(i<0)i+=count
+    return i<0||i>=count?null:s.children[i+(includeInternal?0:s.front??0)]??null
   }
   get_tree(){const t=this[state].tree;if(!t)throw Error('Outside SceneTree');return t}
   get_viewport():Node|null{
@@ -400,39 +661,55 @@ export class Node extends DuplicateBase {
     s.tree?.[syncNodeLists](this)
   }
   add_child(child:Node,force_readable_name=false,internal=0){
-    if(internal!==0)throw Error('Internal children are unsupported')
+    if(internal!==0&&internal!==1&&internal!==2)throw RangeError('Invalid internal child mode')
     const s=this[state],c=child[state]
     for(let p:Node|null=this;p;p=p.get_parent())if(p===child)throw Error('Node cycle')
     if(s.blocked||c.parent||c.tree||!child[alive]||!this[alive])throw Error('Invalid node ownership')
-    if(child.name&&s.children.some(n=>n.name===child.name)){
-      // Never alias two live instance paths. Godot's non-readable suffixes
-      // are session-local, so callers must not persist generated names.
-      const used=new Set(s.children.map(n=>n.name))
-      const match=/^(.*?)(\d+)$/.exec(child.name)
-      const stem=match?match[1]:child.name
-      let i=force_readable_name&&match?Number(match[2])+1:2
-      if(!Number.isSafeInteger(i))throw Error('Child name counter out of range')
-      do{child.name=force_readable_name?stem+i:'@'+stem+'@'+i;i++}while(used.has(child.name))
+    if(!child.name||s.children.some(n=>n.name===child.name)){
+      // Generated names, like Godot's, are process-local. They bypass the
+      // user-facing validation which reserves @ for internal node names.
+      const type=typeof child.get_class==='function'?child.get_class():'Node'
+      if(force_readable_name)child[assignGeneratedName](readableName(child.name||type,this,child))
+      else{
+        let generated:string
+        do{generated='@'+type+'@'+(++autoName)}while(s.children.some(n=>n.name===generated))
+        child[assignGeneratedName](generated)
+      }
     }
     c.parent=this
-    s.children.push(child)
+    if(internal===1){
+      c.internal=1
+      const at=s.front??0
+      s.children.splice(at,0,child)
+      s.front=at+1
+    }else if(internal===2){
+      c.internal=2
+      s.back=(s.back??0)+1
+      s.children.push(child)
+    }else if(s.back)s.children.splice(s.children.length-s.back,0,child)
+    else s.children.push(child)
     const subAdd=c.subCanvases+(canvasViewport in child||subCanvasMarker in child?1:0)
     if(subAdd)for(let p:Node|null=this;p;p=p[state].parent)p[state].subCanvases+=subAdd
+    notifyScript(child,18)
     this[childOrderChanged]?.()
     if(s.tree)s.tree.attach(child)
+    notifyScript(this,24)
+    if(treeSignals)this.child_order_changed.emit()
   }
   add_sibling(sibling:Node,force_readable_name=false){
     const parent=this[state].parent
     if(!parent)throw Error('Cannot add sibling to a node without a parent')
-    const idx=parent[state].children.indexOf(this)
-    parent.add_child(sibling,force_readable_name)
-    if(idx>=0&&idx+1<parent[state].children.length-1){
+    const s=parent[state],mode=this[state].internal??0
+    const idx=s.children.indexOf(this)-(mode===1?0:mode===2?s.children.length-(s.back??0):s.front??0)
+    const count=mode===1?(s.front??0):mode===2?(s.back??0):parent.get_child_count()
+    parent.add_child(sibling,force_readable_name,mode)
+    if(idx>=0&&idx+1<count){
       parent.move_child(sibling,idx+1)
     }
   }
   get_process_delta_time():number{
     const tree=this[state].tree??this[state].last
-    return tree?tree.processDelta||(1/60):(1/60)
+    return tree?.processDelta??(1/60)
   }
   get_physics_process_delta_time():number{
     const tree=this[state].tree??this[state].last
@@ -444,17 +721,24 @@ export class Node extends DuplicateBase {
     const tree=s.tree
     s.blocked++
     try {if(tree)tree.detach(child)} finally {s.blocked--}
+    notifyScript(child,19)
     s.children.splice(s.children.indexOf(child),1)
+    if(child[state].internal===1)s.front=(s.front??0)-1
+    if(child[state].internal===2)s.back=(s.back??0)-1
+    child[state].internal=undefined
     child[state].parent=null
     const subRem=child[state].subCanvases+(canvasViewport in child||subCanvasMarker in child?1:0)
     if(subRem)for(let p:Node|null=this;p;p=p[state].parent)p[state].subCanvases-=subRem
     this[childOrderChanged]?.()
+    notifyScript(this,24)
+    if(treeSignals)this.child_order_changed.emit()
     if(tree)tree.afterExit(child)
     else if(nodeGroups)releaseOwnership(child)
   }
   get_node_or_null(path:string):Node|null{
     if(!path)return null
-    if(path.includes(':'))throw Error('Unsupported node path')
+    const sub=path.indexOf(':')
+    if(sub>=0)path=path.slice(0,sub)
     let n:Node|null=this
     if(path.startsWith('/')){
       n=this[state].tree?.root??null
@@ -474,7 +758,14 @@ export class Node extends DuplicateBase {
     if(!n)throw Error('Unresolved node '+path)
     return n
   }
-  free(){releaseDetached(this)}
+  free(){
+    const parent=this.get_parent()
+    if(parent){
+      beforeDelete(this)
+      parent.remove_child(this)
+    }
+    releaseDetached(this)
+  }
   queue_free(){
     const s=this[state]
     if(!s.queued){
@@ -496,6 +787,7 @@ export class Node extends DuplicateBase {
   update_configuration_warnings(){}
   _get_configuration_warnings():string[]{return []}
   _input(_event:InputEvent):void{}
+  [nativeInput]?(_event:InputEvent):void
   _unhandled_input(_event:InputEvent):void{}
   _physics_process(_delta:number):void{}
   _process(_delta:number):void{}
@@ -505,7 +797,7 @@ export class Node extends DuplicateBase {
     t.defer(action)
   }
   [internalActive](_physics:boolean):boolean{return false}
-  [internalStep](_physics:boolean,_delta:number):void{}
+  [internalStep](_physics:boolean,_delta:number,_unscaled?:number):void{}
 }
 
 // A SceneTreeTimer is a RefCounted time source. Godot 4.8 clamps reads of
@@ -534,6 +826,7 @@ function releaseOwnership(node:Node){
   if(node.owner&&!node.owner.is_ancestor_of(node))node.owner=null
   for(const child of node[state].children)releaseOwnership(child)
 }
+const flushUniqueCalls=/* @__PURE__ */ Symbol('flushUniqueCalls')
 class IndexedTree extends GDObject {
   #groups?:Map<string,Node[]>
   [invalidateGroups](){this.#groups?.clear()}
@@ -558,7 +851,49 @@ class IndexedTree extends GDObject {
   get_node_count_in_group(name:string):number{return this.#group(name).length}
   has_group(name:string):boolean{return this.#group(name).length!==0}
 }
-const GroupBase=(typeof GDMINI_NODE_GROUPS==='undefined'||GDMINI_NODE_GROUPS?IndexedTree:GDObject) as typeof IndexedTree
+class ActionTree extends IndexedTree {
+  #uniqueCalls?:Map<string,()=>void>
+  [flushUniqueCalls](){
+    const calls=this.#uniqueCalls
+    if(!calls)return
+    this.#uniqueCalls=undefined
+    for(const call of calls.values())call()
+  }
+  #each(flags:number,group:string,apply:(node:Node)=>void){
+    const tree=this as unknown as SceneTree
+    const list=this.get_nodes_in_group(group)
+    if(flags&1)list.reverse()
+    for(const node of list){
+      if(!node[alive]||node[state].tree!==tree)continue
+      if(flags&2)tree.defer(()=>{if(node[alive])apply(node)})
+      else apply(node)
+    }
+  }
+  call_group(group:string,method:string,...args:unknown[]){this.call_group_flags(0,group,method,...args)}
+  call_group_flags(flags:number,group:string,method:string,...args:unknown[]){
+    if(!groupActions||!this.has_group(group))return
+    if((flags&6)===6){
+      // The first invocation wins, including its arguments. Unique calls
+      // resolve membership again when the current process phase finishes.
+      const key=JSON.stringify([group,method])
+      this.#uniqueCalls??=new Map()
+      if(!this.#uniqueCalls.has(key))this.#uniqueCalls.set(key,()=>this.call_group(group,method,...args))
+      return
+    }
+    this.#each(flags,group,n=>invokeGroupMember(n,false,method,args))
+  }
+  set_group(group:string,key:string,value:unknown){this.set_group_flags(0,group,key,value)}
+  set_group_flags(flags:number,group:string,key:string,value:unknown){
+    if(groupActions)this.#each(flags,group,n=>invokeGroupMember(n,true,key,[value]))
+  }
+  notify_group(group:string,what:number){this.notify_group_flags(0,group,what)}
+  notify_group_flags(flags:number,group:string,what:number){
+    if(notifications)this.#each(flags,group,n=>notifyScript(n,what))
+  }
+}
+const GroupBase=(typeof GDMINI_GROUP_ACTIONS==='undefined'||GDMINI_GROUP_ACTIONS||
+  typeof GDMINI_NOTIFICATIONS==='undefined'||GDMINI_NOTIFICATIONS?ActionTree:
+  typeof GDMINI_NODE_GROUPS==='undefined'||GDMINI_NODE_GROUPS?IndexedTree:GDObject) as typeof ActionTree
 const poseClients=Symbol('poseClients')
 class InterpolatedTree extends GroupBase {
   readonly [poseClients]=new Set<Node>()
@@ -574,7 +909,48 @@ class InterpolatedTree extends GroupBase {
   is_physics_interpolation_enabled(){return this.physics_interpolation}
 }
 const TreeBase=(typeof GDMINI_INTERPOLATION==='undefined'||GDMINI_INTERPOLATION?InterpolatedTree:GroupBase) as typeof InterpolatedTree
-export class SceneTree extends TreeBase {
+class MultiplayerTree extends TreeBase {
+  multiplayer_poll=true
+  #default?:MultiplayerAPI
+  #overrides=new Map<string,MultiplayerAPI>()
+  set_multiplayer_poll_enabled(enable:boolean){this.multiplayer_poll=enable}
+  is_multiplayer_poll_enabled(){return this.multiplayer_poll}
+  get_multiplayer(path=''):MultiplayerAPI{
+    if(path)for(const [root,api] of this.#overrides)
+      if(path===root||path.startsWith(root+'/'))return api
+    if(!this.#default)this.set_multiplayer(MultiplayerAPI.create_default_interface())
+    return this.#default!
+  }
+  set_multiplayer(api:MultiplayerAPI|null,path=''){
+    if(api!=null&&!(api instanceof MultiplayerAPI))return
+    if(!path){
+      if(!api)return
+      const root='/'+((this as unknown as SceneTree).root?.name||'root')
+      this.#default?.object_configuration_remove(null,root)
+      this.#default=api
+      api.object_configuration_add(null,root)
+      return
+    }
+    if(!path.startsWith('/'))return
+    const old=this.#overrides.get(path)
+    if(old)old.object_configuration_remove(null,path)
+    else if(api)for(const parent of this.#overrides.keys())if(path.startsWith(parent+'/'))return
+    if(api){
+      this.#overrides.set(path,api)
+      api.object_configuration_add(null,path)
+    }else this.#overrides.delete(path)
+  }
+  protected pollMultiplayer(){
+    if(!this.multiplayer_poll)return
+    this.#default?.poll()
+    if(this.#overrides.size)for(const [path,api] of [...this.#overrides])
+      if(this.#overrides.get(path)===api)api.poll()
+  }
+}
+const NetworkTreeBase=(typeof GDMINI_SCENE_MULTIPLAYER==='undefined'||GDMINI_SCENE_MULTIPLAYER?
+  MultiplayerTree:TreeBase) as typeof MultiplayerTree
+export class SceneTree extends NetworkTreeBase {
+  declare [processingChanged]?:Set<()=>void>
   readonly dt:number
   readonly input:InputState
   #viewport:Services['viewport']
@@ -585,6 +961,10 @@ export class SceneTree extends TreeBase {
     this[invalidateOrder]()
   }
   readonly [physicsSystems]=new Set<PhysicsSystem>()
+  readonly tree_changed=treeSignals?new Signal(this):undefined!
+  readonly node_added=treeSignals?new Signal<[Node]>(this):undefined!
+  readonly node_removed=treeSignals?new Signal<[Node]>(this):undefined!
+  readonly node_renamed=treeSignals?new Signal<[Node]>(this):undefined!
   readonly physics_frame=new Signal(this)
   readonly process_frame=new Signal(this)
   #timers?:Set<SceneTreeTimer>
@@ -630,6 +1010,7 @@ export class SceneTree extends TreeBase {
     this.#orderDirty=true
     this.#idleList=this.#physicsList=this.#inputList=this.#unhandledList=this.#colliderList=this.#tileFieldList=null
   }
+  [compareOrder](a:Node,b:Node){this.#ensureOrder();return a[state].order>b[state].order}
   #ensureOrder(){
     if(!this.#orderDirty)return
     this.#orderDirty=false
@@ -690,6 +1071,11 @@ export class SceneTree extends TreeBase {
   set paused(value:boolean){
     if(this.#paused===value)return
     this.#paused=value
+    if(notifications&&this.#root)propagate(this.#root,node=>{
+      const mode=effectiveMode(node)
+      if(mode!==3&&mode!==4)notifyScript(node,node.can_process()?15:14)
+    },true)
+    if(processingListeners)notifyProcessing(this)
     if(interpolation&&value&&this.physics_interpolation)
       for(const n of this[poseClients])if(!n.can_process())n[samplePose]!('pause')
   }
@@ -698,19 +1084,33 @@ export class SceneTree extends TreeBase {
   #messages:(()=>void)[]=[]
   #phase:'idle'|'physics'|'process'|'deleting'='idle'
   ticks=0
-  #processDelta=0
+  #processDelta=1/60
   physicsDelta:number
   get processDelta(){return this.#processDelta}
   constructor(hz=60,readonly services:Services={}){
     super()
     if(!Number.isInteger(hz)||hz<=0)throw Error('Invalid physics tick rate')
     this.dt=1/hz;this.input=services.input??new InputState();this.#viewport=services.viewport
+    if((typeof GDMINI_TRANSLATION==='undefined'||GDMINI_TRANSLATION)&&services.translation)
+      services.translation.onChanged=()=>{if(this.#root)retranslate(this.#root)}
+    if(typeof GDMINI_EVENT_ACTIONS==='undefined'||GDMINI_EVENT_ACTIONS)this.input.inject=event=>this.inputEvent(event)
+    if(emitMouse||typeof GDMINI_CURSOR_SHAPE!=='undefined'&&GDMINI_CURSOR_SHAPE)this.input.pointing=services
+    if(emitMouse&&this.#viewport)this.#viewport.emulatesTouch=()=>!!services.emulateTouchFromMouse
     this.physicsDelta=this.dt
+    services.timing?.attachMainLoop?.(this)
     if(this.#viewport)this.input.vibration=ms=>this.#viewport?.display?.vibrate?.(ms)
     if(interpolation)this.physics_interpolation=services.physicsInterpolation??false
   }
   get root(){return this.#root}
   get_root(){return this.#root}
+  #nodeCount=0
+  get_node_count(){return this.#nodeCount}
+  get_frame(){return this.ticks}
+  quitRequested=false
+  exitCode=0
+  quit(exitCode=0){this.exitCode=exitCode;this.quitRequested=true}
+  get_processed_tweens(){return this.services.tweens?.getProcessed?.()??[]}
+  queue_delete(node:Node){if(node instanceof Node&&node[alive])this.enqueue(node)}
   get inPhysics(){return this.#phase==='physics'}
   mount(root:Node){
     if(this.#root||root.get_parent()||!root[alive]||root.is_inside_tree())throw Error('Invalid scene root')
@@ -724,6 +1124,13 @@ export class SceneTree extends TreeBase {
       const s=n[state]
       if(s.tree)return
       s.tree=s.last=this;s.generation++;s.enteredStep=activeStep
+      // Also index IDs returned indirectly by space queries and collisions.
+      if(typeof GDMINI_INSTANCE_SCOPE==='undefined'||GDMINI_INSTANCE_SCOPE)this.services.instances?.remember(n)
+      if(typeof GDMINI_TRANSLATION==='undefined'||GDMINI_TRANSLATION){
+        const changed=n[translator]!==this.services.translation
+        n[translator]=this.services.translation
+        if(changed||n[translator])n[translationChanged]?.()
+      }
       s.hasInternal=n[internalActive]!==Node.prototype[internalActive]
       if(n.process_mode!==0)this.#customProcessModes++
       if(colliderMarker in n){this.#colliderSet.add(n);this.#colliderList=null}
@@ -741,10 +1148,13 @@ export class SceneTree extends TreeBase {
           if(n.is_physics_interpolated_and_enabled())n[samplePose]('reset')
         }
       }
+      this.#nodeCount++
       n[entered]()
       if(typeof GDMINI_VISIBILITY==='undefined'||GDMINI_VISIBILITY)n[visibilityMounted]?.()
+      notifyScript(n,10)
       n._enter_tree()
       n.tree_entered.emit()
+      if(treeSignals)this.node_added.emit(n)
       s.parent?.child_entered_tree.emit(n)
       s.blocked++
       try{for(const child of s.children)enter(child)}finally{s.blocked--}
@@ -755,6 +1165,8 @@ export class SceneTree extends TreeBase {
       s.ready=true
       s.blocked++
       try{for(const child of s.children)ready(child)}finally{s.blocked--}
+      notifyScript(n,2010)
+      notifyScript(n,27)
       if(s.request){
         s.request=false
         if(n._input!==Node.prototype._input)s.input=true
@@ -762,17 +1174,21 @@ export class SceneTree extends TreeBase {
         if(n._process!==Node.prototype._process)s.idle=true
         if(n._physics_process!==Node.prototype._physics_process)s.physics=true
         this[syncNodeLists](n)
-        n[beforeReady]();n._ready();n[afterReady]();n.ready.emit()
+        n[beforeReady]();n._ready();n[afterReady]();notifyScript(n,13);n.ready.emit()
       }
     }
     enter(node)
     if(!node.get_parent()||node.get_parent()!.is_node_ready())ready(node)
+    if(treeSignals)this.tree_changed.emit()
   }
   detach(n:Node){
     const s=n[state]
     s.blocked++
     try{for(let i=s.children.length-1;i>=0;i--)this.detach(s.children[i])}finally{s.blocked--}
     n._exit_tree();n.tree_exiting.emit()
+    notifyScript(n,11,true)
+    this.#nodeCount--
+    if(treeSignals)this.node_removed.emit(n)
     s.parent?.child_exiting_tree.emit(n)
     n[leaving]()
     if(interpolation)this[poseClients].delete(n)
@@ -786,6 +1202,7 @@ export class SceneTree extends TreeBase {
     if(this.#tileFieldSet.delete(n))this.#tileFieldList=null
     const ownView=(n as Node&{[canvasViewport]?:Services['viewport']})[canvasViewport]
     if(ownView&&this.#viewOwners.get(ownView)===n)this.#viewOwners.delete(ownView)
+    if(treeSignals)this.tree_changed.emit()
     s.tree=null;s.ready=false;s.generation++
     this[invalidateOrder]()
     if(nodeGroups)this[invalidateGroups]()
@@ -844,6 +1261,7 @@ export class SceneTree extends TreeBase {
     this.#phase='deleting'
     for(const n of this.#deletions){
       if(!n[alive])continue
+      beforeDelete(n)
       if(this.#root===n){this.detach(n);this.#root=null;this.afterExit(n)}
       else n.get_parent()?.remove_child(n)
       this.releaseSubtree(n)
@@ -851,6 +1269,7 @@ export class SceneTree extends TreeBase {
     this.#deletions.clear()
   }
   #step(physics:boolean,seconds:number,unscaled:number){
+    if(this.quitRequested)return
     if(this.#phase!=='idle')throw Error('Reentrant scene step')
     if(!Number.isFinite(seconds+unscaled)||seconds<0||unscaled<0)throw Error('Invalid delta')
     if(physics)this.physicsDelta=seconds
@@ -869,7 +1288,10 @@ export class SceneTree extends TreeBase {
         this.ticks++;this.physics_frame.emit()
         if(picking)this.services.picking?.step(this.#root)
       }
-      else {this.process_frame.emit();this.#drain();this.viewport?.flushTransforms()}
+      else {
+        if(typeof GDMINI_SCENE_MULTIPLAYER==='undefined'||GDMINI_SCENE_MULTIPLAYER)this.pollMultiplayer()
+        this.process_frame.emit();this.#drain();this.viewport?.flushTransforms()
+      }
       const stepId=++this.#stepSerial
       let group=physics?this.#physicsList:this.#idleList
       if(!group){
@@ -888,11 +1310,13 @@ export class SceneTree extends TreeBase {
         const n=group[i],s=n[state],mask=s.stepMask
         if(!mask||s.tree!==this||s.enteredStep===stepId)continue
         if(timing&&!n.can_process())continue
-        if((mask&2)&&n[internalActive](physics))n[internalStep](physics,seconds)
+        if((mask&2)&&n[internalActive](physics))n[internalStep](physics,seconds,unscaled)
         if((physics?s.physics:s.idle)&&s.tree===this&&s.enteredStep!==stepId){
           if(physics)n._physics_process(seconds);else n._process(seconds)
+          notifyScript(n,physics?16:17)
         }
       }
+      if(groupActions)this[flushUniqueCalls]()
       this.#drain()
       if(!physics)this.finishProcess()
       if(timing)this.#advanceTimers(physics,seconds,unscaled)
@@ -909,10 +1333,24 @@ export class SceneTree extends TreeBase {
     } finally {this.input.endStep(physics);this.#phase='idle'}
   }
   #mouseTouch?:number
-  inputEvent(source:PointerEvent2D|InputEventKey,viewport=this.viewport,virtual=false){
+  inputEvent(source:GameInputEvent,viewport=this.viewport,virtual=false){
+    if((typeof GDMINI_EVENT_ACTIONS==='undefined'||GDMINI_EVENT_ACTIONS)&&source instanceof InputEventAction){
+      this.input.actionEvent?.(source)
+      this.#dispatch(source,viewport)
+      return
+    }
+    if((typeof GDMINI_EVENT_ACTIONS==='undefined'||GDMINI_EVENT_ACTIONS)&&
+        (source instanceof InputEventJoypadButton||source instanceof InputEventJoypadMotion)){
+      const input=this.input as InputState&{joyButton?(id:number,button:number,down:boolean,e:InputEvent):void;
+        joyMotion?(id:number,axis:number,value:number,e:InputEvent):void}
+      if(source instanceof InputEventJoypadButton)input.joyButton?.(source.device,source.button_index,source.pressed,source)
+      else input.joyMotion?.(source.device,source.axis,source.axis_value,source)
+      this.#dispatch(source,viewport)
+      return
+    }
     if((typeof GDMINI_EVENT_ACTIONS==='undefined'||GDMINI_EVENT_ACTIONS)&&source instanceof InputEventKey){
-      const action=this.input as InputState&{key?(physical:number,logical:number,down:boolean,modifiers:KeyModifiers,virtual?:boolean):void}
-      if(!source.echo)action.key?.(source.physical_keycode,source.keycode,source.pressed,source.modifiers,virtual)
+      const action=this.input as InputState&{key?(physical:number,logical:number,down:boolean,modifiers:KeyModifiers,virtual:boolean,e:InputEventKey):void}
+      if(!source.echo)action.key?.(source.physical_keycode,source.keycode,source.pressed,source.modifiers,virtual,source)
       this.#dispatch(source,viewport)
       return
     }
@@ -929,31 +1367,48 @@ export class SceneTree extends TreeBase {
       // Keep every original contact intact for GUI capture and activation.
       const s=this.services,p=event.position
       if(s.emulateMouseFromTouch&&event instanceof InputEventScreenTouch){
-        const primary=event.pressed?this.#mouseTouch===undefined:event.index===this.#mouseTouch
+        const primary=event.is_pressed()?this.#mouseTouch===undefined:event.index===this.#mouseTouch
         if(primary){
-          this.#mouseTouch=event.pressed?event.index:undefined
-          this.#dispatch(new InputEventMouseButton(p,1,event.pressed,event.canceled,true),viewport)
+          this.#mouseTouch=event.is_pressed()?event.index:undefined
+          const mouse=new InputEventMouseButton(p,1,event.is_pressed(),event.canceled,true)
+          mouse.double_click=event.double_tap
+          mouse.window_id=event.window_id
+          this.#dispatch(mouse,viewport)
         }
       }else if(s.emulateMouseFromTouch&&event instanceof InputEventScreenDrag&&event.index===this.#mouseTouch){
-        this.#dispatch(new InputEventMouseMotion(p,event.relative,1,true),viewport)
+        this.#dispatch(copyMotion(event,new InputEventMouseMotion(p,event.relative,1,true)),viewport)
       }else if(s.emulateTouchFromMouse&&event instanceof InputEventMouseButton&&event.button_index===1){
-        this.#dispatch(new InputEventScreenTouch(p,0,event.pressed,event.canceled,true),viewport)
+        const touch=new InputEventScreenTouch(p,0,event.is_pressed(),event.canceled,true,event.double_click)
+        touch.window_id=event.window_id
+        this.#dispatch(touch,viewport)
       }else if(s.emulateTouchFromMouse&&event instanceof InputEventMouseMotion&&(event.button_mask&1)){
-        this.#dispatch(new InputEventScreenDrag(p,0,event.relative,true),viewport)
+        this.#dispatch(copyMotion(event,new InputEventScreenDrag(p,0,event.relative,true)),viewport)
       }
     }
     this.#dispatch(event,viewport)
   }
-  #dispatch(event:PointerEvent2D|InputEventKey,viewport=this.viewport,virtual=false){
+  #dispatch(event:GameInputEvent,viewport=this.viewport,virtual=false){
+    const source=(typeof GDMINI_WINDOW_INPUT==='undefined'||GDMINI_WINDOW_INPUT)&&viewport&&'position' in event&&
+      (viewport.windowInput||event instanceof InputEventMouseButton)?viewport.windowSource(event):event
     if((typeof GDMINI_MOUSE_INPUT==='undefined'||GDMINI_MOUSE_INPUT)&&event instanceof InputEventMouseButton){
-      const action=this.input as InputState&{button?(button:number,down:boolean,modifiers:KeyModifiers,emulated:boolean,virtual?:boolean):void}
-      action.button?.(event.button_index,event.is_pressed(),event.modifiers,event.emulated,virtual)
+      const action=this.input as InputState&{button?(button:number,down:boolean,modifiers:KeyModifiers,emulated:boolean,virtual:boolean,e:InputEventMouseButton):void}
+      action.button?.(event.button_index,event.is_pressed(),event.modifiers,event.emulated,virtual,source as InputEventMouseButton)
+      if(viewport){
+        const bit=1<<(event.button_index-1)
+        viewport.mouseButtonMask=event.is_pressed()?viewport.mouseButtonMask|bit:viewport.mouseButtonMask&~bit
+      }
+    }
+    if(emitMouse&&event instanceof InputEventMouseMotion)this.input.motion?.(event)
+    if(nestedViewports&&event.device!==-2&&viewport?.windowInput){
+      if(typeof GDMINI_EVENT_ACTIONS==='undefined'||GDMINI_EVENT_ACTIONS)
+        source.actionMap=(this.input as InputState&{map?:DigitalMap}).map
+      viewport.windowInput(source)
     }
     this[viewportInput](event,viewport)
   }
   // Forwarded events enter at the viewport boundary. Emulation and physical
   // button state have already been processed once for the whole tree.
-  [viewportInput](event:PointerEvent2D|InputEventKey,viewport:Services['viewport']){
+  [viewportInput](event:GameInputEvent,viewport:Services['viewport']){
     if(typeof GDMINI_EVENT_ACTIONS==='undefined'||GDMINI_EVENT_ACTIONS)
       event.actionMap=(this.input as InputState&{map?:DigitalMap}).map
     if(trackHandled&&viewport){
@@ -972,14 +1427,24 @@ export class SceneTree extends TreeBase {
       for(let i=list.length-1;i>=0;i--){
         if(trackHandled&&viewport?.is_input_handled())return
         const n=list[i],s=n[state]
-        if(s.tree!==this||(timing&&!n.can_process())||(nestedViewports&&nodeViewport(n)!==viewport))continue
+        if(s.tree!==this||((timing||typeof GDMINI_TOUCH_BUTTON==='undefined'||GDMINI_TOUCH_BUTTON)&&!n.can_process())||
+           (nestedViewports&&nodeViewport(n)!==viewport))continue
         if(emitMouse&&unhandled){
           if(s.unhandled===true)n._unhandled_input(event)
-        }else if(s.input)n._input(event)
+        }else if(s.input){
+          if(event.device!==-2)n._input(event)
+          if((typeof GDMINI_TOUCH_BUTTON==='undefined'||GDMINI_TOUCH_BUTTON)&&s.tree===this&&!viewport?.is_input_handled())
+            n[nativeInput]?.(event)
+        }
       }
     }
     if(this.#root)dispatchList(false)
     if(!viewport)return
+    if((typeof GDMINI_EVENT_ACTIONS==='undefined'||GDMINI_EVENT_ACTIONS)&&
+        (event instanceof InputEventJoypadMotion||event instanceof InputEventJoypadButton||event instanceof InputEventAction)){
+      if(!viewport.is_input_handled()&&this.#root)dispatchList(true)
+      return
+    }
     if(!trackHandled){viewport.guiInput?.(event as PointerEvent2D);return}
     if((typeof GDMINI_EVENT_ACTIONS==='undefined'||GDMINI_EVENT_ACTIONS)&&event instanceof InputEventKey){
       if(!viewport.is_input_handled()&&viewport.guiKey?.(event))viewport.set_input_as_handled()

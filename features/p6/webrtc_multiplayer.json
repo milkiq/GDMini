@@ -1,0 +1,11 @@
+{
+  "id":"webrtc_multiplayer",
+  "depends":["multiplayer_peer","webrtc"],
+  "types":{
+    "WebRTCMultiplayerPeer":{
+      "constructible":true,
+      "methods":"create_server create_client create_mesh add_peer remove_peer has_peer get_peer get_peers"
+    }
+  },
+  "limits":["Negotiated WebRTC data channels with Godot 4.8 IDs, transfer modes and explicit application-provided peer IDs. Each peer needs an application-negotiated connection."]
+}

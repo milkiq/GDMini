@@ -1,0 +1,7 @@
+{
+  "id":"resource_changed",
+  "depends":["resources"],
+  "types":{},
+  "members":{"Resource.changed":"resource_changed","Resource.emit_changed":"resource_changed"},
+  "limits":["Explicit resource change notifications and image texture uploads."]
+}

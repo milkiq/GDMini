@@ -17,6 +17,7 @@
     "Node.has_node": "node_groups",
     "Node.get_children": "node_groups",
     "Node.get_index": "node_groups",
+    "CanvasItem.move_to_front": "node_groups",
     "Node.move_child": "node_groups",
     "Node.is_ancestor_of": "node_groups",
     "Node.find_child": "node_groups",
@@ -32,6 +33,6 @@
   "types": {},
   "limits": [
     "Scene-local ownership and unique names, persistent and runtime groups in tree order.",
-    "Named external children. No internal nodes, group RPCs, ownership serialization or reflection over arbitrary user types."
+    "Ordinary child indices exclude internal nodes unless requested. No group RPCs, ownership serialization or reflection over arbitrary user types."
   ]
 }

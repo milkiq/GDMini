@@ -11,94 +11,224 @@ const read=(file)=>fs.readFileSync(path.join(home,file),'utf8')
 const json=(file)=>JSON.parse(read(file))
 const list=(dir,ext)=>fs.readdirSync(path.join(home,dir)).filter(f=>f.endsWith(ext)).sort()
 const layer={
+  'zip-format':'zipformat',
+  'zip-reader':'zipreader','zip-packer':'zippacker',
+  'compressed-file':'compressedfile',compression:'compression',fastlz:'fastlz',
+  'input-text':'inputtext',platform:'hostinfo',
+  'space-math':'spacemath','quaternion-math':'rotationmath','quaternion-cubic':'rotationcubic',
+  'space-data':'spacedata',
+  'projection-math':'projectionmath',
+  'box-math':'boxmath','space-ops':'spaceops',
+  'touch-button':'touchbutton','bit-map':'bitmap',
+  'canvas-lighting':'canvaslighting','light-shadows':'lightshadows',lights:'lights',
+  'canvas-texture':'canvastexture','canvas-normal':'canvasnormal',
+  accessors:'accessors','particle-settings':'particlesettings','gpu-particles':'gpuparticles','curve-texture':'curvetexture',
   'package-boot':'packageboot','node-duplicate':'duplicate',
-  collections:'collections',
+  collections:'collections','collection-tags':'value',
+  bytes:'bytes','packed':'packed','variant-binary':'variantbinary',marshalls:'marshalls',
+  'deep-copy':'deepcopy','variant-hash':'varianthash','variant-utility':'variantutility','godot-json':'json','json-reader':'jsonreader','json-native':'jsonnative','text-values':'textvalues',
+  files:'files','variant-text':'varianttext','resource-saver':'resourcesaver','config-file':'configfile',
+  network:'network','network-port':'networkport',
+  'packet-peer':'packetpeer','multiplayer-peer':'multiplayerpeer','websocket-multiplayer':'websocketmultiplayer',
+  'scene-multiplayer':'scenemultiplayer',
+  webrtc:'webrtc',
+  'webrtc-multiplayer':'webrtcmultiplayer',
   'array-sort':'collections',
   'array-callbacks':'collectioncallbacks',
   script:'script',
-  'script-globals':'scriptglobals',
+  'project-values':'projectvalues','script-globals':'scriptglobals','game-math':'gamemath','vector-math':'vectormath','rect-math':'rectmath','time':'time',translation:'translation',
   regex:'scriptglobals',
-  'script-string':'scriptglobals',
+  'script-string':'scriptglobals','string-search':'search','string-parse':'textparse','node-path':'value',
   'variant-convert':'scriptconvert',
   'script-reflection':'scriptmetadata',
   expression:'script',
   packages:'packages',async:'async','collision-polygon':'polygonshape',
-  navigation:'navigation','navigation-query':'navigationquery',
+  navigation:'navigation','navigation-query':'navigationquery','navigation-path':'navigationpath',
+  'navigation-agent':'navigationagent',
   line:'line','line-mesh':'linegeometry','line-raster':'lineraster','mask-target':'masktarget',
   'custom-draw':'customdraw','custom-geometry':'drawgeometry','custom-text':'drawtext',triangulate:'triangulation',
-  material:'material',shader:'shader',effects:'effects',noise:'noise','color-static':'colorstatic',
-  font:'font',label:'label',ui:'ui','ui-button':'button',
-  audio:'audio',
+  'custom-replay':'drawreplay','custom-shapes':'customdraw',
+  material:'material',shader:'shader',effects:'effects',noise:'noise','color-static':'colorstatic','color-math':'colormath',
+  font:'font',label:'label','ui-rich':'rich',ui:'ui','ui-button':'button','ui-layout':'layout','ui-range':'range','ui-scroll':'scroll',
+  'ui-tabs':'tabs','ui-option':'option','ui-item-list':'itemlist','ui-popup-list':'popupList',
+  'ui-line-edit':'textinput','ui-text-buffer':'textbuffer','ui-text-wrap':'textwrap','ui-text-edit':'textedit',
+  audio:'audio','audio-server':'audio','audio-effects':'audioeffects','audio-mix':'audiomix','audio-generator':'audiostreams','audio-streams':'audiostreams',
   'interactive-music':'music',
-  'astar-grid':'pathfinding',
-  particles:'particles',picking:'picking',window:'window',curve:'curve',path:'path',
+  'astar-grid':'pathfinding','astar-graph':'pathfinding','astar-frontier':'frontier','astar-jump':'frontier',
+  particles:'particles',picking:'picking',window:'window',curve:'curve',bezier:'bezier',path:'path',
   'gradient-texture':'gradienttexture',
-  object:'object','frame-clock':'clock',value:'value', ports:'ports','audio-port':'audioport', tree:'tree', scene:'scene', simulation:'simulation',
+  'image':'image','image-codec':'imagecodec','image-texture':'imagetexture',
+  'indexed-property':'indexedproperty',object:'object','group-actions':'groupactions','engine-state':'engine','frame-clock':'clock',value:'value', ports:'ports','audio-port':'audioport', tree:'tree', scene:'scene', simulation:'simulation',
   variants:'value',random:'random',overlap:'geometry',area:'sensor',collision:'collision',
-  canvas:'canvas', character:'body', polygon:'node', sprite:'sprite', timer:'node',
-  'physics-space':'physics','physics-geometry':'narrow','physics-hit':'contact',
+  canvas:'canvas', character:'body', polygon:'polygon', sprite:'sprite', timer:'node',
+  'physics-space':'physics','physics-geometry':'narrow','physics-hit':'contact','physics-query':'query',
+  'physics-sweep':'sweep',world:'world2d',
+  'physics-material':'physicsmaterial','moving-platform':'platform',
+  'rigid-body':'rigid','rigid-step':'dynamics','physics-server':'physicsserver',
+  'polygon-partition':'partition','polygon-boolean':'polygonops',
+  'geometry-queries':'geometryqueries',
+  'one-way':'oneway','shape-pairs':'shapepairs','tile-surface':'surface',
   atlas:'atlas','sprite-region':'region','sprite-frames':'frames','animated-sprite':'sprite',
-  tiles:'tiles','tile-atlas':'tiledata',
-  animation:'clip','animation-player':'player','animation-tree':'blendtree',property:'channel',
-  tween:'tween','tween-port':'tweenport',
-  resource:'resource',rectangle:'shape',resources:'resources',project:'project','scene-change':'scenechange',actions:'actions',
+  'sprite-playback':'spriteplayback',
+  tiles:'tiles','tile-atlas':'tiledata','tile-pattern':'tilemeta','tile-animation':'tilemeta','tile-details':'tilemeta',
+  animation:'clip','animation-track':'track','animation-player':'player','animation-tree':'blendtree',property:'channel',
+  tween:'tween','tween-port':'tweenport','tween-values':'tweenvalues',easing:'easing',
+  'resource-index':'resourceindex',resource:'resource',rectangle:'shape',resources:'resources',project:'project','scene-change':'scenechange',actions:'actions',
   affine:'affine',viewport:'viewport',renderer:'renderer',raster:'raster',webgl:'raster',coverage:'coverage',targets:'targets',
-  camera:'viewnode',layer:'viewnode',control:'control','color-rect':'controlnode',
+  camera:'viewnode',layer:'viewnode',control:'control','color-rect':'controlnode','ui-theme':'theme','ui-stylebox':'stylebox','ui-label-flow':'labelFlow','ui-box':'boxPaint',
+  'ui-live-theme':'liveTheme','ui-label-settings':'labelSettings',
   'empty-space':'provider', boot:'boot', game:'game', index:'public'
 }
 const allowed={
+  zipformat:['bytes','compression','files'],
+  zipreader:['object','value','files','compression','zipformat'],
+  zippacker:['object','files','compression','zipformat'],
+  compressedfile:['compression'],compression:['value','fastlz'],fastlz:[],
+  inputtext:[],hostinfo:['value','inputtext'],
+  spacemath:['value','vectormath'],rotationmath:['value','vectormath','spacemath'],
+  spacedata:['spacemath','value','affine','projectionmath'],projectionmath:['value','spacemath'],
+  rotationcubic:['value','gamemath','spacemath','rotationmath'],boxmath:['value','spacemath'],spaceops:['value','spacemath'],
+  touchbutton:['canvas','tree','ports','object','value','affine','shape','bitmap'],bitmap:['resource','value','image'],
+  canvaslighting:['lights','lightshadows','canvasnormal','canvas','ports','affine','value'],
+  canvasnormal:['ports','value'],
+  lightshadows:['lights','affine','ports','value'],
+  lights:['accessors','resource','canvas','ports','value'],
+  canvastexture:['accessors','resources','ports','value'],
+  polygon:['value','canvas','ports','triangulation'],
+  accessors:[],particlesettings:['accessors','value'],
+  gpuparticles:['accessors','particlesettings','material','value','affine','ports','canvas','object','tree','random','colorstatic','colormath'],
+  curvetexture:['curve','resources','ports','value','accessors'],
   line:['canvas','curve','value','ports','linegeometry'],linegeometry:['ports','value','curve'],
-  customdraw:['value','affine','ports','region','drawgeometry','triangulation'],
-  drawgeometry:['value','ports','linegeometry'],triangulation:[],
-  drawtext:['value','resource','font','customdraw','drawgeometry'],
+  customdraw:['value','affine','ports','region','drawgeometry','drawreplay','triangulation'],
+  drawgeometry:['value','drawreplay','linegeometry'],triangulation:[],
+  drawreplay:['affine','ports'],
+  drawtext:['value','resource','font','customdraw','drawreplay','labelFlow'],
   lineraster:['viewport','ports'],
   packageboot:['boot','ports','simulation','packages'],
-  collections:['value','object'],
+  collections:['value','object','spacedata'],
+  packed:['bytes','value'],bytes:['value'],variantbinary:['bytes','value','varianttext'],marshalls:['bytes','variantbinary'],
+  files:['compression','compressedfile','bytes','ports','object','value','variantbinary'],
+  deepcopy:['value'],
+  varianthash:['value','varianttext','search','textvalues'],
+  variantutility:['object','value','affine','colorstatic','scriptglobals','textvalues','varianttext','spacedata'],
+  json:['resource','value','jsonreader','jsonnative','textvalues'],jsonreader:['textvalues'],jsonnative:['value','varianttext','jsonreader','textvalues'],textvalues:['value','varianttext','object'],
+  varianttext:['bytes','value','affine','spacedata'],configfile:['object','files','varianttext','value'],resourcesaver:['files','value','varianttext'],
+  network:['object','tree','value','bytes','networkport','variantbinary','packetpeer'],networkport:[],
+  packetpeer:['object','bytes','variantbinary'],multiplayerpeer:['object','packetpeer'],
+  websocketmultiplayer:['multiplayerpeer','packetpeer','network','networkport','variantbinary'],
+  scenemultiplayer:['object','multiplayerpeer','value','bytes','packetpeer'],
+  webrtc:['bytes','networkport','object','packetpeer','variantbinary'],
+  webrtcmultiplayer:['webrtc','multiplayerpeer','packetpeer','variantbinary'],
   collectioncallbacks:['collections','async'],
   script:['object','resource'],
   scriptmetadata:['object','collections'],
-  scriptglobals:['object','value','random'],
+  time:['value'],gamemath:['value'],colormath:['value','colorstatic','vectormath'],vectormath:['value','gamemath'],rectmath:['value','vectormath'],translation:[],engine:['object'],projectvalues:['value'],scriptglobals:['projectvalues','textvalues','engine','gamemath','object','value','random','time','translation','hostinfo','spacedata'],
+  search:['value','scriptglobals'],textparse:['value','scriptglobals','search'],
   scriptconvert:['collections','value','scriptglobals'],
-  music:['audio','audioport'],
+  music:['audio','audioport','value'],
   packages:['resources','tree','object'],async:['object'],
-  polygonshape:['canvas','sensor','geometry','affine','value','ports'],
-  navigation:['canvas','object','resource','tree','value','affine','ports','navigationquery'],navigationquery:['value'],
+  polygonshape:['canvas','sensor','geometry','affine','value','ports','shape','collision','partition','oneway'],
+  oneway:['canvas','value'],shapepairs:['object','canvas'],surface:['value','ports'],
+  partition:['value'],polygonops:['value','partition'],
+  geometryqueries:['value','partition','polygonops'],
+  navigation:['canvas','object','resource','tree','value','affine','ports','navigationquery','navigationpath'],
+  navigationquery:['value'],navigationpath:['value','object','navigationquery'],
+  navigationagent:['tree','object','canvas','value','navigation','navigationpath'],
   material:['resource'],
   shader:['resource','material','value','ports'],effects:['ports','raster','value'],
   noise:['resource','value'],
   colorstatic:['value'],
-  font:['value','ports','affine'],label:['control','value','font','ports','affine','resource','object'],
-  audio:['tree','canvas','object','resource','audioport'],
-  pathfinding:['value','object'],
-  particles:['canvas','object','tree','value','random','affine','ports'],
-  ui:['control','value','affine','region','ports'],button:['control','tree','value','object','font','ui','ports','region'],
-  random:[],geometry:['value','ports','affine'],sensor:['tree','value','object','canvas','collision','geometry','shape','ports'],collision:['canvas','object','ports','tree'],
+  font:['value','ports','affine'],label:['control','value','font','ports','affine','resource','object','rich','boxPaint','labelFlow','labelSettings'],
+  labelSettings:['resource','value','font','ports'],
+  labelFlow:['font'],
+  rich:['value','font','colorstatic'],theme:['value'],
+  audio:['tree','canvas','object','resource','audioport','value','audiomix','audioeffects'],
+  audioeffects:['resource','audioport'],
+  audiomix:['value'],audiostreams:['audio','audioport','value','random'],
+  pathfinding:['value','object','frontier'],frontier:[],
+  particles:['accessors','canvas','object','tree','value','random','affine','ports'],
+  boxPaint:['value','affine','ports','stylebox'],
+  ui:['control','value','affine','region','ports','boxPaint'],button:['control','tree','value','object','font','ui','ports','region','affine','bitmap','resource'],
+  layout:['control','value','affine','ui','ports'],
+  scroll:['control','value','affine','ui','tree','ports'],
+  tabs:['control','value','affine','ui','ports','font'],
+  option:['control','tree','button','ui','value','affine','ports','font','popupList'],
+  popupList:['control','tree','ui','value','affine','ports','font'],
+  itemlist:['control','ui','scroll','value','affine','ports','font','region'],
+  range:['control','tree','value','affine','ui','ports','font'],
+  textinput:['control','tree','object','value','affine','ui','ports','font'],
+  textbuffer:['value'],
+  textwrap:['font'],
+  textedit:['control','tree','object','value','affine','ui','scroll','textbuffer','textwrap','ports','font'],
+  random:['value'],geometry:['value','ports','affine','sweep'],sensor:['tree','value','object','canvas','collision','geometry','shape','ports','oneway','shapepairs'],collision:['canvas','object','ports','tree','value','shape','affine','oneway'],
   picking:['tree','ports','viewport','value','canvas','affine','sensor','collision','geometry'],
-  window:['tree','viewport','value','resources','object','affine'],
-  curve:['resource','value'],
-  gradienttexture:['resources','curve','ports'],
-  path:['curve','canvas'],
-  object:[],clock:[],value:[],audioport:[], ports:['value','affine','viewport','audioport','tweenport','object'], tree:['value','ports','object'], scene:['value','tree','object','duplicate'],
+  window:['accessors','tree','viewport','value','resources','object','affine','world2d','ports'],
+  world2d:['tree','resource','value'],
+  curve:['resource','value','bezier'],bezier:['resource','value','gamemath','affine'],
+  gradienttexture:['resources','curve','ports','value'],
+  image:['value','bytes','imagecodec','resource'],imagecodec:['value','bytes'],
+  imagetexture:['image','resources','ports','value'],
+  path:['curve','canvas','tree','value'],
+  indexedproperty:['value'],object:['indexedproperty'],clock:[],value:[],audioport:[], ports:['value','affine','viewport','audioport','tweenport','object','networkport','inputtext'], groupactions:['object','indexedproperty'], tree:['value','ports','object','resource','indexedproperty','groupactions','scenemultiplayer'], scene:['value','tree','object','duplicate'],
   duplicate:['tree','object','collections'],
-  simulation:['tree','ports','clock'], canvas:['value','tree','ports','affine','material','shader','object','customdraw','drawgeometry','drawtext'], node:['value','ports','tree','canvas','object','collision'],
-  resource:['object'],shape:['value','resource'],resources:['tree','object','ports','resource','value'],scenechange:['tree','object'],project:['tree','resources','object','ports','scenechange'],actions:['ports'],
+  simulation:['tree','ports','clock'], canvas:['accessors','value','tree','ports','affine','material','shader','object','customdraw','drawgeometry','drawtext','drawreplay','world2d'], node:['value','ports','tree','canvas','object','collision'],
+  resourceindex:['value'],resource:['object','deepcopy'],shape:['value','resource','geometry','ports','affine','sweep'],resources:['tree','object','ports','resource','resourceindex','value','files','image'],scenechange:['tree','object'],project:['tree','resources','object','ports','scenechange'],actions:['ports','value','object'],
   region:['ports','value'],atlas:['resources','value','region','ports'],frames:['resource','object','ports'],
-  tiles:['canvas','object','ports','value','tiledata'],tiledata:['resource','object','ports','value'],
-  clip:['resource','channel'],player:['clip','channel','tree','object','audioport'],channel:['object','value','resource'],
+  tiles:['surface','canvas','object','ports','value','tiledata','tree','tilemeta'],tiledata:['resource','object','ports','value','tilemeta'],
+  tilemeta:['resource','object','value','ports','tree'],
+  track:['value','gamemath','channel'],clip:['resource','channel','track','value','object'],
+  player:['clip','channel','tree','object','audioport','value','gamemath','easing'],channel:['object','value','resource'],
   blendtree:['clip','player','tree','object','channel','resource','value'],
-  tweenport:['value','object'],tween:['value','object','channel','tweenport'],
-  contact:['value','object','canvas','ports'],body:['value','tree','canvas','ports','object','collision','contact'],
-  narrow:['value','ports','geometry','contact'],physics:['tree','canvas','ports','value','body','sensor','geometry','narrow','contact','shape','object','collision'],
-  sprite:['canvas','value','object','ports','region','frames','tree'],
-  affine:['ports','value'],viewport:['affine','value','ports'],
-  renderer:['value','affine','tree','canvas','ports','viewport'],raster:['viewport','ports','coverage','targets','lineraster','effects','masktarget','triangulation'],coverage:['ports'],targets:['ports'],masktarget:['targets'],
-  viewnode:['tree','object','canvas','ports','viewport','affine','value'],control:['tree','object','canvas','ports','affine','value'],controlnode:['control','value','ports'],
+  easing:[],tweenport:['value','object','affine','spacemath'],
+  tweenvalues:['value','object','affine','spacemath','spaceops','colormath','tweenport'],
+  tween:['value','object','channel','tweenport','tweenvalues','easing'],
+  contact:['surface','value','object','canvas','ports','collision'],body:['surface','value','tree','canvas','ports','object','collision','contact','affine','physicsmaterial'],
+  physicsmaterial:['resource'],platform:['body','tree','affine','contact','value'],
+  rigid:['affine','canvas','body','object','contact','physicsmaterial','tree','value'],
+  dynamics:['surface','rigid','affine','sensor','canvas','body','contact','sweep','value','geometry','physicsmaterial','narrow','tree','oneway'],
+  physicsserver:['rigid','object','platform','body','affine','contact','value','world2d','physicsmaterial'],
+  narrow:['value','ports','geometry','contact','sweep'],physics:['surface','tree','canvas','ports','value','body','sensor','geometry','narrow','contact','shape','object','collision','query','affine','platform','rigid','dynamics','oneway','sweep'],
+  query:['surface','tree','canvas','ports','value','sensor','geometry','narrow','shape','object','collision','resource','affine','sweep'],
+  sweep:['value','geometry'],
+  spriteplayback:['tree','object','frames'],
+  sprite:['canvas','value','object','ports','region','frames','tree','spriteplayback'],
+  affine:['ports','value','vectormath'],viewport:['affine','value','ports','object'],
+  renderer:['value','affine','tree','canvas','ports','viewport','canvaslighting'],raster:['viewport','ports','coverage','targets','lineraster','effects','masktarget','triangulation'],coverage:['ports'],targets:['ports'],masktarget:['targets'],
+  viewnode:['tree','object','canvas','ports','viewport','affine','value'],control:['tree','object','canvas','ports','affine','value','theme','stylebox','liveTheme'],controlnode:['control','value','ports'],
+  liveTheme:['value','resource','stylebox'],
+  stylebox:['resource','object','value','theme'],
   provider:['value','ports'],boot:['ports','simulation'],game:['simulation','renderer','tree','viewport','ports'],
   public:[...new Set(Object.values(layer).filter(k=>k!=='public'))]
 }
 const files=list('engine','.ts')
 const spatialFiles=list('engine/spatial','.ts')
-const shared=new Set(['affine','async','color-static','object','packages','ports','random','scene-change','tree','tween','value','viewport','webgl'])
+const shared=new Set(['variant-utility','godot-json','text-values','engine-state','collection-tags','color-math','vector-math','rect-math','game-math','actions','affine','async','bytes','packed','color-static','files','config-file','variant-text','variant-binary','marshalls','network','network-port','object','packages','ports','random','scene-change','time','translation','tree','timer','tween','value','viewport','webgl'])
+shared.add('astar-graph')
+for(const name of ['audio','audio-port','audio-server','audio-streams','audio-generator','interactive-music'])shared.add(name)
+shared.add('multiplayer-peer')
+shared.add('websocket-multiplayer')
+shared.add('scene-multiplayer')
+shared.add('webrtc')
+shared.add('webrtc-multiplayer')
+shared.add('compression')
+shared.add('zip-reader')
+shared.add('zip-packer')
+shared.add('platform')
+shared.add('group-actions')
+shared.add('variant-hash')
+shared.add('deep-copy')
+shared.add('resource')
+shared.add('resource-index')
+shared.add('resource-saver')
+shared.add('project-values')
+shared.add('geometry-queries')
+shared.add('astar-grid')
+shared.add('accessors')
+shared.add('particle-settings')
+shared.add('curve')
+shared.add('sprite-playback')
+shared.add('sprite-frames')
+for(const name of ['space-math','quaternion-math','quaternion-cubic','box-math','space-ops','space-data','projection-math'])shared.add(name)
 assert.deepEqual(files.map(f=>f.slice(0,-3)).sort(),Object.keys(layer).sort())
 const edges=[]
 function walk(node,visit){visit(node);ts.forEachChild(node,c=>walk(c,visit))}
@@ -111,6 +241,10 @@ function checkFile(file,text){
     if(ts.isImportDeclaration(n)||ts.isExportDeclaration(n)){
       const spec=n.moduleSpecifier
       if(!spec)return
+      if(ts.isStringLiteral(spec)&&spec.text==='pako'){
+        assert.equal(file,'compression.ts','external dependency: '+file)
+        return
+      }
       if(ts.isStringLiteral(spec)&&(spec.text==='planck'||spec.text==='@dimforge/rapier2d')){
         assert.ok(['overlap.ts','physics-geometry.ts','physics-space.ts','area.ts'].includes(file),'external dependency: '+file)
         return
@@ -132,7 +266,7 @@ function checkFile(file,text){
     if(ts.isIdentifier(n)&&n.parent.name!==n)assert.ok(!['tt','wx','tap','window','document','process','globalThis','requestAnimationFrame'].includes(n.text),'host global '+n.text)
     // ResourceScope parses the URI scheme. Never allow an asset path in engine code.
     if(ts.isStringLiteralLike(n))assert.ok((file==='resources.ts'&&['res://','uid://','user://'].includes(n.text))||
-        (file==='spatial/services.ts'&&['res://','user://'].includes(n.text))||
+        (['spatial/services.ts','files.ts','config-file.ts','string-parse.ts'].includes(file)&&['res://','user://'].includes(n.text))||
         !/^(?:res|user|uid):\/\//.test(n.text),'resource path in engine')
   })
   return refs
@@ -166,7 +300,7 @@ function surface(name,spec){
   // Abstract entries also expose non-instantiable script types and resource APIs.
   const ctor=api[spec.runtime??(name==='Object'?'Node':name)]
   assert.equal(typeof ctor,'function','No runtime constructor for '+name)
-  const subject=name==='NavigationServer2D'?ctor:new ctor()
+  const subject=['NavigationServer2D','PhysicsServer2D','Geometry2D'].includes(name)?ctor:new ctor()
   for(const k of words(spec.statics)){
     const path=name+'.'+k
     assert.equal(typeof ctor[k],'function',path)
@@ -203,6 +337,7 @@ for(const f of entries)for(const name of Object.keys(f.utilities??{})){
 }
 for(const [slot,ctor] of Object.entries(services))assert.equal(typeof api[ctor],'function',slot)
 assert.throws(()=>checkFile('tree.ts',"import {host} from '../hosts/browser.mjs'"),/external dependency/)
+assert.throws(()=>checkFile('files.ts',"import {inflate} from 'pako'"),/external dependency/)
 assert.throws(()=>checkFile('character.ts',"import {EmptySpace2D} from './empty-space.js'"),/layer violation/)
 assert.throws(()=>checkFile('boot.ts','const canvas=tt.createCanvas()'),/host global/)
 assert.throws(()=>checkFile('ports.ts',"const p='res://anything.png'"),/resource path in engine/)
@@ -218,7 +353,7 @@ assert.throws(()=>surface('Node2D',{methods:'missing_implementation'}),/Node2D.m
 const report={status:'passed',typescript:ts.version,standardLibrary:'ES2020, no DOM or platform declarations',
               sourceDependencies:edges,files:files.length,layers:layer,declaredConcreteNodes:exported.sort(),
               spatial:{files:spatialFiles.length,sourceDependencies:spatialEdges},
-              declaredSymbols:symbols.length,symbols,services,negativeFixtures:13,
+              declaredSymbols:symbols.length,symbols,services,negativeFixtures:14,
               scope:'Source dependencies, direct globals and surface presence only. Behavior requires differential tests.'}
 const output=path.resolve(process.argv[2]??path.join(home,'records/p4/boundaries.json'))
 fs.mkdirSync(path.dirname(output),{recursive:true})

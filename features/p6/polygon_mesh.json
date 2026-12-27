@@ -1,0 +1,42 @@
+{
+  "id": "polygon_mesh",
+  "depends": [
+    "polygon"
+  ],
+  "types": {},
+  "members": {
+    "Polygon2D.antialiased": "polygon_mesh",
+    "Polygon2D.texture": "polygon_mesh",
+    "Polygon2D.texture_offset": "polygon_mesh",
+    "Polygon2D.texture_scale": "polygon_mesh",
+    "Polygon2D.texture_rotation": "polygon_mesh",
+    "Polygon2D.invert_enabled": "polygon_mesh",
+    "Polygon2D.invert_border": "polygon_mesh",
+    "Polygon2D.vertex_colors": "polygon_mesh",
+    "Polygon2D.polygons": "polygon_mesh",
+    "Polygon2D.internal_vertex_count": "polygon_mesh",
+    "Polygon2D.set_polygons": "polygon_mesh",
+    "Polygon2D.get_polygons": "polygon_mesh",
+    "Polygon2D.set_vertex_colors": "polygon_mesh",
+    "Polygon2D.get_vertex_colors": "polygon_mesh",
+    "Polygon2D.set_texture": "polygon_mesh",
+    "Polygon2D.get_texture": "polygon_mesh",
+    "Polygon2D.set_texture_offset": "polygon_mesh",
+    "Polygon2D.get_texture_offset": "polygon_mesh",
+    "Polygon2D.set_texture_rotation": "polygon_mesh",
+    "Polygon2D.get_texture_rotation": "polygon_mesh",
+    "Polygon2D.set_texture_scale": "polygon_mesh",
+    "Polygon2D.get_texture_scale": "polygon_mesh",
+    "Polygon2D.set_invert_enabled": "polygon_mesh",
+    "Polygon2D.get_invert_enabled": "polygon_mesh",
+    "Polygon2D.set_antialiased": "polygon_mesh",
+    "Polygon2D.get_antialiased": "polygon_mesh",
+    "Polygon2D.set_invert_border": "polygon_mesh",
+    "Polygon2D.get_invert_border": "polygon_mesh",
+    "Polygon2D.set_internal_vertex_count": "polygon_mesh",
+    "Polygon2D.get_internal_vertex_count": "polygon_mesh"
+  },
+  "limits": [
+    "Indexed faces, invert border, UVs and vertex colors. The antialiased flag is stored. Coverage follows the active canvas backend. Skeleton2D deformation is unavailable."
+  ]
+}

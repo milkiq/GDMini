@@ -1,0 +1,6 @@
+{
+  "id":"audio_levels",
+  "depends":["core"],
+  "types":{},
+  "utilities":{"linear_to_db":2140049587,"db_to_linear":2140049587}
+}

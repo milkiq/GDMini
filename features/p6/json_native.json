@@ -1,0 +1,6 @@
+{
+  "id":"json_native",
+  "depends":["json"],
+  "types":{},
+  "limits":["Data only. Object and script construction is deliberately excluded."]
+}

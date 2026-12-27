@@ -1,0 +1,7 @@
+{
+  "id":"rid",
+  "depends":["core"],
+  "types":{},
+  "builtins":{"RID.is_valid":3918633141,"RID.get_id":3173160232},
+  "helpers":{"RID.is_valid":"ridValid","RID.get_id":"ridId"}
+}

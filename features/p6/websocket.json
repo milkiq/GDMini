@@ -1,0 +1,18 @@
+{
+  "id":"websocket",
+  "depends":[
+    "packet_peer",
+    "packed_strings",
+    "scripts"
+  ],
+  "types":{
+    "WebSocketPeer":{
+      "constructible":true,
+      "properties":"supported_protocols handshake_headers inbound_buffer_size outbound_buffer_size max_queued_packets heartbeat_interval",
+      "methods":"connect_to_url send send_text was_string_packet poll close get_connected_host get_connected_port set_no_delay get_selected_protocol get_requested_url get_current_outbound_buffered_amount get_ready_state get_close_code get_close_reason get_supported_protocols set_supported_protocols get_handshake_headers set_handshake_headers get_inbound_buffer_size set_inbound_buffer_size get_outbound_buffer_size set_outbound_buffer_size get_max_queued_packets set_max_queued_packets get_heartbeat_interval set_heartbeat_interval"
+    }
+  },
+  "limits":[
+    "Client text/binary messages via the browser or an SDK with per-socket events. Requires a WebSocket-enabled Recorder. No raw streams, server, or custom handshake headers."
+  ]
+}

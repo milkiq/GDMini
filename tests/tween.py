@@ -30,7 +30,7 @@ def rejection(raw,trace,label):
 
 def run(dest,visual):
     module,ir,raw,trace=compile_case(project,dest)
-    assert {f['id'] for f in ir['features']}=={'tween','core','canvas','tint','polygon'}
+    assert {f['id'] for f in ir['features']}=={'tween','core','canvas','tint','polygon','signals'}
     actions=read(steps)
     args=[json.dumps(actions)]
     expected=oracle(project,(TESTS/'tween_oracle.gd').read_text('utf8'),args)
@@ -49,7 +49,11 @@ def run(dest,visual):
     build_payload(out,'douyin',ir,{},'canvas2d')
     included=read(out/'report/modules.json')
     assert 'dist/tween.js' in included and 'dist/raster.js' in included
-    assert not {'dist/animation-player.js','dist/animation.js','dist/webgl.js','dist/resources.js'}&set(included)
+    assert not {'dist/animation-player.js','dist/animation.js','dist/webgl.js','dist/resources.js',
+                'dist/tween-values.js','dist/space-math.js'}&set(included)
+    code=(out/'payload/game.js').read_text('utf8')
+    assert not any(marker in code for marker in ('AwaitTweener','SubtweenTweener','MethodTweener',
+                                                'Invalid tween interpolator','Unsupported tween array'))
     report=dict(status='pass',reference=PIN['editor_version'],states=len(expected),
                 events=sum(len(row['events']) for row in expected),rejected=rejected)
     if visual:

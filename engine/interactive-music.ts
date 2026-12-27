@@ -1,5 +1,8 @@
 import {AudioSample,AudioStream,AudioStreamPlayback} from './audio.js'
-import type {AudioBackend,AudioOptions,AudioVoice} from './audio-port.js'
+import type {AudioBackend,AudioMixSource,AudioOptions,AudioVoice} from './audio-port.js'
+import {Vector2} from './value.js'
+
+declare const GDMINI_AUDIO_MIX:boolean
 
 type Source={
   asset:string;duration:number;rate:number;loop:boolean;offset:number
@@ -7,8 +10,8 @@ type Source={
 }
 
 class CompressedSample extends AudioSample {
-  constructor(private readonly source?:Source,path=''){
-    super(path,source?.duration,source?.panning)
+  constructor(private readonly source?:Source,path='',backend?:AudioMixSource){
+    super(path,source?.duration,source?.panning,backend)
   }
   get asset(){return this.source?.asset??''}
   get mix_rate(){return this.source?.rate??44100}
@@ -43,6 +46,7 @@ export class AudioStreamInteractive extends AudioStream {
     for(const rule of info?.transitions??[])this.#transitions.set(rule.from+','+rule.to,rule)
   }
   override is_monophonic(){return true}
+  override is_meta_stream(){return true}
   override _playback(){return new AudioStreamPlaybackInteractive(this)}
   _clip(index:number){
     const clip=this.clips[index]
@@ -64,7 +68,7 @@ export class AudioStreamInteractive extends AudioStream {
 
 type Channel={
   voice?:AudioVoice;index:number;gain:number;slope:number;offset:number
-  next:number;ended:boolean;generation:number
+  next:number;ended:boolean;generation:number;manual?:AudioStreamPlayback
 }
 type Change={target:number;delay:number;offset:number;fade:number;seconds:number;hold:boolean}
 
@@ -101,14 +105,18 @@ export class AudioStreamPlaybackInteractive extends AudioStreamPlayback {
     throw Error('Unknown audio clip '+name)
   }
   #update(c:Channel){
-    const {gain,pan}=this.#mix!
-    // 4.8 AudioStreamPlaybackInteractive::_mix_internal_state always mixes
-    // its children at unity, regardless of the enclosing player's pitch.
-    c.voice?.mix(gain*c.gain,pan,1)
+    if(!c.voice)return
+    const {gain,pan,pitch}=this.#mix!
+    c.voice.mix(gain*c.gain,pan,pitch)
   }
   #attach(c:Channel){
     const sample=this.stream!.get_clip_stream(c.index),version=++c.generation
-    const options={...this.#mix!,pitch:1,offset:sample._offset(c.offset),gain:this.#mix!.gain*c.gain}
+    if(!this.#backend){
+      c.manual=sample.instantiate_playback()
+      c.manual.start(c.offset)
+      return
+    }
+    const options={...this.#mix!,offset:sample._offset(c.offset),gain:this.#mix!.gain*c.gain}
     c.voice=sample._open(this.#backend!,options,()=>{
       if(c.generation!==version)return
       c.ended=true
@@ -121,6 +129,11 @@ export class AudioStreamPlaybackInteractive extends AudioStreamPlayback {
   }
   #detach(c:Channel){
     c.generation++
+    if(c.manual){
+      c.offset=c.manual.get_playback_position()
+      c.manual.stop()
+      c.manual=undefined
+    }
     if(c.voice){
       c.offset=c.voice.position()
       c.voice.stop()
@@ -148,7 +161,7 @@ export class AudioStreamPlaybackInteractive extends AudioStreamPlayback {
     const current=this.#channels.get(this.#current)!
     const rule=this.stream!._transition(this.#current,target)
     const sample=this.stream!.get_clip_stream(this.#current)
-    const position=current.voice?.position()??current.offset
+    const position=current.voice?.position()??current.manual?.get_playback_position()??current.offset
     const when=auto?3:rule.when
     const beat=sample.bpm?60/sample.bpm:0
     const interval=when===1?beat:when===2?beat*sample.bar_beats:0
@@ -173,6 +186,43 @@ export class AudioStreamPlaybackInteractive extends AudioStreamPlayback {
     this.#begin(target,offset,fade===1||fade===3?seconds:0)
     if(hold)this.#held=source.index
   }
+  // Godot's interactive stream ignores the enclosing player's pitch.
+  // Each nested sample still follows the server-wide playback rate.
+  override _pitch(_local:number,global:number){return global}
+  override seek(_time=0){} // An interactive stream has no global timeline.
+  protected override _begin(){
+    if(this._active)this._halt()
+    if(!this.stream?.clip_count)return
+    this.#begin(this.stream.initial_clip,0,0)
+    this._active=true
+  }
+  protected override _halt(){
+    this._close()
+    super._halt()
+  }
+  protected override _mix(_rate:number,frames:number):Vector2[]{
+    if(typeof GDMINI_AUDIO_MIX!=='undefined'&&!GDMINI_AUDIO_MIX)return super._mix(_rate,frames)
+    // Reuse the transition queue and envelopes, but read the children
+    // directly. Detached playbacks must never start a device voice.
+    const left=new Float32Array(frames),right=new Float32Array(frames)
+    const hz=this.stream!.get_clip_stream(this.#current)._audio?.sampleRate??44100
+    this._step(0)
+    for(let offset=0;offset<frames&&this._active;offset+=128){
+      const size=Math.min(128,frames-offset)
+      for(const c of this.#channels.values()){
+        if(!c.manual||c.ended)continue
+        const block=c.manual.mix_audio(1,size)
+        for(let i=0;i<block.length;i++){
+          const gain=Math.min(1,Math.max(0,c.gain+c.slope*i/hz))
+          left[offset+i]+=block[i].x*gain
+          right[offset+i]+=block[i].y*gain
+        }
+        if(block.length<size||!c.manual.is_playing())c.ended=true
+      }
+      this._step(size/hz)
+    }
+    return Array.from(left,(x,i)=>new Vector2(x,right[i]))
+  }
   override _start(backend:AudioBackend,options:AudioOptions,ended:()=>void):AudioVoice{
     this.#backend=backend;this.#mix=options;this.#ended=ended
     this.#lastMix=backend.audioTime?.()
@@ -190,7 +240,7 @@ export class AudioStreamPlaybackInteractive extends AudioStreamPlayback {
   override _step(delta:number){
     const current=this.#channels.get(this.#current)
     if(!current)return
-    const now=this.#backend!.audioTime?.()
+    const now=this.#backend?.audioTime?.()
     let time=delta
     if(now!==undefined){
       const previous=this.#lastMix??now
@@ -237,6 +287,7 @@ export class AudioStreamPlaybackInteractive extends AudioStreamPlayback {
   }
   #finish(){
     const ended=this.#ended
+    this._active=false
     this._close()
     ended?.()
   }

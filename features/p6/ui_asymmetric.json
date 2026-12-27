@@ -1,0 +1,6 @@
+{
+  "id":"ui_asymmetric",
+  "depends":["control"],
+  "types":{},
+  "limits":["Flat styles with separate four-sided borders, per-corner radii, and expand margins."]
+}

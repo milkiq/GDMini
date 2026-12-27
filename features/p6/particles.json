@@ -1,9 +1,14 @@
 {
-  "id":"particles",
-  "requires_feature":"particle_motion",
-  "types":{"CPUParticles2D":{
-    "properties":"emission_shape emission_sphere_radius emission_rect_extents angular_velocity_min angular_velocity_max orbit_velocity_min orbit_velocity_max tangential_accel_min tangential_accel_max angle_min angle_max anim_speed_min anim_speed_max anim_offset_min anim_offset_max scale_amount_curve",
-    "methods":"get_emission_shape set_emission_shape get_emission_sphere_radius set_emission_sphere_radius get_emission_rect_extents set_emission_rect_extents"
-  }},
-  "limits":["P6 adds non-point emitters, tangential acceleration, orbit, angles, velocity ranges, scale curves and sprite-sheet playback."]
+  "id": "particles",
+  "requires_feature": "particle_motion",
+  "types": {
+    "CPUParticles2D": {
+      "constructible": true,
+      "properties": "emission_shape emission_sphere_radius emission_rect_extents emission_points emission_normals emission_colors emission_ring_inner_radius emission_ring_radius particle_flag_align_y angular_velocity_min angular_velocity_max angular_velocity_curve orbit_velocity_min orbit_velocity_max orbit_velocity_curve linear_accel_min linear_accel_max linear_accel_curve radial_accel_min radial_accel_max radial_accel_curve tangential_accel_min tangential_accel_max tangential_accel_curve damping_min damping_max damping_curve angle_min angle_max angle_curve scale_amount_curve split_scale scale_curve_x scale_curve_y color_ramp color_initial_ramp hue_variation_min hue_variation_max hue_variation_curve anim_speed_min anim_speed_max anim_speed_curve anim_offset_min anim_offset_max anim_offset_curve",
+      "methods": "set_param_min get_param_min set_param_max get_param_max set_param_curve get_param_curve set_color_ramp get_color_ramp set_color_initial_ramp get_color_initial_ramp set_particle_flag get_particle_flag set_emission_shape get_emission_shape set_emission_sphere_radius get_emission_sphere_radius set_emission_rect_extents get_emission_rect_extents set_emission_points get_emission_points set_emission_normals get_emission_normals set_emission_colors get_emission_colors set_emission_ring_inner_radius get_emission_ring_inner_radius set_emission_ring_radius get_emission_ring_radius get_split_scale set_split_scale get_scale_curve_x set_scale_curve_x get_scale_curve_y set_scale_curve_y convert_from_particles"
+    }
+  },
+  "limits": [
+    "P6 adds seven emitter shapes, acceleration and damping, per-parameter curves, split scale, animated color, velocity alignment and sprite-sheet playback. Ring and point-array selection uses the emitter's local random stream."
+  ]
 }

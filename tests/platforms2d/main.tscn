@@ -1,0 +1,60 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="scene"]
+
+[sub_resource type="RectangleShape2D" id="platform"]
+size = Vector2(40, 6)
+
+[sub_resource type="RectangleShape2D" id="foot"]
+size = Vector2(6, 6)
+
+[sub_resource type="RectangleShape2D" id="wall"]
+size = Vector2(6, 40)
+
+[sub_resource type="ConcavePolygonShape2D" id="lines"]
+segments = PackedVector2Array(-15, -10, -3, -10, 3, 10, 15, 10)
+
+[node name="Room" type="Node2D"]
+script = ExtResource("scene")
+
+[node name="Platform" type="StaticBody2D" parent="."]
+
+[node name="Shape" type="CollisionShape2D" parent="Platform"]
+shape = SubResource("platform")
+one_way_collision = true
+
+[node name="Actor" type="CharacterBody2D" parent="."]
+position = Vector2(0, 12)
+collision_layer = 2
+
+[node name="Foot" type="CollisionShape2D" parent="Actor"]
+shape = SubResource("foot")
+
+[node name="Fence" type="StaticBody2D" parent="."]
+position = Vector2(100, 0)
+
+[node name="Outline" type="CollisionPolygon2D" parent="Fence"]
+polygon = PackedVector2Array(-20, -10, 20, -10, 20, 10, -20, 10)
+build_mode = 1
+
+[node name="Wall" type="StaticBody2D" parent="."]
+position = Vector2(200, 0)
+
+[node name="Lines" type="CollisionShape2D" parent="Wall"]
+shape = SubResource("lines")
+
+[node name="Manual" type="StaticBody2D" parent="."]
+position = Vector2(300, 0)
+
+[node name="Side" type="StaticBody2D" parent="."]
+position = Vector2(405, 0)
+collision_priority = 2.0
+
+[node name="Shape" type="CollisionShape2D" parent="Side"]
+shape = SubResource("wall")
+
+[node name="Floor" type="StaticBody2D" parent="."]
+position = Vector2(400, 5)
+
+[node name="Shape" type="CollisionShape2D" parent="Floor"]
+shape = SubResource("platform")

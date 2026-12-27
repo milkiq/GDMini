@@ -1,0 +1,19 @@
+{
+  "id": "world_2d",
+  "depends": ["resources", "rid"],
+  "members": {
+    "CanvasItem.get_world_2d": "world_2d",
+    "Viewport.get_world_2d": "world_2d",
+    "Viewport.find_world_2d": "world_2d",
+    "Viewport.world_2d": "world_2d",
+    "World2D.get_direct_space_state": "space_queries",
+    "World2D.direct_space_state": "space_queries"
+  },
+  "types": {
+    "World2D": {
+      "abstract": true,
+      "readonly": "canvas space navigation_map direct_space_state",
+      "methods": "get_canvas get_space get_navigation_map get_direct_space_state"
+    }
+  }
+}

@@ -3,6 +3,8 @@
   "depends":["control"],
   "types":{},
   "members":{
+    "Control.mouse_behavior_recursive":"gui_router","Control.get_mouse_filter_with_override":"gui_router",
+    "Control.set_mouse_behavior_recursive":"gui_router","Control.get_mouse_behavior_recursive":"gui_router",
     "Control.mouse_filter":"gui_router",
     "Control.accept_event":"gui_router",
     "Control.gui_input":"gui_router",

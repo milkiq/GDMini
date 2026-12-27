@@ -4,6 +4,9 @@
     "target": "ES2020",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
+    "paths": {
+      "pako": ["./engine/types/pako.d.ts"]
+    },
     "lib": [
       "ES2020",
       "DOM"

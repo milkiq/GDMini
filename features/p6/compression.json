@@ -1,0 +1,18 @@
+{
+  "id":"compression",
+  "depends":["packed_bytes"],
+  "types":{},
+  "builtins":{
+    "PackedByteArray.compress":1845905913,
+    "PackedByteArray.decompress":2278869132,
+    "PackedByteArray.decompress_dynamic":2278869132
+  },
+  "helpers":{
+    "PackedByteArray.compress":"byteCompress",
+    "PackedByteArray.decompress":"byteDecompress",
+    "PackedByteArray.decompress_dynamic":"byteDecompressDynamic"
+  },
+  "limits":[
+    "FastLZ, zlib DEFLATE and GZIP. Dynamic decoding accepts DEFLATE and GZIP. Maximum 8 MiB of plain data and 9 MiB of encoded data per stream. Invalid or unsupported requests return empty packed bytes."
+  ]
+}

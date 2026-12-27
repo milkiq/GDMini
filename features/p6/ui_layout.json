@@ -1,0 +1,32 @@
+{
+  "id": "ui_layout",
+  "depends": ["ui_box"],
+  "types": {
+    "CenterContainer": {
+      "constructible": true,
+      "properties": "use_top_left",
+      "methods": "set_use_top_left is_using_top_left"
+    },
+    "GridContainer": {
+      "constructible": true,
+      "properties": "columns",
+      "methods": "set_columns get_columns"
+    },
+    "AspectRatioContainer": {
+      "constructible": true,
+      "properties": "ratio stretch_mode alignment_horizontal alignment_vertical",
+      "methods": "set_ratio get_ratio set_stretch_mode get_stretch_mode set_alignment_horizontal get_alignment_horizontal set_alignment_vertical get_alignment_vertical"
+    },
+    "FlowContainer": {
+      "constructible": true,
+      "properties": "alignment last_wrap_alignment vertical reverse_fill",
+      "methods": "get_line_count set_alignment get_alignment set_last_wrap_alignment get_last_wrap_alignment set_vertical is_vertical set_reverse_fill is_reverse_fill"
+    },
+    "HFlowContainer": {"constructible": true},
+    "VFlowContainer": {"constructible": true},
+    "Separator": {"abstract": true},
+    "HSeparator": {"constructible": true},
+    "VSeparator": {"constructible": true}
+  },
+  "limits": ["Left-to-right grid and flow layout uses combined minimum sizes and size flags. No custom desired or maximum sizes."]
+}

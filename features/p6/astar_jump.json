@@ -1,0 +1,13 @@
+{
+  "id": "astar_jump",
+  "depends": ["pathfinding"],
+  "types": {},
+  "members": {
+    "AStarGrid2D.jumping_enabled": "astar_jump",
+    "AStarGrid2D.set_jumping_enabled": "astar_jump",
+    "AStarGrid2D.is_jumping_enabled": "astar_jump"
+  },
+  "limits": [
+    "Grid jump search returns jump points and ignores point weights, as in Godot 4.8."
+  ]
+}

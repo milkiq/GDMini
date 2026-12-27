@@ -178,6 +178,42 @@ class UnifiedPackages(unittest.TestCase):
             self.assertEqual(surface['channels'], ['0', '12'])
             self.assertEqual(manifest['packages']['main']['assets'], [surface['asset']])
 
+    def test_compact_late_mesh_keeps_exact_attributes_and_shape_keys(self):
+        import base64
+        import json
+        import math
+        import struct
+        from spatial_media import deliver
+
+        ir, _ = fixture()
+        ir['textures'] = {}
+        graph = ir.pop('graph')
+        graph[ENTRY]['dependencies'] = [DRIVER]
+        del graph[SHARED], graph[COLOR]
+        mesh = ROOM + '::Model'
+        graph[ROOM]['dependencies'] = [mesh]
+        graph[mesh] = dict(kind='ArrayMesh', dependencies=[])
+        positions = [struct.unpack('<f', struct.pack('<f', math.sin(i)))[0] for i in range(3000)]
+        data = {'0': positions, '1': [0.1] * 3000, '10': [700001] * 4000,
+                '12': list(range(999)), 'morph0': positions[::-1]}
+        ir['catalog'] = {mesh: dict(kind='ArrayMesh', surfaces=[dict(data, name='Test', primitive=3)])}
+        rules = export_rules(None, 'module', spatial=True)
+        files, report = deliver(ir, '', graph, {}, 'module', rules, True)
+        self.assertTrue(ir['packedMeshes'])
+        self.assertEqual({item['codec'] for item in report['media']['encodings']},
+                         {'mesh-f32', 'mesh-u16', 'mesh-u32'})
+        surface = ir['catalog'][mesh]['surfaces'][0]
+        self.assertEqual((surface['name'], surface['primitive']), ('Test', 3))
+        path = ir['package_manifest']['assets'][surface['asset']]['path']
+        self.assertTrue(path.startswith('packs/'))
+        channels = dict(zip(surface['channels'], json.loads(files[path])))
+        self.assertEqual(channels['1'], data['1'])  # 0.1 does not fit into float32 exactly.
+        for key, encoded in channels.items():
+            if isinstance(encoded, str):
+                binary = base64.b64decode(encoded[1:], validate=True)
+                channels[key] = [v for v, in struct.iter_unpack('<' + encoded[0], binary)]
+        self.assertEqual(channels, data)
+
     def test_budget_includes_every_physical_entry_and_final_script(self):
         ir, files = fixture()
         rules = export_rules({'startup_pack_bytes': 16, 'packages': [

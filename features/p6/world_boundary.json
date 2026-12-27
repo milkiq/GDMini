@@ -1,0 +1,8 @@
+{
+  "id":"world_boundary",
+  "depends":["physics","transform_2d"],
+  "types":{
+    "WorldBoundaryShape2D":{"constructible":true,"properties":"normal distance","methods":"get_normal set_normal get_distance set_distance"}
+  },
+  "limits":["Half-space against finite shapes. Use a unit normal and a static body. No contact between two world boundaries."]
+}

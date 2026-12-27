@@ -10,6 +10,12 @@ export abstract class SceneChangeTree<N extends Node> extends SceneTree {
   #pending:N|null=null
   #previous:N|null=null
   get current_scene(){return this.#current}
+  set current_scene(node:N|null){
+    if(node&&(!this.root||node.get_parent()!==this.root))return
+    this.#current=node
+  }
+  get_current_scene(){return this.current_scene}
+  set_current_scene(node:N|null){this.current_scene=node}
   protected setInitialScene(node:N){this.#current=node}
   abstract change_scene_to_file(path:string):number
   detach(node:Node){

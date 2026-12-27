@@ -1,14 +1,61 @@
 {
   "id":"mouse_input",
-  "depends":["touch"],
-  "members":{"Control.mouse_entered":"mouse_input","Control.mouse_exited":"mouse_input","Input.is_mouse_button_pressed":"mouse_input",
-             "Node._unhandled_input":"mouse_input","Node.set_process_unhandled_input":"mouse_input","Node.is_processing_unhandled_input":"mouse_input"},
-  "types":{
-    "InputEvent":{"abstract":true,"readonly":"device","methods":"is_pressed is_canceled is_echo is_action is_action_pressed is_action_released"},
-    "InputEventMouse":{"abstract":true,"readonly":"position global_position button_mask","methods":"get_position get_global_position get_button_mask"},
-    "InputEventMouseButton":{"abstract":true,"readonly":"pressed canceled button_index","methods":"get_button_index"},
-    "InputEventMouseMotion":{"abstract":true,"readonly":"relative","methods":"get_relative"},
-    "InputEventScreenDrag":{"abstract":true,"readonly":"position index relative","methods":"get_position get_index get_relative"}
+  "depends":[
+    "touch"
+  ],
+  "members":{
+    "Control.mouse_entered":"mouse_input",
+    "Control.mouse_exited":"mouse_input",
+    "BaseButton.button_mask":"mouse_input",
+    "BaseButton.set_button_mask":"mouse_input",
+    "BaseButton.get_button_mask":"mouse_input",
+    "BaseButton.is_hovered":"mouse_input",
+    "Input.is_mouse_button_pressed":"mouse_input",
+    "Input.get_mouse_button_mask":"mouse_input",
+    "Input.emulate_touch_from_mouse":"mouse_input",
+    "Input.emulate_mouse_from_touch":"mouse_input",
+    "Input.set_emulate_touch_from_mouse":"mouse_input",
+    "Input.set_emulate_mouse_from_touch":"mouse_input",
+    "Input.is_emulating_touch_from_mouse":"mouse_input",
+    "Input.is_emulating_mouse_from_touch":"mouse_input",
+    "InputEvent.xformed_by":"transform_2d",
+    "Node._unhandled_input":"mouse_input",
+    "Node.set_process_unhandled_input":"mouse_input",
+    "Node.is_processing_unhandled_input":"mouse_input"
   },
-  "limits":["Single pointer mouse emulation. Touch and drag indices remain independent. No wheel, gesture, pressure or velocity estimation."]
+  "types":{
+    "InputEvent":{
+      "abstract":true,
+      "properties":"device",
+      "methods":"is_pressed is_released is_canceled is_echo is_action is_action_pressed is_action_released get_device set_device get_action_strength is_match is_action_type accumulate xformed_by as_text"
+    },
+    "InputEventFromWindow":{
+      "abstract":true,
+      "properties":"window_id",
+      "methods":"set_window_id get_window_id"
+    },
+    "InputEventMouse":{
+      "abstract":true,
+      "properties":"position global_position button_mask",
+      "methods":"get_position get_global_position get_button_mask set_position set_global_position set_button_mask"
+    },
+    "InputEventMouseButton":{
+      "constructible":true,
+      "properties":"pressed canceled button_index factor double_click",
+      "methods":"get_button_index set_button_index set_pressed set_canceled get_factor set_factor is_double_click set_double_click"
+    },
+    "InputEventMouseMotion":{
+      "constructible":true,
+      "properties":"relative screen_relative velocity screen_velocity pressure tilt pen_inverted",
+      "methods":"get_relative set_relative get_screen_relative set_screen_relative get_velocity set_velocity get_screen_velocity set_screen_velocity get_pressure set_pressure get_tilt set_tilt get_pen_inverted set_pen_inverted"
+    },
+    "InputEventScreenDrag":{
+      "constructible":true,
+      "properties":"position index relative screen_relative velocity screen_velocity pressure tilt pen_inverted",
+      "methods":"get_position set_position get_index set_index get_relative set_relative get_screen_relative set_screen_relative get_velocity set_velocity get_screen_velocity set_screen_velocity get_pressure set_pressure get_tilt set_tilt get_pen_inverted set_pen_inverted"
+    }
+  },
+  "limits":[
+    "One contact emulates the mouse. Touch and drag indices remain independent. Pen values and motion estimates depend on the host."
+  ]
 }

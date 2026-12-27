@@ -1,0 +1,6 @@
+{
+  "id":"ui_label_box",
+  "depends":["control"],
+  "types":{},
+  "limits":["Flat and empty background and focus boxes for labels and rich text."]
+}

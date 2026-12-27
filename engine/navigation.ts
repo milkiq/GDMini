@@ -1,11 +1,15 @@
-import {Vector2} from './value.js'
+import {Vector2,Rect2,markPacked} from './value.js'
+import {objectRID,ridOwner} from './variants.js'
 import {Signal,alive} from './object.js'
 import {Resource} from './resource.js'
 import {Node2D} from './canvas.js'
-import {entered,leaving,physicsSystems,type Node,type PhysicsSystem,type SceneTree} from './tree.js'
+import {entered,leaving,physicsSystems,type Node,type PhysicsSystem,SceneTree} from './tree.js'
 import {compose,inverse,transformPoint} from './affine.js'
 import type {Affine} from './ports.js'
-import {buildMap,closest,queryPath,type NavigationCells,type RegionGeometry} from './navigation-query.js'
+import {buildMap,closest,closestOwner,queryPath,type NavigationCells,type RegionGeometry} from './navigation-query.js'
+import {executePath,simplifyPath,type NavigationPathQueryParameters2D,type NavigationPathQueryResult2D} from './navigation-path.js'
+
+declare const GDMINI_NAVIGATION_PATH:boolean
 
 type Pair=[number,number]
 type Mesh={vertices:Pair[];faces:number[][]}
@@ -79,19 +83,19 @@ export class NavigationPolygon extends Resource {
     this.#data=data;this.#mesh=data.mesh;this.#types=types
   }
   get vertices(){return this.get_vertices()}
-  get_vertices(){return this.#mesh.vertices.map(vec)}
+  get_vertices(){return markPacked(this.#mesh.vertices.map(vec),35)}
   get_polygon_count(){return this.#mesh.faces.length}
   get_polygon(i:number){
     if(!this.#mesh.faces[i])throw RangeError('Navigation polygon index')
-    return this.#mesh.faces[i].slice()
+    return markPacked(this.#mesh.faces[i].slice(),30)
   }
   get_outline_count(){return this.#data.outlines.length}
   get_outline(i:number){
     if(!this.#data.outlines[i])throw RangeError('Navigation outline index')
-    return this.#data.outlines[i].map(vec)
+    return markPacked(this.#data.outlines[i].map(vec),35)
   }
   [geometry](region:NavigationRegion2D,transform:Affine):RegionGeometry{
-    return {vertices:this.#mesh.vertices.map(p=>transformPoint(transform,vec(p))),
+    return {vertices:this.#mesh.vertices.map(p=>transformPoint(transform,vec(p))),rid:region.get_rid(),
       faces:this.#mesh.faces,layers:region.enabled?region.navigation_layers:0,raster:this.#data.raster,
       margin:this.#data.margin,connect:this.#data.connect&&region.use_edge_connections}
   }
@@ -120,12 +124,16 @@ type Snapshot={polygon:NavigationPolygon|null;revision:number;transform:Affine;e
 const maps=new WeakMap<object,World>(),worlds=new WeakMap<SceneTree,World>()
 class World implements PhysicsSystem {
   readonly whilePaused=true
-  readonly handle=Object.freeze({})
+  readonly handle:object
   readonly regions=new Set<NavigationRegion2D>()
+  readonly agents=new Set<object>()
   iteration=0
   cells:NavigationCells=[]
   #snapshot=new Map<NavigationRegion2D,Snapshot>()
-  constructor(readonly tree:SceneTree){maps.set(this.handle,this)}
+  constructor(readonly tree:SceneTree){
+    this.handle=objectRID(tree)
+    maps.set(this.handle,this)
+  }
   flushQueries(){}
   step(){
     let dirty=this.#snapshot.size!==this.regions.size
@@ -157,8 +165,10 @@ function world(tree:SceneTree){
   if(!map){map=new World(tree);worlds.set(tree,map)}
   return map
 }
+export function navigationAgents(tree:SceneTree){return world(tree).agents}
 function resolve(id:Handle,requireSync=true){
-  const map=id&&maps.get(id)
+  const owner=id&&ridOwner(id)
+  const map=id&&(maps.get(id)??(owner instanceof SceneTree?world(owner):null))
   if(!map)throw TypeError('Invalid navigation RID')
   if(requireSync&&!map.iteration)throw Error('Navigation map queried before first synchronization')
   return map
@@ -168,8 +178,21 @@ export class NavigationServer2D {
   private constructor(){}
   static map_get_iteration_id(map:Handle){return resolve(map,false).iteration}
   static map_get_closest_point(map:Handle,point:Vector2){return closest(resolve(map).cells,point)}
+  static map_get_closest_point_owner(map:Handle,point:Vector2){return closestOwner(resolve(map).cells,point)}
+  static map_get_regions(map:Handle){return Array.from(resolve(map,false).regions,r=>r.get_rid())}
+  static map_get_agents(map:Handle){return Array.from(resolve(map,false).agents)}
   static map_get_path(map:Handle,origin:Vector2,destination:Vector2,optimize:boolean,layers=1){
-    return queryPath(resolve(map).cells,origin,destination,optimize,layers)
+    return markPacked(queryPath(resolve(map).cells,origin,destination,optimize,layers),35)
+  }
+  static query_path(q:NavigationPathQueryParameters2D,out:NavigationPathQueryResult2D,callback?:()=>void){
+    if(typeof GDMINI_NAVIGATION_PATH==='undefined'||GDMINI_NAVIGATION_PATH){
+      executePath(resolve(q.map,false).cells,q,out)
+      callback?.()
+    }
+  }
+  static simplify_path(path:Vector2[],epsilon:number){
+    if(typeof GDMINI_NAVIGATION_PATH==='undefined'||GDMINI_NAVIGATION_PATH)return simplifyPath(path,epsilon)
+    throw Error('Navigation path processing not linked')
   }
 }
 
@@ -192,6 +215,19 @@ export class NavigationRegion2D extends Node2D {
   }
   [leaving](){world(this.get_tree()).regions.delete(this)}
   [notify](){this.navigation_polygon_changed.emit()}
+  get_rid(){return objectRID(this)}
+  get_region_rid(){return this.get_rid()}
+  get_bounds(){
+    const vertices=this.#polygon?.get_vertices()
+    if(!vertices?.length)return new Rect2()
+    const m=this.globalMatrix()
+    let x=Infinity,y=Infinity,right=-Infinity,bottom=-Infinity
+    for(const v of vertices){
+      const p=transformPoint(m,v)
+      x=Math.min(x,p.x);y=Math.min(y,p.y);right=Math.max(right,p.x);bottom=Math.max(bottom,p.y)
+    }
+    return new Rect2(new Vector2(x,y),new Vector2(right-x,bottom-y))
+  }
   get_navigation_map():Handle{return this.is_inside_tree()?world(this.get_tree()).handle:null}
   get navigation_polygon(){return this.#polygon}
   set navigation_polygon(value:NavigationPolygon|null){

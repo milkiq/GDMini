@@ -1,0 +1,24 @@
+{
+  "id":"ui_stylebox",
+  "depends":["ui_colors","ui_asymmetric","resource_changed"],
+  "types":{
+    "StyleBox":{
+      "properties":"content_margin_left content_margin_top content_margin_right content_margin_bottom",
+      "methods":"get_minimum_size set_content_margin set_content_margin_all get_content_margin get_margin get_offset test_mask"
+    },
+    "StyleBoxEmpty":{"constructible":true},
+    "StyleBoxFlat":{
+      "constructible":true,
+      "properties":"bg_color border_color draw_center border_width_left border_width_top border_width_right border_width_bottom corner_radius_top_left corner_radius_top_right corner_radius_bottom_right corner_radius_bottom_left corner_detail expand_margin_left expand_margin_top expand_margin_right expand_margin_bottom anti_aliasing",
+      "methods":"set_bg_color get_bg_color set_border_color get_border_color set_border_width_all get_border_width_min set_border_width get_border_width set_corner_radius_all set_corner_radius get_corner_radius set_expand_margin set_expand_margin_all get_expand_margin set_draw_center is_draw_center_enabled set_anti_aliased is_anti_aliased set_corner_detail get_corner_detail"
+    }
+  },
+  "members":{
+    "Control.get_theme_stylebox":"ui_stylebox",
+    "Control.has_theme_stylebox":"ui_stylebox",
+    "Control.has_theme_stylebox_override":"ui_stylebox",
+    "Control.add_theme_stylebox_override":"ui_stylebox",
+    "Control.remove_theme_stylebox_override":"ui_stylebox"
+  },
+  "limits":["Live Flat and Empty overrides. Authored shared styles keep identity, native default lookups are scoped to the querying control. Shadow, skew, blended borders and non-default antialiasing width are not linked."]
+}

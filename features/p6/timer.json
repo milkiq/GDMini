@@ -1,4 +1,8 @@
 {
   "id":"timer",
-  "types":{"Timer":{"constructible":true}}
+  "types":{"Timer":{
+    "constructible":true,
+    "methods":"set_wait_time get_wait_time set_one_shot is_one_shot set_autostart has_autostart set_paused is_paused set_ignore_time_scale is_ignoring_time_scale get_time_left set_timer_process_callback get_timer_process_callback",
+    "properties":"ignore_time_scale"
+  }}
 }

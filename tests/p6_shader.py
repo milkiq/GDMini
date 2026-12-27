@@ -58,7 +58,9 @@ def run(out,visual=True):
         void fragment(){vec4 light=textureLod(paper, SCREEN_UV, 2.0); COLOR=light;}''',{})
     assert group['multiply'] and not group['additive'] and 'gmScreenLod(paper,' in group['fragment']
     assert group['uniforms'][0]['screen'] and group['uniforms'][0]['filter']=='linear_mipmap'
-    for src in ('shader_type spatial;', 'shader_type canvas_item; render_mode light_only; void fragment(){}',
+    light_only,_=lower('illuminated','shader_type canvas_item; render_mode light_only; void fragment(){}',{})
+    assert light_only['lightMode']==2 and group['lightMode']==1
+    for src in ('shader_type spatial;', 'shader_type canvas_item; render_mode unshaded,light_only; void fragment(){}',
                 'shader_type canvas_item; void light(){}',
                 'shader_type canvas_item; render_mode blend_mul,blend_add; void fragment(){}',
                 'shader_type canvas_item; void fragment(){COLOR=textureLod(TEXTURE,UV,2.0);}',

@@ -1,0 +1,74 @@
+{
+  "id":"space_queries",
+  "depends":["physics","transform_2d","script_services","rid","world_2d"],
+  "members":{
+    "KinematicCollision2D.get_collider_id":"script_services"
+  },
+  "types":{
+    "PhysicsCastMotionResult2D":{
+      "constructible":true,
+      "readonly":"safe_fraction unsafe_fraction",
+      "methods":"get_safe_fraction get_unsafe_fraction"
+    },
+    "PhysicsCollideShapeResult2D":{
+      "constructible":true,
+      "properties":"max_collisions",
+      "methods":"get_max_collisions set_max_collisions get_collision_count get_point_on_queried_shape get_point_on_colliding_shape"
+    },
+    "PhysicsDirectSpaceState2D":{
+      "abstract":true,
+      "methods":"intersect_ray intersect_point intersect_shape cast_motion collide_shape get_rest_info intersect_ray_into intersect_point_into intersect_shape_into cast_motion_into collide_shape_into get_rest_info_into"
+    },
+    "PhysicsGetRestInfoResult2D":{
+      "constructible":true,
+      "readonly":"point normal collider_rid collider_id collider_shape collider_velocity",
+      "methods":"get_point get_normal get_collider_rid get_collider_id get_collider_shape get_collider_velocity"
+    },
+    "PhysicsIntersectPointResult2D":{
+      "constructible":true,
+      "properties":"max_intersections",
+      "methods":"get_max_intersections set_max_intersections get_intersection_count get_collider_id get_collider_rid get_collider get_collider_shape"
+    },
+    "PhysicsIntersectRayResult2D":{
+      "constructible":true,
+      "readonly":"position normal collider_rid collider_id collider collider_shape",
+      "methods":"get_position get_normal get_collider_rid get_collider_id get_collider get_collider_shape"
+    },
+    "PhysicsIntersectShapeResult2D":{
+      "constructible":true,
+      "properties":"max_intersections",
+      "methods":"get_max_intersections set_max_intersections get_intersection_count get_collider_id get_collider_rid get_collider get_collider_shape"
+    },
+    "PhysicsPointQueryParameters2D":{
+      "constructible":true,
+      "properties":"position canvas_instance_id collision_mask exclude collide_with_bodies collide_with_areas",
+      "methods":"set_position get_position set_canvas_instance_id get_canvas_instance_id set_collision_mask get_collision_mask set_exclude get_exclude set_collide_with_bodies is_collide_with_bodies_enabled set_collide_with_areas is_collide_with_areas_enabled"
+    },
+    "PhysicsRayQueryParameters2D":{
+      "constructible":true,
+      "statics":"create",
+      "properties":"from to collision_mask exclude collide_with_bodies collide_with_areas hit_from_inside",
+      "methods":"set_from get_from set_to get_to set_collision_mask get_collision_mask set_exclude get_exclude set_collide_with_bodies is_collide_with_bodies_enabled set_collide_with_areas is_collide_with_areas_enabled set_hit_from_inside is_hit_from_inside_enabled"
+    },
+    "PhysicsShapeQueryParameters2D":{
+      "constructible":true,
+      "properties":"collision_mask exclude margin motion shape shape_rid transform collide_with_bodies collide_with_areas",
+      "methods":"set_shape get_shape set_shape_rid get_shape_rid set_transform get_transform set_motion get_motion set_margin get_margin set_collision_mask get_collision_mask set_exclude get_exclude set_collide_with_bodies is_collide_with_bodies_enabled set_collide_with_areas is_collide_with_areas_enabled"
+    },
+    "RayCast2D":{
+      "constructible":true,
+      "properties":"enabled exclude_parent target_position collision_mask hit_from_inside collide_with_areas collide_with_bodies",
+      "methods":"set_enabled is_enabled set_target_position get_target_position is_colliding force_raycast_update get_collider get_collider_rid get_collider_shape get_collision_point get_collision_normal add_exception_rid add_exception remove_exception_rid remove_exception clear_exceptions set_collision_mask get_collision_mask set_collision_mask_value get_collision_mask_value set_exclude_parent_body get_exclude_parent_body set_collide_with_areas is_collide_with_areas_enabled set_collide_with_bodies is_collide_with_bodies_enabled set_hit_from_inside is_hit_from_inside_enabled"
+    },
+    "ShapeCast2D":{
+      "constructible":true,
+      "properties":"enabled shape exclude_parent target_position margin max_results collision_mask collide_with_areas collide_with_bodies",
+      "readonly":"collision_result",
+      "methods":"set_enabled is_enabled set_shape get_shape set_target_position get_target_position set_margin get_margin set_max_results get_max_results is_colliding get_collision_count force_shapecast_update get_collider get_collider_rid get_collider_shape get_collision_point get_collision_normal get_closest_collision_safe_fraction get_closest_collision_unsafe_fraction add_exception_rid add_exception remove_exception_rid remove_exception clear_exceptions set_collision_mask get_collision_mask set_collision_mask_value get_collision_mask_value set_exclude_parent_body get_exclude_parent_body set_collide_with_areas is_collide_with_areas_enabled set_collide_with_bodies is_collide_with_bodies_enabled get_collision_result"
+    }
+  },
+  "limits":[
+    "Per-tree World2D, shared by nested viewports. Queries cover active 2D shapes and exported tile polygons.",
+    "No custom physics spaces. Tile body RIDs group collision shapes by physics layer and quadrant."
+  ]
+}

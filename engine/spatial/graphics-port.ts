@@ -6,9 +6,10 @@ export type Handle=object
 type MoreConstants='ACTIVE_UNIFORMS'|'BACK'|'COLOR_ATTACHMENT0'|'COMPARE_REF_TO_TEXTURE'|'CW'|
   'DEPTH_ATTACHMENT'|'DEPTH_BUFFER_BIT'|'DEPTH_COMPONENT'|'DEPTH_COMPONENT24'|'DST_COLOR'|
   'ELEMENT_ARRAY_BUFFER'|'FRAMEBUFFER'|'FRAMEBUFFER_COMPLETE'|'FRONT'|'LEQUAL'|'LINEAR_MIPMAP_LINEAR'|
-  'MAX_TEXTURE_IMAGE_UNITS'|'NONE'|'POLYGON_OFFSET_FILL'|'RENDERBUFFER'|'RGBA8'|'SRC_ALPHA'|
+  'MAX_TEXTURE_IMAGE_UNITS'|'NONE'|'POLYGON_OFFSET_FILL'|'RENDERBUFFER'|'RGBA8'|'RGBA32F'|'SRC_ALPHA'|
   'SRGB8_ALPHA8'|'STATIC_DRAW'|'TEXTURE_COMPARE_FUNC'|'TEXTURE_COMPARE_MODE'|'UNPACK_COLORSPACE_CONVERSION_WEBGL'|
-  'UNSIGNED_INT'|'ZERO'|'drawingBufferWidth'|'drawingBufferHeight'
+  'UNSIGNED_INT'|'ZERO'|'drawingBufferWidth'|'drawingBufferHeight'|'RGB9_E5'|'RGB'|'UNSIGNED_INT_5_9_9_9_REV'|
+  'POINTS'|'LINES'|'LINE_STRIP'|'TRIANGLE_STRIP'|'NEAREST_MIPMAP_LINEAR'|'FUNC_REVERSE_SUBTRACT'|'GREATER'
 
 export interface GL extends WebGL2Surface<unknown>,Readonly<Record<MoreConstants,number>> {
   createVertexArray():Handle|null
@@ -31,7 +32,9 @@ export interface GL extends WebGL2Surface<unknown>,Readonly<Record<MoreConstants
   generateMipmap(target:number):void
   texImage2D(target:number,level:number,internal:number,format:number,type:number,image:unknown):void
   texImage2D(target:number,level:number,internal:number,width:number,height:number,border:number,
-             format:number,type:number,pixels:Uint8Array|null):void
+             format:number,type:number,pixels:Uint8Array|Uint32Array|Float32Array|null):void
+  texSubImage2D(target:number,level:number,x:number,y:number,width:number,height:number,
+                format:number,type:number,pixels:Float32Array):void
   getActiveUniform(program:Handle,index:number):{name:string,size:number}|null
   bufferData(target:number,bytes:number|Uint32Array|Float32Array,usage:number):void
   pixelStorei(key:number,value:number|boolean):void
@@ -53,6 +56,7 @@ export interface GL extends WebGL2Surface<unknown>,Readonly<Record<MoreConstants
   frontFace(mode:number):void
   cullFace(mode:number):void
   depthMask(write:boolean):void
+  colorMask(r:boolean,g:boolean,b:boolean,a:boolean):void
   depthFunc(mode:number):void
   polygonOffset(factor:number,units:number):void
   drawArraysInstanced(mode:number,first:number,count:number,instances:number):void

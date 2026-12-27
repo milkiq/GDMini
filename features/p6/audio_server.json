@@ -1,0 +1,17 @@
+{
+  "id":"audio_server",
+  "depends":["core"],
+  "types":{
+    "AudioServer":{
+      "abstract":true,
+      "properties":"bus_count playback_speed_scale",
+      "methods":"set_bus_count get_bus_count remove_bus add_bus move_bus set_bus_name get_bus_name get_bus_index get_bus_channels set_bus_volume_db get_bus_volume_db set_bus_volume_linear get_bus_volume_linear set_bus_send get_bus_send set_bus_solo is_bus_solo get_bus_effect_count set_bus_mute is_bus_mute set_bus_bypass_effects is_bus_bypassing_effects set_playback_speed_scale get_playback_speed_scale set_bus_layout generate_bus_layout get_speaker_mode get_mix_rate get_input_mix_rate get_output_latency add_bus_effect remove_bus_effect get_bus_effect swap_bus_effects set_bus_effect_enabled is_bus_effect_enabled",
+      "signals":"bus_layout_changed bus_renamed"
+    }
+  },
+  "members":{"AudioServer.set_bus_layout":"audio_layout","AudioServer.generate_bus_layout":"audio_layout",
+    "AudioServer.get_mix_rate":"audio","AudioServer.get_input_mix_rate":"audio","AudioServer.get_output_latency":"audio",
+    "AudioServer.add_bus_effect":"audio_effects","AudioServer.remove_bus_effect":"audio_effects","AudioServer.get_bus_effect":"audio_effects",
+    "AudioServer.swap_bus_effects":"audio_effects","AudioServer.set_bus_effect_enabled":"audio_effects","AudioServer.is_bus_effect_enabled":"audio_effects"},
+  "limits":["Stereo buses with linear gain and send routing. No peak metering or input capture."]
+}

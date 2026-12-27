@@ -28,7 +28,7 @@
     }
   },
   "limits":[
-    "Orthogonal grids, static PNG atlas sources, immutable TileSet data, alternative IDs 0..4095 and H/V/transpose flags. No scene tiles, animated tiles, shaders, tile proxies, navigation or occlusion.",
-    "Tile collisions are two-way axis-aligned static rectangles only. TileMapLayer data format v0. Movement and contact queries require the corresponding physics capability."
+    "Orthogonal grids, shared atlas sources, synchronized animations, alternative IDs 0..4095 and H/V/transpose flags. No scene tiles, random-start animation, shaders, proxies, navigation or occlusion.",
+    "Tile collisions are two-way static rectangles and exported polygon partitions. TileMapLayer data format v0. Movement and contact queries require the corresponding physics capability."
   ]
 }

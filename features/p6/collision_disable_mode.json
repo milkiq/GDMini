@@ -1,0 +1,10 @@
+{
+  "id":"collision_disable_mode",
+  "depends":["areas","scene_timers"],
+  "types":{},
+  "members":{
+    "CollisionObject2D.disable_mode":"collision_disable_mode",
+    "CollisionObject2D.set_disable_mode":"collision_disable_mode",
+    "CollisionObject2D.get_disable_mode":"collision_disable_mode"
+  }
+}

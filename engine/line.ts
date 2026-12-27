@@ -1,5 +1,5 @@
 import {Node2D} from './canvas.js'
-import {Vector2,Color} from './value.js'
+import {Vector2,Color,markPacked} from './value.js'
 import type {Affine,DrawCommand,Texture} from './ports.js'
 import type {Curve,Gradient} from './curve.js'
 import {lineMesh,type Stroke} from './line-mesh.js'
@@ -35,7 +35,7 @@ export class Line2D extends Node2D {
   #limit=2
   #precision=8
   default_color=new Color(1,1,1)
-  get points(){return this.#points.slice()}
+  get points(){return markPacked(this.#points.slice(),35)}
   set points(points:Vector2[]){this.#points=points.map(position);this.#cache=undefined}
   set_points(points:Vector2[]){this.points=points}
   get_points(){return this.points}

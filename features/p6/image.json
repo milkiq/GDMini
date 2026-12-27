@@ -1,0 +1,10 @@
+{
+  "id":"image",
+  "depends":["resources","packed_bytes"],
+  "types":{
+    "Image":{"constructible":true,
+      "statics":"create create_empty create_from_data",
+      "methods":"set_data get_data get_data_size get_format get_width get_height get_size is_empty is_compressed convert get_mipmap_count get_mipmap_offset has_mipmaps generate_mipmaps clear_mipmaps resize resize_to_po2 shrink_x2 crop rotate_90 rotate_180 flip_x flip_y detect_alpha detect_used_channels is_invisible fix_alpha_edges premultiply_alpha linear_to_srgb srgb_to_linear adjust_bcs get_pixel get_pixelv set_pixel set_pixelv fill fill_rect get_region get_used_rect copy_from blit_rect blit_rect_mask blend_rect blend_rect_mask"}
+  },
+  "limits":["CPU images use uncompressed L8 through RGBAH. Dimensions up to 16384 and storage up to 256 MiB per image. No alpha-coverage mipmap scaling or GPU compression."]
+}

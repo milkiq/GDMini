@@ -1,0 +1,11 @@
+{
+  "id":"buffered_input",
+  "types":{},
+  "depends":["event_actions"],
+  "members":{
+    "Input.use_accumulated_input":"buffered_input",
+    "Input.set_use_accumulated_input":"buffered_input",
+    "Input.is_using_accumulated_input":"buffered_input",
+    "Input.flush_buffered_events":"buffered_input"
+  }
+}

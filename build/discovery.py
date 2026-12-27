@@ -9,7 +9,7 @@ import class_scope
 from dependencies import THREADED
 from import_settings import declaration
 from p6_script_methods import METHODS, method_name
-from p6_script_resources import resource_scope, _ASSETS, text_path
+from p6_script_resources import resource_scope, _ASSETS, BINARY_DATA, text_path
 from project_config import _unique_keys
 from registry import symbol
 from source import HOME, Unsupported, check, extract, files, settings, sha
@@ -41,7 +41,8 @@ def sites(records):
                 kind = 'resources' if name == 'load' else 'staticOnly'
             elif owner == 'SceneTree' and name == 'change_scene_to_file':
                 kind = 'staticOnly'
-            elif owner == 'FileAccess' and name in ('open','get_file_as_string','file_exists'):
+            elif ((owner == 'FileAccess' and name in ('open','open_compressed','get_file_as_string','get_file_as_bytes','get_size','file_exists'))
+                  or (owner == 'ZIPReader' and name == 'open')):
                 kind = 'dataFiles'
             elif owner == 'ProjectSettings' and name == 'get_global_class_list':
                 kind = 'dynamicClasses'
@@ -120,7 +121,8 @@ def candidates(project, capture, kinds):
             if 'resources' in kinds and p.suffix[1:].lower() in _ASSETS:
                 yield dict(kind='resources',value=key,reason='格式路径匹配' if key in templates else '工程资源')
             elif 'dataFiles' in kinds and text_path(key):
-                yield dict(kind='dataFiles',value=key,reason='文本候选，确认可公开')
+                kind = '二进制' if key.lower().endswith(BINARY_DATA) else '文本'
+                yield dict(kind='dataFiles',value=key,reason=kind+'候选，确认可公开')
     metadata = bool(kinds & {'scriptMetadata','dynamicClasses'})
     methods = {}
     for path, script in sorted(scene['scripts'].items()):

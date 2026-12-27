@@ -1,0 +1,6 @@
+{
+  "id":"node_replace",
+  "depends":["node_groups","signal_info","tree_signals"],
+  "types":{},
+  "members":{"Node.replace_by":"node_replace","Node.replacing_by":"node_replace"}
+}

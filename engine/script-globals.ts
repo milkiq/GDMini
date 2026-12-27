@@ -1,123 +1,44 @@
 // Linkable GlobalScope functions. Integer checks and vector rounding match
 // the shared value domain; unused functions are removed by the bundler.
 import {GDObject,RefCounted,Signal,is_instance_valid} from './object.js'
-import {RandomStream} from './random.js'
-import {Vector2,Vector2i,Vector3,Vector3i,Color,Rect2,Rect2i,safeInteger,vectorLerp,packedType} from './value.js'
+import {InstanceRandom} from './random.js'
+import {str} from './text-values.js'
+export {formatReal,str} from './text-values.js'
+import {isRID} from './variants.js'
+import {Vector2,Vector2i,Vector3,Vector3i,Vector4,Vector4i,Quaternion,Color,Rect2,Rect2i,safeInteger,vectorLerp,packedType} from './value.js'
+import {spaceTag} from './space-data.js'
+declare const GDMINI_SPACE_VALUES:boolean
 
-// Locale selection belongs to the running game. Never freeze the export
-// machine's locale into an artifact or keep it on a global static.
-export class TranslationServer{
-  private readonly locale:string
-  constructor(language='en',private readonly fallback='en'){
-    const [lang,...parts]=(language||'en').split('@')[0].split(/[-_]/)
-    const script=/^[A-Z][a-z]{3}$/.test(parts[0])?parts[0]:''
-    const region=parts.slice(0,2).find(k=>/^[A-Z]{2}$/.test(k))
-    this.locale=[lang,script,region].filter(Boolean).join('_')
-  }
-  get_locale(){return this.locale}
-  get_tool_locale(){return this.fallback}
-  get_loaded_locales():string[]{return []}
-  translate(message:string,_context=''){return message}
-}
+export {TranslationServer} from './translation.js'
 
-export class Time{
-  #start:number
-  #last=0
-  constructor(private readonly now:()=>number=Date.now,private readonly calendar:()=>number=Date.now){this.#start=now()}
-  get_ticks_msec(){
-    this.#last=Math.max(this.#last,safeInteger(Math.trunc(this.now()-this.#start)))
-    return this.#last
-  }
-  get_date_dict_from_system(utc=false){
-    const date=new Date(this.calendar())
-    return new Map<string,number>([
-      ['year',utc?date.getUTCFullYear():date.getFullYear()],
-      ['month',1+(utc?date.getUTCMonth():date.getMonth())],
-      ['day',utc?date.getUTCDate():date.getDate()],
-      ['weekday',utc?date.getUTCDay():date.getDay()]
-    ])
-  }
-}
+export {Time} from './time.js'
 
-export class Engine{
-  #singletons=new Map<string,GDObject>()
-  #jitter:number
-  #loop:unknown=null
-  #fps=60
-  #fpsAccum=0
-  #fpsFrames=0
-  #processFrames=0
-  #scale=1
-  constructor(jitter=0.5,private readonly version?:readonly (readonly [string,string|number])[]){this.#jitter=jitter}
-  recordDelta(dt:number){
-    this.#processFrames++
-    if(!(dt>0))return
-    this.#fpsAccum+=dt
-    this.#fpsFrames++
-    if(this.#fpsAccum>=0.25){
-      this.#fps=this.#fpsFrames/this.#fpsAccum
-      this.#fpsAccum=0;this.#fpsFrames=0
-    }else if(this.#fpsFrames===1&&this.#fps===60){
-      this.#fps=Math.min(1000,1/dt)
-    }
-  }
-  get_frames_per_second(){return this.#fps}
-  get_process_frames(){return this.#processFrames}
-  get time_scale(){return this.#scale}
-  set time_scale(value:number){
-    if(!Number.isFinite(value)||value<0)throw RangeError('Invalid time scale')
-    this.#scale=value
-  }
-  set_time_scale(value:number){this.time_scale=value}
-  get_time_scale(){return this.time_scale}
-  attachMainLoop(loop:unknown){
-    if(this.#loop!==null)throw Error('A game can own only one main loop')
-    this.#loop=loop
-  }
-  get_main_loop(){return this.#loop}
-  get_version_info(){
-    if(!this.version)throw Error('Godot version metadata was not linked')
-    return new Map(this.version)
-  }
-  is_editor_hint(){return false}
-  has_singleton(name:string){return this.#singletons.has(name)}
-  get_singleton(name:string){return this.#singletons.get(name)??null}
-  register_singleton(name:string,value:GDObject){
-    if(!(value instanceof GDObject)||this.#singletons.has(name))throw Error('Invalid singleton registration '+name)
-    this.#singletons.set(name,value)
-  }
-  unregister_singleton(name:string){
-    if(!this.#singletons.delete(name))throw Error('Unknown singleton '+name)
-  }
-  get physics_jitter_fix(){return this.#jitter}
-  set physics_jitter_fix(value:number){
-    if(!Number.isFinite(value))throw RangeError('Expected a finite physics jitter threshold')
-    this.#jitter=Math.max(0,value)
-  }
-  set_physics_jitter_fix(value:number){this.physics_jitter_fix=value}
-  get_physics_jitter_fix(){return this.physics_jitter_fix}
-}
+export {Engine} from './engine-state.js'
 
 export function checkedSettingKey(value:unknown,...known:string[]){
   if(typeof value!=='string'||!known.includes(value))throw TypeError('Project setting outside verified keys')
   return value
 }
-export class ProjectSettings{
+import {ProjectValues,type PublicSettings} from './project-values.js'
+export class ProjectSettings extends ProjectValues{
   readonly #paths:Map<string,string>
   constructor(private readonly config:{width:number;height:number;physics_interpolation?:boolean;jitter?:number;fps:number;
-      resource_settings?:readonly (readonly [string,string])[];project_classes?:readonly Record<string,unknown>[]}){
+      locale_fallback?:string;locale_test?:string;translations?:readonly {path:string}[];
+      public_settings?:PublicSettings;resource_settings?:readonly (readonly [string,string])[];project_classes?:readonly Record<string,unknown>[]},features?:readonly string[]){
+    super(config?.public_settings,features)
     this.#paths=new Map(config?.resource_settings)
   }
   get_global_class_list(){
     if(!this.config.project_classes)throw TypeError('No linked project class scope')
     return this.config.project_classes.map(row=>new Map(Object.entries(row)))
   }
-  has_setting(key:string){
-    return this.#paths.has(key)||['display/window/size/viewport_width','display/window/size/viewport_height',
+  override has_setting(key:string){
+    return super.has_setting(key)||this.#paths.has(key)||['display/window/size/viewport_width','display/window/size/viewport_height',
       'physics/common/physics_interpolation','physics/common/physics_jitter_fix','physics/common/physics_ticks_per_second',
-      'internationalization/locale/translations'].includes(key)
+      'internationalization/locale/fallback','internationalization/locale/test','internationalization/locale/translations'].includes(key)
   }
-  get_setting(key:string,_fallback:unknown=null){
+  override get_setting(key:string,_fallback:unknown=null){
+    if(super.has_setting(key))return super.get_setting(key)
     if(this.#paths.has(key))return this.#paths.get(key)!
     switch(key){
       case 'display/window/size/viewport_width':return this.config.width
@@ -125,8 +46,9 @@ export class ProjectSettings{
       case 'physics/common/physics_interpolation':return this.config.physics_interpolation??false
       case 'physics/common/physics_jitter_fix':return this.config.jitter??0.5
       case 'physics/common/physics_ticks_per_second':return this.config.fps
-      // The linker rejects a nonempty catalog before this service is created.
-      case 'internationalization/locale/translations':return [] as string[]
+      case 'internationalization/locale/fallback':return this.config.locale_fallback??'en'
+      case 'internationalization/locale/test':return this.config.locale_test??''
+      case 'internationalization/locale/translations':return this.config.translations?.map(t=>t.path)??[]
       default:throw Error('Project setting not linked: '+key)
     }
   }
@@ -145,12 +67,7 @@ export function posmod(x:number,y:number){
   if(!safeInteger(y))throw RangeError('Integer modulo by zero')
   return fposmod(safeInteger(x),y)
 }
-export function wrapf(x:number,min:number,max:number){
-  const span=max-min
-  if(is_zero_approx(span))return min
-  const wrapped=x-span*Math.floor((x-min)/span)
-  return is_equal_approx(wrapped,max)?min:wrapped
-}
+export {wrapf} from './game-math.js'
 export function smoothstep(from:number,to:number,x:number){
   if(is_equal_approx(from,to))return x<=from?0:1
   const t=clampf((x-from)/(to-from),0,1)
@@ -201,75 +118,7 @@ export function is_equal_approx(a:number,b:number){
   return Math.abs(a-b)<tol
 }
 export function is_zero_approx(x:number){return Math.abs(x)<1e-5}
-export class OS {
-  readonly #features:Set<string>
-  constructor(features:readonly string[]=[]){this.#features=new Set(features)}
-  has_feature(tag:string){return this.#features.has(tag)}
-  get_name(){return this.#features.has('ios')?'iOS':this.#features.has('android')?'Android':this.#features.has('web')?'Web':'MiniGame'}
-}
-const _jsonParse=JSON.parse,_jsonStringify=JSON.stringify
-function toGodotJson(v:unknown):unknown{
-  if(v===null||typeof v!=='object')return v
-  if(Array.isArray(v))return v.map(toGodotJson)
-  const m=new Map<unknown,unknown>()
-  for(const [k,val] of Object.entries(v as Record<string,unknown>))m.set(k,toGodotJson(val))
-  return m
-}
-// The supported Dictionary key families in Variant::Type order.
-function jsonKeyKind(v:unknown){
-  return v==null?0:typeof v==='boolean'?1:typeof v==='number'?2:typeof v==='string'?4:v instanceof Map?27:28
-}
-function jsonKeyOrder(a:unknown,b:unknown,depth=0):number{
-  if(a===b)return 0
-  if(depth>100)throw RangeError('Recursive JSON key')
-  // Dictionary keys are sorted as Variants, before conversion to strings.
-  const order=jsonKeyKind(a)-jsonKeyKind(b)
-  if(order)return order
-  if(typeof a==='number'&&typeof b==='number')return a-b
-  if(typeof a==='boolean')return a?1:-1
-  if(typeof a==='string'&&typeof b==='string'){
-    for(let i=0;i<Math.min(a.length,b.length);){
-      const x=a.codePointAt(i)!,y=b.codePointAt(i)!
-      if(x!==y)return x-y
-      i+=x>0xffff?2:1
-    }
-    return a.length-b.length
-  }
-  if(Array.isArray(a)&&Array.isArray(b)){
-    for(let i=0;i<Math.min(a.length,b.length);i++){
-      const diff=jsonKeyOrder(a[i],b[i],depth+1)
-      if(diff)return diff
-    }
-    return a.length-b.length
-  }
-  return 0
-}
-export class GDJSON {
-  static parse_string(text:string):unknown{
-    if(typeof text!=='string')return null
-    try{return toGodotJson(_jsonParse(text))}catch{return null}
-  }
-  static stringify(data:unknown,indent='',sort_keys=true,_full_precision=false):string{
-    if(typeof indent!=='string'||typeof sort_keys!=='boolean'||typeof _full_precision!=='boolean')
-      throw TypeError('Invalid JSON.stringify options')
-    const encode=(v:unknown,depth:number):string=>{
-      if(depth>100)throw RangeError('Recursive or deeply nested JSON')
-      if(!Array.isArray(v)&&!(v instanceof Map))return _jsonStringify(v)??'null'
-      const before=indent?'\n'+indent.repeat(depth):'',next=before+indent
-      const join=(parts:string[])=>parts.length?next+parts.join(','+next)+before:''
-      if(v instanceof Map){
-        // An intermediate JS object would reorder integer-looking strings
-        // and drop distinct Variant keys with identical textual forms.
-        const entries=Array.from(v.entries())
-        if(sort_keys)entries.sort(([a],[b])=>jsonKeyOrder(a,b))
-        const parts=entries.map(([k,val])=>_jsonStringify(typeof k==='string'?k:str(k))+(indent?': ':':')+encode(val,depth+1))
-        return '{'+join(parts)+'}'
-      }
-      return '['+join(Array.from(v,item=>encode(item,depth+1)))+']'
-    }
-    return encode(data,0)
-  }
-}
+export {OS} from './platform.js'
 export function floori(n:number){return safeInteger(Math.floor(n))}
 export function roundi(n:number){return safeInteger(n<0?-Math.round(-n):Math.round(n))||0}
 export function clampf(n:number,lo:number,hi:number){return n<lo?lo:n>hi?hi:n}
@@ -392,31 +241,11 @@ export function scriptIsClass(value:unknown,name:string,native:NativeConstructor
 export function stringBeginsWith(value:string,prefix:string){return value.startsWith(prefix)}
 export function stringEndsWith(value:string,suffix:string){return value.endsWith(suffix)}
 
-export function formatReal(value:number){
-  if(Number.isNaN(value))return 'nan'
-  if(value===Infinity)return 'inf'
-  if(value===-Infinity)return '-inf'
-  if(Number.isSafeInteger(value))return String(value)+'.0'
-  if(Math.abs(value)>Number.MAX_SAFE_INTEGER)throw RangeError('Float outside string conversion range')
-  const places=14-(Math.abs(value)>10?Math.floor(Math.log10(Math.abs(value))):0)
-  return value.toFixed(Math.max(0,places)).replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'')
-}
-function textOf(value:unknown,depth=0):string{
-  if(depth>100)throw RangeError('Recursive script string')
-  if(value==null)return '<null>'
-  if(typeof value==='string')return depth?JSON.stringify(value):value
-  if(typeof value==='boolean'||Number.isSafeInteger(value))return String(value)
-  if(typeof value==='number')return formatReal(value)
-  if(Array.isArray(value))return '['+value.map(v=>textOf(v,depth+1)).join(', ')+']'
-  if(value instanceof Map){
-    const items=Array.from(value,([k,v])=>textOf(k,depth+1)+': '+textOf(v,depth+1))
-    return items.length?'{ '+items.join(', ')+' }':'{  }'
-  }
-  throw TypeError('String formatting is not linked for this Variant')
-}
-export function str(...values:unknown[]){return values.map(value=>textOf(value)).join('')}
 export function print(write:(text:string)=>void,...values:unknown[]){write(str(...values))}
-export const printerr=print
+export const printerr=print,printraw=print
+export function printt(write:(text:string)=>void,...values:unknown[]){write(values.map(v=>str(v)).join('\t'))}
+// Release exports do not turn on verbose editor logging.
+export function print_verbose(_write:(text:string)=>void,..._values:unknown[]){}
 export const print_rich=print // Persist BBCode in the host log, without UI styling.
 export const push_warning=print,push_error=print
 export function prints(write:(text:string)=>void,...values:unknown[]){write(values.map(v=>str(v)).join(' '))}
@@ -424,7 +253,8 @@ export function prints(write:(text:string)=>void,...values:unknown[]){write(valu
 // Static tags disambiguate values sharing a JS representation. A dynamic
 // integer-like float cannot be distinguished from int after type erasure.
 export function gdType(value:unknown,tag='Variant'):number {
-  if(value==null)return 0
+  if(tag==='RID'||isRID(value))return 23
+  if(value==null)return tag==='Callable'?25:tag==='Signal'?26:0
   if(typeof value==='boolean')return 1
   if(typeof value==='number'){
     if(tag==='int')return 2
@@ -439,17 +269,27 @@ export function gdType(value:unknown,tag='Variant'):number {
   if(value instanceof Vector3)return 9
   if(value instanceof Vector3i)return 10
   if(tag==='Transform2D')return 11
-  if(tag==='Vector4')return 12
-  if(tag==='Vector4i')return 13
+  if(value instanceof Vector4)return 12
+  if(value instanceof Vector4i)return 13
+  if(value instanceof Quaternion)return 15
+  if(typeof GDMINI_SPACE_VALUES==='undefined'||GDMINI_SPACE_VALUES){
+    const kind=spaceTag(value)
+    if(kind!==undefined)return kind
+  }
   if(value instanceof Color)return 20
   if(value instanceof GDObject)return 24
   if(typeof value==='function')return 25
   if(value instanceof Signal)return 26
   if(value instanceof Map)return 27
   if(Array.isArray(value)){
+    if(tag==='PackedByteArray')return 29
     if(tag==='PackedVector2Array')return 35
     if(tag==='PackedFloat32Array')return 32
     if(tag==='PackedInt32Array')return 30
+    if(tag==='PackedInt64Array')return 31
+    if(tag==='PackedFloat64Array')return 33
+    if(tag==='PackedVector3Array')return 36
+    if(tag==='PackedVector4Array')return 38
     if(tag==='PackedStringArray')return 34
     if(tag==='PackedColorArray')return 37
     return packedType(value)
@@ -461,20 +301,16 @@ export {gdType as typeof}
 // RandomNumberGenerator uses RandomPCG's float distribution, which consumes
 // an exponent draw and a significand draw. Global randf uses one draw.
 export class RandomNumberGenerator extends RefCounted {
-  #seed=Math.floor(Math.random()*0x20000000000000)
-  readonly #stream=new RandomStream(this.#seed)
-  get seed(){return this.#seed}
-  set seed(value:number){this.#stream.seed(value);this.#seed=value}
-  randomize(){this.seed=Math.floor(Math.random()*0x20000000000000)}
+  readonly #stream=new InstanceRandom()
+  get seed(){return this.#stream.seed}
+  set seed(v:number){this.#stream.seed=v}
+  get_seed(){return this.seed}
+  set_seed(v:number){this.seed=v}
+  randomize(){this.#stream.randomize()}
   randi(){return this.#stream.randi()}
   randi_range(a:number,b:number){return this.#stream.randi_range(a,b)}
-  randf(){
-    const prefix=this.randi()
-    if(!prefix)return 0
-    return Math.fround((this.randi()|0x80000001)>>>0)*2**(-32-Math.clz32(prefix))
-  }
-  randf_range(from:number,to:number){
-    const f=Math.fround
-    return f(f(this.randf()*f(f(to)-f(from)))+f(from))
-  }
+  randf(){return this.#stream.randf()}
+  randf_range(a:number,b:number){return this.#stream.randf_range(a,b)}
+  randfn(mean=0,deviation=1){return this.#stream.randfn(mean,deviation)}
+  rand_weighted(weights:number[]){return this.#stream.rand_weighted(weights)}
 }

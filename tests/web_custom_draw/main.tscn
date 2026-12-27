@@ -1,0 +1,18 @@
+[gd_scene format=3]
+[ext_resource type="Script" path="res://board.gd" id="1"]
+[ext_resource type="FontFile" path="res://local.woff2" id="2"]
+[ext_resource type="Texture2D" path="res://tile.png" id="3"]
+[ext_resource type="Script" path="res://clip.gd" id="4"]
+[node name="Board" type="Node2D"]
+script = ExtResource("1")
+ink = ExtResource("2")
+tile = ExtResource("3")
+[node name="Clip" type="Control" parent="."]
+offset_left = 370.0
+offset_top = 226.0
+offset_right = 498.0
+offset_bottom = 334.0
+clip_contents = true
+[node name="Cut" type="Node2D" parent="Clip"]
+modulate = Color(0.8,1,1,0.8)
+script = ExtResource("4")

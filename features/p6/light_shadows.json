@@ -1,0 +1,21 @@
+{
+  "id": "light_shadows",
+  "depends": [
+    "lights"
+  ],
+  "types": {
+    "LightOccluder2D": {
+      "constructible": true,
+      "properties": "occluder sdf_collision occluder_light_mask",
+      "methods": "set_occluder_polygon get_occluder_polygon set_occluder_light_mask get_occluder_light_mask set_as_sdf_collision is_set_as_sdf_collision"
+    },
+    "OccluderPolygon2D": {
+      "constructible": true,
+      "properties": "closed cull_mode polygon",
+      "methods": "set_closed is_closed set_cull_mode get_cull_mode set_polygon get_polygon"
+    }
+  },
+  "limits": [
+    "2D occluder polygons and line strips, 1024 distance samples per shadow-casting light. Does not generate a signed distance field."
+  ]
+}

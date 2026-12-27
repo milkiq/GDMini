@@ -1,0 +1,11 @@
+{
+  "id":"shape_tests",
+  "depends":["shape_bounds","transform_2d"],
+  "types":{},
+  "members":{
+    "Shape2D.collide":"shape_tests",
+    "Shape2D.collide_with_motion":"shape_tests",
+    "Shape2D.collide_and_get_contacts":"shape_tests",
+    "Shape2D.collide_with_motion_and_get_contacts":"shape_tests"
+  }
+}

@@ -1,4 +1,10 @@
 {
   "id":"touch",
-  "types":{"InputEventScreenTouch":{"methods":"get_position get_index"}}
+  "types":{
+    "InputEventScreenTouch":{
+      "constructible":true,
+      "properties":"double_tap long_press",
+      "methods":"get_position get_index set_position set_index set_pressed set_canceled set_double_tap is_double_tap set_long_press is_long_press"
+    }
+  }
 }

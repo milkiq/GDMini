@@ -1,0 +1,19 @@
+{
+  "id":"audio_effects",
+  "depends":["audio_server","resources"],
+  "types":{
+    "AudioEffect":{"abstract":true},
+    "AudioEffectAmplify":{"constructible":true,"properties":"volume_db volume_linear",
+      "methods":"set_volume_db get_volume_db set_volume_linear get_volume_linear"},
+    "AudioEffectPanner":{"constructible":true,"properties":"pan","methods":"set_pan get_pan"},
+    "AudioEffectFilter":{"constructible":true,"properties":"cutoff_hz resonance gain db",
+      "methods":"set_cutoff get_cutoff set_resonance get_resonance set_gain get_gain set_db get_db"},
+    "AudioEffectLowPassFilter":{"constructible":true},
+    "AudioEffectHighPassFilter":{"constructible":true},
+    "AudioEffectBandPassFilter":{"constructible":true},
+    "AudioEffectNotchFilter":{"constructible":true},
+    "AudioEffectLowShelfFilter":{"constructible":true},
+    "AudioEffectHighShelfFilter":{"constructible":true}
+  },
+  "limits":["Stereo gain, channel panning and cascaded filters. Panning requires channel routing. Filters require Web Audio IIR or biquad nodes."]
+}

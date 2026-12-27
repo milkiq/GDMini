@@ -1,0 +1,10 @@
+{
+  "id":"window_events",
+  "depends":["canvas"],
+  "types":{},
+  "members":{
+    "Input.ignore_joypad_on_unfocused_application":"window_events",
+    "Input.set_ignore_joypad_on_unfocused_application":"window_events",
+    "Input.is_ignoring_joypad_on_unfocused_application":"window_events"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "id":"variant_text",
+  "depends":["packed_bytes"],
+  "types":{},
+  "utilities":{"var_to_str":866625479,"str_to_var":1891498491},
+  "limits":["Data-only Variant syntax. Numbers must fit the JavaScript representation. Input is limited to 64 nested containers."]
+}

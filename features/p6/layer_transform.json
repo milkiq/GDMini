@@ -1,0 +1,17 @@
+{
+  "id":"layer_transform",
+  "depends":["layer"],
+  "types":{},
+  "members":{
+    "CanvasLayer.transform":"layer_transform",
+    "CanvasLayer.follow_viewport_enabled":"layer_transform",
+    "CanvasLayer.follow_viewport_scale":"layer_transform",
+    "CanvasLayer.get_transform":"layer_transform",
+    "CanvasLayer.set_transform":"layer_transform",
+    "CanvasLayer.get_final_transform":"layer_transform",
+    "CanvasLayer.is_following_viewport":"layer_transform",
+    "CanvasLayer.set_follow_viewport":"layer_transform",
+    "CanvasLayer.get_follow_viewport_scale":"layer_transform",
+    "CanvasLayer.set_follow_viewport_scale":"layer_transform"
+  }
+}

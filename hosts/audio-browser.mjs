@@ -1,6 +1,6 @@
 import {webAudio} from './audio-web.mjs'
 
-export function browserAudio(syncLoops=false){
+export function browserAudio(syncLoops=false,managed=false){
   const ctx=new AudioContext()
   const events=[]
   function listen(target,key,fn){
@@ -21,6 +21,7 @@ export function browserAudio(syncLoops=false){
   }
   const show=()=>{if(!document.hidden){unlock();audio.resume()}}
   for(const key of ['pointerdown','keydown','touchend'])listen(window,key,unlock)
+  if(managed)return {...audio,resume:show}
   listen(document,'visibilitychange',()=>document.hidden?audio.suspend():show())
   listen(window,'pagehide',e=>e.persisted?audio.suspend():audio.dispose())
   listen(window,'pageshow',show)

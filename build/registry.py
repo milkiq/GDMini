@@ -5,7 +5,9 @@ from collections import defaultdict
 import re
 DANGEROUS={'constructor','__proto__','prototype','__defineGetter__','__defineSetter__','__lookupGetter__','__lookupSetter__','toString','valueOf','toJSON','then','hasOwnProperty','localMatrix','globalMatrix','screenMatrix','canvasMatrix','anchorRect','clipSize','viewMatrix','drawCommands'}
 DANGEROUS.update(('nativeGuiInput','managedRect','staticRectangles','gdmini_ui','gdmini_animations','gdmini_parameters'))
-DANGEROUS.update(('gdmini_panel_texture','gdmini_mask'))
+DANGEROUS.update(('gdmini_panel_texture','gdmini_mask','gdmini_styleboxes'))
+DANGEROUS.add('gdmini_items')
+DANGEROUS.add('gdmini_playback')
 DANGEROUS.update(('_getAnimationParameter','_setAnimationParameter','_playAnimationCue','gdmini_tree'))
 def symbol(name,loc):
     check(isinstance(name,str) and name.isidentifier() and name not in DANGEROUS and not name.startswith('__'),'SYMBOL',loc,str(name))
@@ -27,6 +29,9 @@ def manifests():
             spec=read(p);mid=spec['id']
             check(mid==p.stem,'MANIFEST',str(p),'feature id')
             if mid not in entries:
+                # A member-only feature can be activated by an existing class.
+                if spec.get('members'):spec.setdefault('types',{})
+                check(isinstance(spec.get('types'),dict),'MANIFEST',str(p),'types')
                 entries[mid]=spec
                 continue
             base=entries[mid]
@@ -38,7 +43,21 @@ def manifests():
                 for kind,fields in values.items():
                     if kind=='constructible':
                         check(fields is True and kind not in dst,'MANIFEST',str(p),owner+'.'+kind)
+                        # Older profiles expose some instantiable resources only as
+                        # script types. ClassDB still validates the constructor.
+                        dst.pop('abstract',None)
                         dst[kind]=True
+                        continue
+                    if kind=='writable':
+                        # A later profile may add the setter to a read-only
+                        # property. Reading it must retain the old dependency.
+                        old=dst.get('readonly','').split()
+                        for name in fields.split():
+                            check(name in old and spec.get('requires_feature'),'MANIFEST',str(p),owner+'.'+name)
+                            old.remove(name)
+                            base.setdefault('members',{})[owner+'.'+name+'=']=spec['requires_feature']
+                        dst['readonly']=' '.join(old)
+                        dst['properties']=(dst.get('properties','')+' '+fields).strip()
                         continue
                     check(kind in ('methods','statics','virtuals','properties','readonly','signals') and
                           not set(fields.split()).intersection(dst.get(kind,'').split()),
@@ -60,6 +79,8 @@ class Registry:
                                  hex=(major<<16)|(minor<<8)|patch,hash=PIN['commit'],timestamp=0,
                                  string=f'{label}-{status} ({build})')
         self.native={c['name']:c for c in api['classes']}
+        self.variant_names=[b['name'] for b in api['builtin_classes']]
+        self.variant_names.insert(self.variant_names.index('Callable'),'Object')
         self.features={};self.classes={};self.disabled=set(disabled);self.member_modules={}
         self.builtins={}
         builtin_api={c['name']+'.'+m['name']:m for c in api['builtin_classes'] for m in c.get('methods',[])}
@@ -80,13 +101,13 @@ class Registry:
                 native=builtin_api.get(name)
                 check(name not in self.builtins and native and native['hash']==signature and
                       native['is_static']==(name in static) and (not native['is_vararg'] or name in
-                        ('Callable.bind','Callable.call','Callable.call_deferred')),'MANIFEST',mid,name)
+                        ('Callable.bind','Callable.call','Callable.call_deferred','Signal.emit')),'MANIFEST',mid,name)
                 self.builtins[name]=(mid,native)
             for name,signature in m.get('utilities',{}).items():
                 native=utilities.get(name)
                 check(name not in self.utilities and native and native['hash']==signature
                       and (not native['is_vararg'] or name in ('str','print','printerr','prints','min','max',
-                                                               'push_error','push_warning','print_rich')),'MANIFEST',mid,name)
+                                                               'push_error','push_warning','print_rich','printraw','printt','print_verbose')),'MANIFEST',mid,name)
                 self.utilities[name]=(mid,native)
             for owner,c in m['types'].items():
                 check(owner in self.native and owner not in self.classes,'MANIFEST',mid,owner)
@@ -105,7 +126,8 @@ class Registry:
                     for name in c.get(kind,'').split():
                         sig=methods.get(name)
                         check(sig and sig['is_virtual']==(kind=='virtuals') and not sig['is_static'] and
-                              (not sig['is_vararg'] or (owner,name) in (('Object','call_deferred'),('Object','emit_signal'),('GDScript','new'))),
+                              (not sig['is_vararg'] or (owner,name) in (('Object','call_deferred'),('Object','emit_signal'),('GDScript','new'),
+                                  ('SceneTree','call_group'),('SceneTree','call_group_flags'))),
                               'MANIFEST',mid,owner+'.'+name)
                         self.methods[owner,name]=sig
                 for name in (c.get('properties','')+' '+c.get('readonly','')).split():
@@ -150,6 +172,8 @@ class Registry:
         self.autoloads={}
         self.actions=raw['actions']
         self.actions_used=set()
+        self.dynamic_actions=any(isinstance(op.get('method'),dict) and op['method'].get('class')=='InputMap'
+            and op['method'].get('name')=='add_action' for row in events for op in row['events'])
         self.arities=defaultdict(dict)
         self.parameters=defaultdict(dict)
         self.results=defaultdict(dict)
@@ -411,6 +435,7 @@ class Registry:
             if name in self.attributes[t]:
                 self.use(t,where)
                 self.member(t,name,where)
+                if write:self.member(t,name+'=',where)
                 if t=='CanvasItem' and name in ('modulate','self_modulate'):self.feature('tint',where)
                 check(not write or name not in self.classes[t][1].get('readonly','').split(),'READ_ONLY',where,t+'.'+name)
                 spec=next(p for p in self.native[t]['properties'] if p['name']==name)
@@ -470,7 +495,7 @@ class Registry:
         check(desc['is_vararg'] or (sum('default_value' not in a for a in params)<=len(args)<=len(params)
                 and all(p['type'] in (arg['type'],'Variant') or arg['type']=='Variant' or
                       p['type']=='float' and arg['type']=='int' or
-                      p['type']=='String' and arg['type']=='StringName' or
+                      {p['type'],arg['type']}=={'String','StringName'} or
                       p['type'] in ('Array','Dictionary') and arg['type'].startswith(p['type']+'[')
                       for arg,p in zip(args,params))),
               'BUILTIN_ARGS',where,key)
@@ -499,6 +524,9 @@ class Registry:
         for name in info['fields']+info['signals']:
             symbol(name,path)
         for name in info['methods']:
+            if name=='_notification':
+                check(self.accepts(path,name,1),'ARGC',path,name)
+                self.feature('notifications',path)
             prop=accessor(info,name,path)
             if prop:
                 check(self.signatures(path).get(name)==(1 if prop['mode']=='set' else 0),
@@ -530,6 +558,8 @@ class Registry:
             done.add(k)
             f=self.features[k]
             limits=f.get('limits',[])
+            if k=='timeline' and 'timeline_events' in self.needed:
+                limits=['See timeline_events for editable 2D animation tracks, playback and limits.']
             if 'physics' in self.needed and k in ('character','areas'):
                 limits=['See linked physics provider for contact and shape limits.']
             result.append(dict(id=k,requires=deps,services=f.get('services',{}),why=sorted(self.needed[k]),limits=limits))

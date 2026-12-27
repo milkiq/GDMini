@@ -1,0 +1,30 @@
+{
+  "id": "physics_server",
+  "depends": [
+    "rigid",
+    "animatable",
+    "shape_owners",
+    "world_2d"
+  ],
+  "members": {
+    "PhysicsServer2D.space_get_direct_state": "space_queries"
+  },
+  "types": {
+    "PhysicsServer2D": {
+      "abstract": true,
+      "methods": "space_get_direct_state body_get_space body_get_mode body_get_shape_count body_get_shape body_get_shape_transform body_set_shape_disabled body_get_object_instance_id body_set_continuous_collision_detection_mode body_get_continuous_collision_detection_mode body_set_collision_priority body_get_collision_priority body_set_collision_layer body_get_collision_layer body_set_collision_mask body_get_collision_mask body_get_direct_state body_get_state body_set_state body_get_param body_set_param body_reset_mass_properties body_apply_central_impulse body_apply_torque_impulse body_apply_impulse body_apply_central_force body_apply_force body_apply_torque body_add_constant_central_force body_add_constant_force body_add_constant_torque body_set_constant_force body_get_constant_force body_set_constant_torque body_get_constant_torque body_set_axis_velocity body_add_collision_exception body_remove_collision_exception body_set_max_contacts_reported body_get_max_contacts_reported body_set_omit_force_integration body_is_omitting_force_integration body_test_motion"
+    },
+    "PhysicsTestMotionParameters2D": {
+      "constructible": true,
+      "properties": "from motion margin collide_separation_ray exclude_bodies exclude_objects recovery_as_collision",
+      "methods": "get_from set_from get_motion set_motion get_margin set_margin is_collide_separation_ray_enabled set_collide_separation_ray_enabled get_exclude_bodies set_exclude_bodies get_exclude_objects set_exclude_objects is_recovery_as_collision_enabled set_recovery_as_collision_enabled"
+    },
+    "PhysicsTestMotionResult2D": {
+      "constructible": true,
+      "methods": "get_travel get_remainder get_collision_point get_collision_normal get_collider_velocity get_collider_id get_collider_rid get_collider get_collider_shape get_collision_local_shape get_collision_depth get_collision_safe_fraction get_collision_unsafe_fraction"
+    }
+  },
+  "limits": [
+    "Node-owned bodies and the scene space only. No standalone shape, body or joint creation."
+  ]
+}

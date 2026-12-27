@@ -41,7 +41,7 @@ def test(out):
     call['arguments'][0]={'m':'member','name':'step','t':'String','i':0}
     negative('nonconstant_target',f,'DEFERRED_TARGET')
     f=fixture('deferred')
-    f[1]['scenes']['res://order.tscn']['connections'][0]['flags']=10
+    f[1]['scenes']['res://order.tscn']['connections'][0]['flags']=18
     negative('unsupported_connection_flag',f,'CONNECTION_FLAGS')
     f=fixture('deferred')
     f[1]['scenes']['res://order.tscn']['connections'][0]['method']='unknown'
@@ -57,8 +57,8 @@ def test(out):
     negative('listener_arity',f,'CONNECTION_METHOD')
     f=fixture('signal')
     e=next(i for row in f[2] for i in row['events'] if i.get('constant',{}).get('v') in ('4',4))
-    e['constant']['v']='8'
-    negative('ref_counted_connection',f,'CONNECTION_FLAGS')
+    e['constant']['v']='16'
+    negative('unknown_connection_flag',f,'CONNECTION_FLAGS')
     f=fixture('lifecycle')
     event(f,'write_call_method_bind','add_child')['arguments'].append({'m':'self','t':'Variant','i':0})
     negative('unknown_child_mode',f,'NODE_MODE')

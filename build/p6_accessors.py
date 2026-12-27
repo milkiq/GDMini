@@ -75,4 +75,4 @@ class PropertyEdges:
             else:continue
             literal=pool.get(arg.get('i'),{}) if arg.get('m')=='const' else {}
             if literal.get('t') in ('String','StringName','NodePath'):
-                yield from self.use(literal['v'].split(':')[0],side)
+                yield from self.use(literal['v'].removeprefix(':').split(':')[0],side)

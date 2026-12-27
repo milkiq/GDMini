@@ -1,0 +1,6 @@
+{
+  "id":"tween_arrays",
+  "depends":["tween_values"],
+  "types":{},
+  "limits":["Packed numeric, vector and color arrays only."]
+}

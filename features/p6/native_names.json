@@ -1,0 +1,14 @@
+{
+  "id":"native_names",
+  "depends":[
+    "script_services"
+  ],
+  "types":{},
+  "members":{
+    "Object.get_class":"native_names",
+    "Node.add_child":"native_names",
+    "Node.add_sibling":"native_names",
+    "Node.set_name":"native_names",
+    "Node.get_name":"native_names"
+  }
+}

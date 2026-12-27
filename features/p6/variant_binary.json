@@ -1,0 +1,34 @@
+{
+  "id":"variant_binary",
+  "depends":[
+    "packed_bytes"
+  ],
+  "types":{},
+  "utilities":{
+    "var_to_bytes":2947269930,
+    "bytes_to_var":4249819452
+  },
+  "members":{
+    "FileAccess.store_var":"variant_binary",
+    "FileAccess.get_var":"variant_binary",
+    "PacketPeer.get_var":"variant_binary",
+    "PacketPeer.put_var":"variant_binary",
+    "Marshalls.variant_to_base64":"variant_binary",
+    "Marshalls.base64_to_variant":"variant_binary"
+  },
+  "limits":[
+    "Only data Variants, no object serialization or reconstruction. Exact integers through 53 bits, at most 64 nested containers."
+  ],
+  "builtins":{
+    "PackedByteArray.encode_var":2604460497,
+    "PackedByteArray.decode_var":1740420038,
+    "PackedByteArray.decode_var_size":954237325,
+    "PackedByteArray.has_encoded_var":2914632957
+  },
+  "helpers":{
+    "PackedByteArray.encode_var":"byteEncodeVar",
+    "PackedByteArray.decode_var":"byteDecodeVar",
+    "PackedByteArray.decode_var_size":"byteDecodeVarSize",
+    "PackedByteArray.has_encoded_var":"byteHasVar"
+  }
+}
