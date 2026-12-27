@@ -19,7 +19,7 @@ GDMini 3D 把 Godot 4.8 的场景、资源和 GDScript 编译成静态 JavaScrip
 
 ## 在工作区构建
 
-需要官方 Godot 4.8-stable、与当前工具锁配套的 Recorder、Python 3.10+ 和 Node.js 18+。从源码构建时先按 [仓库说明](../README.md#从源码构建与测试) 准备工具并执行 `npm run build`。如果有旧版 Recorder，请安装或构建新版。导出时会检查二进制摘要。
+需要官方 Godot 4.8-stable、与当前工具锁配套的 Recorder、Python 3.10+ 和 Node.js 18+。从源码构建时先按[源码构建与测试](build.md)准备工具并执行 `npm run build`。如果有旧版 Recorder，请安装或构建新版。导出时会检查二进制摘要。
 
 小游戏默认按平台压缩贴图并裁剪字体，在实际构建所用的 Python 里运行 `python -m pip install Pillow fonttools` 即可安装依赖。浏览器与模块默认保留原媒体。可用 `--compact-3d` 开启压缩，或用 `--no-compact-3d` 关闭。
 
