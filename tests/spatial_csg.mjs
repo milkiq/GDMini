@@ -42,7 +42,8 @@ if(process.argv[2]){
     if(typeof expected[i]==='number')assert.ok(Math.abs(actual[i]-expected[i])<.00001,i+' '+actual[i]+' vs '+expected[i])
     else assert.equal(actual[i],expected[i])
   }
-  for(const name of ['Gate','Ball','Cut','Tile','Ring','Wedge','Pin','Beam','Bar']){
+  for(const name of ['Gate','Ball','Cut','Tile','Ring','Wedge','Pin','Beam','Bar',
+    'Defaults/Cube','Defaults/Ball','Defaults/Pin','Defaults/Ring','Defaults/Rim','Defaults/Wedge','Defaults/Group']){
     const shape=lab.get_node(name)
     assert.ok(shape.bake_static_mesh().get_surface_count()>0,name)
   }

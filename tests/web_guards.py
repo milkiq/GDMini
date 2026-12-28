@@ -50,7 +50,23 @@ def main(work):
     # All codecs are parsed even when a project has no multiplayer nodes.
     plain = project_build(TESTS / 'switch', work / 'old-plain', 'douyin')
     assert plain['status'] == 'built', plain.get('issues')
-    print('PASS ordinary project on the legacy Recorder')
+    spatial = work / 'spatial'
+    spatial.mkdir()
+    (spatial / 'project.godot').write_text(
+        'config_version=5\n[application]\nrun/main_scene="res://main.tscn"\n', 'utf8')
+    world = '[gd_scene format=3]\n[node name="World" type="Node3D"]\n[node name="Eye" type="Camera3D" parent="."]\n'
+    scene = spatial / 'main.tscn'
+    scene.write_text(world, 'utf8')
+    plain3d = project_build(spatial, work / 'old-plain-3d', 'module', renderer='webgl3d')
+    assert plain3d['status'] == 'built', plain3d.get('issues')
+    print('PASS ordinary 2D and 3D projects on the legacy Recorder')
+    scene.write_text(world + '[node name="Box" type="CSGBox3D" parent="."]\n', 'utf8')
+    rejected(spatial, work / 'old-csg', 'webgl3d', 'RECORDER_MODULE', 'CSGBox3D')
+    scene.write_text('[gd_scene format=3]\n[sub_resource type="SceneReplicationConfig" id="Config"]\n'
+                     '[node name="Root" type="Node"]\n[node name="Sync" type="MultiplayerSynchronizer" parent="."]\n'
+                     'replication_config = SubResource("Config")\n', 'utf8')
+    for renderer in ('webgl2', 'webgl3d'):
+        rejected(spatial, work / ('old-sync-' + renderer), renderer, 'RECORDER_MODULE', 'SceneReplicationConfig')
     for kind in ('SceneReplicationConfig', 'MultiplayerSpawner', 'MultiplayerSynchronizer'):
         script.write_text(f'extends Node\nvar item := {kind}.new()\n', 'utf8')
         rejected(project, work / ('old-' + kind), 'webgl2', 'RECORDER_MODULE', kind)

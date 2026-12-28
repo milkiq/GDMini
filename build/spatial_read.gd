@@ -64,7 +64,8 @@ func prepare_csg_path(shape,item,loc,nodes,state):
     # the guide's global transform to each cross-section only in a live tree.
     # A private combiner applies it to the brush without mounting any nodes,
     # while later operands retain the polygon's original coordinate frame.
-    var group=CSGCombiner3D.new()
+    # Keep the spatial reader usable on Recorders without the CSG module.
+    var group=ClassDB.instantiate(&"CSGCombiner3D")
     for key in ["operation","transform","visible","autosmooth","smoothing_angle","calculate_tangents"]:
         group.set(key,shape.get(key))
     shape.operation=0
@@ -98,6 +99,12 @@ func read_scene(packed):
         # Build only known native geometry. Never instantiate the PackedScene
         # or assign its scripts, animation players, or arbitrary metadata.
         var shape=ClassDB.instantiate(item.type)
+        if not shape:
+            problem(loc,"could not instantiate "+item.type)
+            continue
+        # Rebuilt brushes never enter the scene tree. Reapply the operation
+        # to mark even a primitive with only default fields dirty before baking.
+        shape.set_operation(shape.get_operation())
         var authored={}
         for j in state.get_node_property_count(i):
             var key=str(state.get_node_property_name(i,j))

@@ -56,6 +56,17 @@ projection = 1
 size = 6.0
 current = true
 [node name="Sun" type="DirectionalLight3D" parent="."]
+[node name="Defaults" type="Node3D" parent="."]
+position = Vector3(20, 0, 0)
+[node name="Cube" type="CSGBox3D" parent="Defaults"]
+[node name="Ball" type="CSGSphere3D" parent="Defaults"]
+[node name="Pin" type="CSGCylinder3D" parent="Defaults"]
+[node name="Ring" type="CSGTorus3D" parent="Defaults"]
+[node name="Rim" type="CSGTorus3D" parent="Defaults"]
+sides = 24
+[node name="Wedge" type="CSGPolygon3D" parent="Defaults"]
+[node name="Group" type="CSGCombiner3D" parent="Defaults"]
+[node name="Child" type="CSGBox3D" parent="Defaults/Group"]
 [node name="Gate" type="CSGCombiner3D" parent="."]
 position = Vector3(-2.5,1,0)
 [node name="Panel" type="CSGBox3D" parent="Gate"]
@@ -141,6 +152,9 @@ func inspect_lab():
     var tile: CSGMesh3D = $Tile
     var beam: CSGPolygon3D = $Beam
     var bar: CSGPolygon3D = $Bar
+    var cube: CSGBox3D = $Defaults/Cube
+    var torus: CSGTorus3D = $Defaults/Ring
+    var group: CSGCombiner3D = $Defaults/Group
     var mesh := gate.bake_static_mesh()
     var cross_section := beam.bake_static_mesh().get_aabb()
     return [gate.is_root_shape(),opening.is_root_shape(),gate.get_meshes().size(),
@@ -149,7 +163,9 @@ func inspect_lab():
         pin.get_sides(), tile.get_mesh().get_surface_count(), gate.get_meshes()[1] == mesh,
         opening.bake_static_mesh() == null, mesh.get_aabb().size.x,
         beam.get_mode(),beam.get_path_interval(),beam.get_path_rotation_accurate(),beam.is_path_local(),
-        cross_section.position.y,cross_section.size.x,bar.is_path_local(),bar.bake_static_mesh().get_aabb().position.y]
+        cross_section.position.y,cross_section.size.x,bar.is_path_local(),bar.bake_static_mesh().get_aabb().position.y,
+        cube.bake_static_mesh().get_aabb().size.x, torus.bake_static_mesh().get_aabb().size.z,
+        group.bake_static_mesh().get_aabb().size.y]
 ''','utf8')
 
 
@@ -170,7 +186,7 @@ func run():
 ''','utf8')
     log=invoke(STOCK,game,root/'profile',['--script',str(script),'--quit-after','8'])
     trace=json.loads(next(line[8:] for line in log.splitlines() if line.startswith('CSG_LAB=')))
-    assert len(trace)==24,trace
+    assert len(trace)==27 and min(trace[-3:])>0,trace
     (root/'oracle.json').write_text(json.dumps(trace),'utf8')
 
 
@@ -212,7 +228,22 @@ def check_tangents():
         other=mesh(values,generated)
         reconcile_generated_vertices(mesh(original),other)
         assert other['catalog']['mesh']['surfaces'][0]['2']==(original if equal else values)
-    print('PASS generated CSG tangent precision, direction and handedness checks')
+    # A stock torus can land on different corners of the octahedral seam.
+    from spatial import same_csg_directions
+    edge=9.156111627817154e-05
+    assert same_csg_directions([-edge,0,-1,-1],[edge,0,-1,-1],4)
+    assert not same_csg_directions([-edge,0,-1,-1],[edge,0,-1,1],4)
+    assert not same_csg_directions([-edge,0,-1],[edge,0,1],3)
+    assert not same_csg_directions([-edge,0,-1],[.00012,0,-1],3)
+    assert not same_csg_directions([1,0,0],[.99,0,0],3)
+    assert not same_csg_directions([1,0,0],[1,float('nan'),0],3)
+    def normal(x, generated):
+        return {'catalog':{'mesh':{'kind':'ArrayMesh','generated_csg':generated,'surfaces':[{'1':[x,0,-1]}]}}}
+    for generated in (False, True):
+        edited,recorded=normal(0,generated),normal(-3.0518509447574615e-05,generated)
+        reconcile_generated_vertices(edited,recorded)
+        assert (edited==recorded)==generated
+    print('PASS generated CSG normal and tangent precision, direction and handedness checks')
 
 
 def run(root,targets=(),native=False):
