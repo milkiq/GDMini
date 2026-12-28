@@ -1,0 +1,12 @@
+{
+  "id": "shortcut_context",
+  "depends": [
+    "key_input",
+    "gui_focus"
+  ],
+  "members": {
+    "Control.shortcut_context": "shortcut_context",
+    "Control.get_shortcut_context": "shortcut_context",
+    "Control.set_shortcut_context": "shortcut_context"
+  }
+}

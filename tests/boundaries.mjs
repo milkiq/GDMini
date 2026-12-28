@@ -14,7 +14,7 @@ const layer={
   'zip-format':'zipformat',
   'zip-reader':'zipreader','zip-packer':'zippacker',
   'compressed-file':'compressedfile',compression:'compression',fastlz:'fastlz',
-  'input-text':'inputtext',platform:'hostinfo',
+  'input-text':'inputtext','number-text':'numbertext',platform:'hostinfo',
   'space-math':'spacemath','quaternion-math':'rotationmath','quaternion-cubic':'rotationcubic',
   'space-data':'spacedata',
   'projection-math':'projectionmath',
@@ -24,19 +24,25 @@ const layer={
   'canvas-texture':'canvastexture','canvas-normal':'canvasnormal',
   accessors:'accessors','particle-settings':'particlesettings','gpu-particles':'gpuparticles','curve-texture':'curvetexture',
   'package-boot':'packageboot','node-duplicate':'duplicate',
+  'remote-affine':'remoteaffine','remote-transform':'remote','remote-transform-2d':'remote2d',
   collections:'collections','collection-tags':'value',
   bytes:'bytes','packed':'packed','variant-binary':'variantbinary',marshalls:'marshalls',
-  'deep-copy':'deepcopy','variant-hash':'varianthash','variant-utility':'variantutility','godot-json':'json','json-reader':'jsonreader','json-native':'jsonnative','text-values':'textvalues',
-  files:'files','variant-text':'varianttext','resource-saver':'resourcesaver','config-file':'configfile',
+  'deep-copy':'deepcopy','variant-hash':'varianthash','hash-word':'hashword','member-info':'memberinfo','variant-utility':'variantutility','godot-json':'json','json-reader':'jsonreader','json-native':'jsonnative','text-values':'textvalues',
+  files:'files','temp-files':'tempfiles','variant-text':'varianttext','resource-saver':'resourcesaver','config-file':'configfile',
+  'resource-graph':'resourcegraph','resource-text':'resourcetext','resource-binary':'resourcebinary',
   network:'network','network-port':'networkport',
   'packet-peer':'packetpeer','multiplayer-peer':'multiplayerpeer','websocket-multiplayer':'websocketmultiplayer',
   'scene-multiplayer':'scenemultiplayer',
+  'scene-rpc':'scenerpc','rpc-data':'rpcdata','rpc-methods':'rpcmethods',
+  'multiplayer-synchronizer':'synchronizer','scene-sync':'scenesync',
+  'multiplayer-spawner':'spawner','scene-spawn':'scenespawn',
   webrtc:'webrtc',
   'webrtc-multiplayer':'webrtcmultiplayer',
   'array-sort':'collections',
   'array-callbacks':'collectioncallbacks',
   script:'script',
   'project-values':'projectvalues','script-globals':'scriptglobals','game-math':'gamemath','vector-math':'vectormath','rect-math':'rectmath','time':'time',translation:'translation',
+  'locale-core':'localecore','locale-rules':'localerules','translation-data':'translationdata',
   regex:'scriptglobals',
   'script-string':'scriptglobals','string-search':'search','string-parse':'textparse','node-path':'value',
   'variant-convert':'scriptconvert',
@@ -44,13 +50,19 @@ const layer={
   expression:'script',
   packages:'packages',async:'async','collision-polygon':'polygonshape',
   navigation:'navigation','navigation-query':'navigationquery','navigation-path':'navigationpath',
-  'navigation-agent':'navigationagent',
+  'navigation-agent':'navigationagent','navigation-map':'navigationmap',
+  'navigation-link':'navigationlink','navigation-link-node':'navigationlinknode',
+  'navigation-avoidance':'navigationavoidance','navigation-velocity':'navigationvelocity',
   line:'line','line-mesh':'linegeometry','line-raster':'lineraster','mask-target':'masktarget',
   'custom-draw':'customdraw','custom-geometry':'drawgeometry','custom-text':'drawtext',triangulate:'triangulation',
   'custom-replay':'drawreplay','custom-shapes':'customdraw',
   material:'material',shader:'shader',effects:'effects',noise:'noise','color-static':'colorstatic','color-math':'colormath',
   font:'font',label:'label','ui-rich':'rich',ui:'ui','ui-button':'button','ui-layout':'layout','ui-range':'range','ui-scroll':'scroll',
   'ui-tabs':'tabs','ui-option':'option','ui-item-list':'itemlist','ui-popup-list':'popupList',
+  'ui-popup-menu':'popupMenu','ui-menu':'menuButton',
+  'ui-link-button':'linkButton','ui-spin-box':'spinBox','ui-spin-expression':'spinExpression',
+  'ui-tree':'uiTree','ui-tree-item':'treeItem','ui-tree-layout':'treeLayout','ui-tree-draw':'treeDraw',
+  'ui-color-field':'colorField','ui-color-picker':'picker','ui-color-picker-button':'pickerButton',
   'ui-line-edit':'textinput','ui-text-buffer':'textbuffer','ui-text-wrap':'textwrap','ui-text-edit':'textedit',
   audio:'audio','audio-server':'audio','audio-effects':'audioeffects','audio-mix':'audiomix','audio-generator':'audiostreams','audio-streams':'audiostreams',
   'interactive-music':'music',
@@ -69,12 +81,17 @@ const layer={
   'geometry-queries':'geometryqueries',
   'one-way':'oneway','shape-pairs':'shapepairs','tile-surface':'surface',
   atlas:'atlas','sprite-region':'region','sprite-frames':'frames','animated-sprite':'sprite',
-  'sprite-playback':'spriteplayback',
+  'sprite-playback':'spriteplayback','sprite-sheet':'spritesheet',
   tiles:'tiles','tile-atlas':'tiledata','tile-pattern':'tilemeta','tile-animation':'tilemeta','tile-details':'tilemeta',
+  tilemap:'tilemap',
   animation:'clip','animation-track':'track','animation-player':'player','animation-tree':'blendtree',property:'channel',
+  'animation-graph':'animationgraph','animation-state':'animationstate','animation-space':'animationspace',
   tween:'tween','tween-port':'tweenport','tween-values':'tweenvalues',easing:'easing',
-  'resource-index':'resourceindex',resource:'resource',rectangle:'shape',resources:'resources',project:'project','scene-change':'scenechange',actions:'actions',
+  'resource-preloader':'preloader','resource-index':'resourceindex',resource:'resource',shortcut:'shortcut',rectangle:'shape',resources:'resources',project:'project','scene-change':'scenechange',actions:'actions',
   affine:'affine',viewport:'viewport',renderer:'renderer',raster:'raster',webgl:'raster',coverage:'coverage',targets:'targets',
+  parallax:'viewnode','parallax-scroll':'parallaxScroll','parallax-repeat':'parallaxRepeat','camera-follow':'cameraFollow',
+  'screen-notifier':'screenNotifier','screen-enabler':'screenEnabler',
+  'input-sensors':'inputSensors',
   camera:'viewnode',layer:'viewnode',control:'control','color-rect':'controlnode','ui-theme':'theme','ui-stylebox':'stylebox','ui-label-flow':'labelFlow','ui-box':'boxPaint',
   'ui-live-theme':'liveTheme','ui-label-settings':'labelSettings',
   'empty-space':'provider', boot:'boot', game:'game', index:'public'
@@ -84,7 +101,7 @@ const allowed={
   zipreader:['object','value','files','compression','zipformat'],
   zippacker:['object','files','compression','zipformat'],
   compressedfile:['compression'],compression:['value','fastlz'],fastlz:[],
-  inputtext:[],hostinfo:['value','inputtext'],
+  inputtext:['numbertext'],numbertext:[],hostinfo:['value','inputtext'],
   spacemath:['value','vectormath'],rotationmath:['value','vectormath','spacemath'],
   spacedata:['spacemath','value','affine','projectionmath'],projectionmath:['value','spacemath'],
   rotationcubic:['value','gamemath','spacemath','rotationmath'],boxmath:['value','spacemath'],spaceops:['value','spacemath'],
@@ -97,9 +114,10 @@ const allowed={
   polygon:['value','canvas','ports','triangulation'],
   accessors:[],particlesettings:['accessors','value'],
   gpuparticles:['accessors','particlesettings','material','value','affine','ports','canvas','object','tree','random','colorstatic','colormath'],
+  remoteaffine:['affine'],remote:['object','tree'],remote2d:['canvas','remote','remoteaffine'],
   curvetexture:['curve','resources','ports','value','accessors'],
   line:['canvas','curve','value','ports','linegeometry'],linegeometry:['ports','value','curve'],
-  customdraw:['value','affine','ports','region','drawgeometry','drawreplay','triangulation'],
+  customdraw:['value','affine','ports','region','drawgeometry','drawreplay','triangulation','boxPaint'],
   drawgeometry:['value','drawreplay','linegeometry'],triangulation:[],
   drawreplay:['affine','ports'],
   drawtext:['value','resource','font','customdraw','drawreplay','labelFlow'],
@@ -107,22 +125,36 @@ const allowed={
   packageboot:['boot','ports','simulation','packages'],
   collections:['value','object','spacedata'],
   packed:['bytes','value'],bytes:['value'],variantbinary:['bytes','value','varianttext'],marshalls:['bytes','variantbinary'],
-  files:['compression','compressedfile','bytes','ports','object','value','variantbinary'],
+  files:['compression','compressedfile','bytes','ports','object','value','variantbinary','tempfiles'],
+  tempfiles:['object'],
   deepcopy:['value'],
-  varianthash:['value','varianttext','search','textvalues'],
+  hashword:[],memberinfo:['hashword','search','value'],
+  varianthash:['hashword','value','varianttext','search','textvalues'],
   variantutility:['object','value','affine','colorstatic','scriptglobals','textvalues','varianttext','spacedata'],
-  json:['resource','value','jsonreader','jsonnative','textvalues'],jsonreader:['textvalues'],jsonnative:['value','varianttext','jsonreader','textvalues'],textvalues:['value','varianttext','object'],
-  varianttext:['bytes','value','affine','spacedata'],configfile:['object','files','varianttext','value'],resourcesaver:['files','value','varianttext'],
+  json:['resource','value','jsonreader','jsonnative','textvalues'],jsonreader:['textvalues'],jsonnative:['value','varianttext','jsonreader','textvalues'],textvalues:['value','varianttext','object','numbertext'],
+  varianttext:['bytes','value','affine','spacedata'],configfile:['object','files','varianttext','value'],
+  resourcesaver:['files','value','bytes','resourcegraph','resourcetext','resourcebinary'],
+  resourcegraph:['value','varianttext'],resourcetext:['value','varianttext','resourcegraph','bytes'],
+  resourcebinary:['value','varianttext','resourcegraph','bytes'],
   network:['object','tree','value','bytes','networkport','variantbinary','packetpeer'],networkport:[],
   packetpeer:['object','bytes','variantbinary'],multiplayerpeer:['object','packetpeer'],
   websocketmultiplayer:['multiplayerpeer','packetpeer','network','networkport','variantbinary'],
-  scenemultiplayer:['object','multiplayerpeer','value','bytes','packetpeer'],
+  scenemultiplayer:['object','multiplayerpeer','value','bytes','packetpeer','scenerpc','tree'],
+  scenerpc:['scenemultiplayer','tree','multiplayerpeer','bytes','value','rpcdata','rpcmethods','scenesync'],
+  rpcdata:['bytes','object','value','varianttext','variantbinary'],
+  rpcmethods:['object','async','tree','variantbinary'],
+  synchronizer:['tree','resource','object','value','variantbinary','scenesync'],
+  scenesync:['tree','synchronizer','scenerpc','rpcdata','varianttext','scenespawn'],
+  preloader:['tree','resource','value'],
+  spawner:['tree','object','variantbinary','rpcdata','scenespawn'],
+  scenespawn:['tree','spawner','synchronizer','scenerpc','scenesync','object','multiplayerpeer','rpcdata','bytes'],
   webrtc:['bytes','networkport','object','packetpeer','variantbinary'],
   webrtcmultiplayer:['webrtc','multiplayerpeer','packetpeer','variantbinary'],
   collectioncallbacks:['collections','async'],
-  script:['object','resource'],
+  script:['object','resource','rpcmethods'],
   scriptmetadata:['object','collections'],
-  time:['value'],gamemath:['value'],colormath:['value','colorstatic','vectormath'],vectormath:['value','gamemath'],rectmath:['value','vectormath'],translation:[],engine:['object'],projectvalues:['value'],scriptglobals:['projectvalues','textvalues','engine','gamemath','object','value','random','time','translation','hostinfo','spacedata'],
+  time:['value'],gamemath:['value'],colormath:['value','colorstatic','vectormath'],vectormath:['value','gamemath'],rectmath:['value','vectormath'],translation:['localecore','localerules','translationdata','value'],
+  localecore:[],localerules:['localecore'],translationdata:['resource','value','localecore','localerules'],engine:['object'],projectvalues:['value'],scriptglobals:['projectvalues','textvalues','engine','gamemath','object','value','random','time','translation','hostinfo','spacedata'],
   search:['value','scriptglobals'],textparse:['value','scriptglobals','search'],
   scriptconvert:['collections','value','scriptglobals'],
   music:['audio','audioport','value'],
@@ -131,9 +163,14 @@ const allowed={
   oneway:['canvas','value'],shapepairs:['object','canvas'],surface:['value','ports'],
   partition:['value'],polygonops:['value','partition'],
   geometryqueries:['value','partition','polygonops'],
-  navigation:['canvas','object','resource','tree','value','affine','ports','navigationquery','navigationpath'],
+  navigation:['canvas','object','resource','tree','value','affine','ports','navigationmap','navigationpath','navigationavoidance','navigationlink','partition'],
+  navigationmap:['tree','value','object','affine','ports','navigationquery'],
+  navigationavoidance:['tree','canvas','value','object','navigationmap','navigationvelocity','navigationlink'],
+  navigationlink:['value','object','navigationmap','navigationquery'],
+  navigationlinknode:['tree','canvas','value','object','affine','ports','navigationmap','navigationlink'],
+  navigationvelocity:['value'],
   navigationquery:['value'],navigationpath:['value','object','navigationquery'],
-  navigationagent:['tree','object','canvas','value','navigation','navigationpath'],
+  navigationagent:['tree','object','canvas','value','navigation','navigationpath','navigationmap','navigationavoidance','navigationlinknode'],
   material:['resource'],
   shader:['resource','material','value','ports'],effects:['ports','raster','value'],
   noise:['resource','value'],
@@ -141,6 +178,9 @@ const allowed={
   font:['value','ports','affine'],label:['control','value','font','ports','affine','resource','object','rich','boxPaint','labelFlow','labelSettings'],
   labelSettings:['resource','value','font','ports'],
   labelFlow:['font'],
+  linkButton:['button','control','affine','font','labelFlow','ui','value','ports'],
+  spinBox:['ui','textinput','node','control','object','value','affine','font','gamemath','scriptglobals','textparse','spinExpression','ports'],
+  spinExpression:[],
   rich:['value','font','colorstatic'],theme:['value'],
   audio:['tree','canvas','object','resource','audioport','value','audiomix','audioeffects'],
   audioeffects:['resource','audioport'],
@@ -148,14 +188,23 @@ const allowed={
   pathfinding:['value','object','frontier'],frontier:[],
   particles:['accessors','canvas','object','tree','value','random','affine','ports'],
   boxPaint:['value','affine','ports','stylebox'],
-  ui:['control','value','affine','region','ports','boxPaint'],button:['control','tree','value','object','font','ui','ports','region','affine','bitmap','resource'],
+  ui:['control','value','affine','region','ports','boxPaint'],button:['shortcut','control','tree','value','object','font','ui','ports','region','affine','bitmap','resource'],
   layout:['control','value','affine','ui','ports'],
   scroll:['control','value','affine','ui','tree','ports'],
   tabs:['control','value','affine','ui','ports','font'],
-  option:['control','tree','button','ui','value','affine','ports','font','popupList'],
+  option:['control','tree','button','ui','value','affine','ports','font','popupList','popupMenu'],
   popupList:['control','tree','ui','value','affine','ports','font'],
+  popupMenu:['control','tree','window','object','value','ports','font','popupList','shortcut'],
+  menuButton:['button','popupMenu','popupList','object','tree','affine','ports','value'],
+  uiTree:['control','object','scroll','treeItem','treeLayout','treeDraw','value','font','ports','affine'],
+  treeItem:['object','value','ports','uiTree'],
+  treeLayout:['control','ui','treeItem','uiTree','value','font','region'],
+  treeDraw:['control','ui','uiTree','treeLayout','treeItem','value','font','ports','affine'],
   itemlist:['control','ui','scroll','value','affine','ports','font','region'],
   range:['control','tree','value','affine','ui','ports','font'],
+  colorField:['control','value','colorstatic','colormath','affine','range','ports'],
+  picker:['control','ui','textinput','colorField','value','colorstatic','colormath','font','ports'],
+  pickerButton:['button','picker','colorField','window','popupList','renderer','control','tree','affine','value','ui','ports'],
   textinput:['control','tree','object','value','affine','ui','ports','font'],
   textbuffer:['value'],
   textwrap:['font'],
@@ -169,16 +218,20 @@ const allowed={
   image:['value','bytes','imagecodec','resource'],imagecodec:['value','bytes'],
   imagetexture:['image','resources','ports','value'],
   path:['curve','canvas','tree','value'],
-  indexedproperty:['value'],object:['indexedproperty'],clock:[],value:[],audioport:[], ports:['value','affine','viewport','audioport','tweenport','object','networkport','inputtext'], groupactions:['object','indexedproperty'], tree:['value','ports','object','resource','indexedproperty','groupactions','scenemultiplayer'], scene:['value','tree','object','duplicate'],
+  inputSensors:['value','object'],
+  indexedproperty:['value','colormath'],object:['indexedproperty','memberinfo'],clock:[],value:[],audioport:[], ports:['value','affine','viewport','audioport','tweenport','object','networkport','inputtext','inputSensors'], groupactions:['object','indexedproperty'], tree:['value','ports','object','resource','indexedproperty','groupactions','scenemultiplayer','rpcmethods'], scene:['value','tree','object','duplicate'],
   duplicate:['tree','object','collections'],
   simulation:['tree','ports','clock'], canvas:['accessors','value','tree','ports','affine','material','shader','object','customdraw','drawgeometry','drawtext','drawreplay','world2d'], node:['value','ports','tree','canvas','object','collision'],
-  resourceindex:['value'],resource:['object','deepcopy'],shape:['value','resource','geometry','ports','affine','sweep'],resources:['tree','object','ports','resource','resourceindex','value','files','image'],scenechange:['tree','object'],project:['tree','resources','object','ports','scenechange'],actions:['ports','value','object'],
+  resourceindex:['value'],resource:['object','deepcopy'],shortcut:['ports','resource'],shape:['value','resource','geometry','ports','affine','sweep'],resources:['tree','object','ports','resource','resourceindex','value','files','image'],scenechange:['tree','object'],project:['tree','resources','object','ports','scenechange'],actions:['ports','value','object'],
   region:['ports','value'],atlas:['resources','value','region','ports'],frames:['resource','object','ports'],
   tiles:['surface','canvas','object','ports','value','tiledata','tree','tilemeta'],tiledata:['resource','object','ports','value','tilemeta'],
+  tilemap:['tiles','canvas','object','tree','value','tiledata','tilemeta'],
   tilemeta:['resource','object','value','ports','tree'],
   track:['value','gamemath','channel'],clip:['resource','channel','track','value','object'],
   player:['clip','channel','tree','object','audioport','value','gamemath','easing'],channel:['object','value','resource'],
-  blendtree:['clip','player','tree','object','channel','resource','value'],
+  blendtree:['clip','player','tree','object','channel','resource','value','animationgraph'],
+  animationgraph:['resource','value','object','curve'],animationstate:['animationgraph','object','resource','value','curve'],
+  animationspace:['animationgraph','value','geometryqueries','object'],
   easing:[],tweenport:['value','object','affine','spacemath'],
   tweenvalues:['value','object','affine','spacemath','spaceops','colormath','tweenport'],
   tween:['value','object','channel','tweenport','tweenvalues','easing'],
@@ -190,11 +243,14 @@ const allowed={
   narrow:['value','ports','geometry','contact','sweep'],physics:['surface','tree','canvas','ports','value','body','sensor','geometry','narrow','contact','shape','object','collision','query','affine','platform','rigid','dynamics','oneway','sweep'],
   query:['surface','tree','canvas','ports','value','sensor','geometry','narrow','shape','object','collision','resource','affine','sweep'],
   sweep:['value','geometry'],
-  spriteplayback:['tree','object','frames'],
-  sprite:['canvas','value','object','ports','region','frames','tree','spriteplayback'],
+  spritesheet:['tree','ports','value','object'],
+  spriteplayback:['tree','object','frames','ports'],
+  sprite:['canvas','value','object','ports','region','frames','tree','spriteplayback','spritesheet'],
   affine:['ports','value','vectormath'],viewport:['affine','value','ports','object'],
-  renderer:['value','affine','tree','canvas','ports','viewport','canvaslighting'],raster:['viewport','ports','coverage','targets','lineraster','effects','masktarget','triangulation'],coverage:['ports'],targets:['ports'],masktarget:['targets'],
-  viewnode:['tree','object','canvas','ports','viewport','affine','value'],control:['tree','object','canvas','ports','affine','value','theme','stylebox','liveTheme'],controlnode:['control','value','ports'],
+  parallaxScroll:['value'],parallaxRepeat:['ports','affine','value'],cameraFollow:['canvas','value'],
+  screenNotifier:['canvas','tree','value','object','ports','affine'],screenEnabler:['screenNotifier','tree','object'],
+  renderer:['value','affine','tree','canvas','ports','viewport','canvaslighting','parallaxRepeat','screenNotifier'],raster:['viewport','ports','coverage','targets','lineraster','effects','masktarget','triangulation'],coverage:['ports'],targets:['ports'],masktarget:['targets'],
+  viewnode:['tree','object','canvas','ports','viewport','affine','value','parallaxScroll','parallaxRepeat','cameraFollow'],control:['tree','object','canvas','ports','affine','value','theme','stylebox','liveTheme'],controlnode:['control','value','ports'],
   liveTheme:['value','resource','stylebox'],
   stylebox:['resource','object','value','theme'],
   provider:['value','ports'],boot:['ports','simulation'],game:['simulation','renderer','tree','viewport','ports'],
@@ -202,12 +258,18 @@ const allowed={
 }
 const files=list('engine','.ts')
 const spatialFiles=list('engine/spatial','.ts')
-const shared=new Set(['variant-utility','godot-json','text-values','engine-state','collection-tags','color-math','vector-math','rect-math','game-math','actions','affine','async','bytes','packed','color-static','files','config-file','variant-text','variant-binary','marshalls','network','network-port','object','packages','ports','random','scene-change','time','translation','tree','timer','tween','value','viewport','webgl'])
+const shared=new Set(['shortcut','variant-utility','godot-json','text-values','engine-state','collection-tags','color-math','vector-math','rect-math','game-math','actions','affine','async','bytes','packed','color-static','files','config-file','variant-text','variant-binary','marshalls','network','network-port','object','packages','ports','random','scene-change','time','translation','tree','timer','tween','value','viewport','webgl'])
+shared.add('translation-data')
 shared.add('astar-graph')
+shared.add('astar-frontier')
+shared.add('navigation-velocity')
 for(const name of ['audio','audio-port','audio-server','audio-streams','audio-generator','interactive-music'])shared.add(name)
 shared.add('multiplayer-peer')
 shared.add('websocket-multiplayer')
 shared.add('scene-multiplayer')
+shared.add('multiplayer-synchronizer')
+shared.add('multiplayer-spawner')
+shared.add('resource-preloader')
 shared.add('webrtc')
 shared.add('webrtc-multiplayer')
 shared.add('compression')
@@ -216,6 +278,7 @@ shared.add('zip-packer')
 shared.add('platform')
 shared.add('group-actions')
 shared.add('variant-hash')
+shared.add('member-info')
 shared.add('deep-copy')
 shared.add('resource')
 shared.add('resource-index')
@@ -223,10 +286,13 @@ shared.add('resource-saver')
 shared.add('project-values')
 shared.add('geometry-queries')
 shared.add('astar-grid')
+shared.add('remote-affine')
+shared.add('remote-transform')
 shared.add('accessors')
 shared.add('particle-settings')
 shared.add('curve')
 shared.add('sprite-playback')
+shared.add('sprite-sheet')
 shared.add('sprite-frames')
 for(const name of ['space-math','quaternion-math','quaternion-cubic','box-math','space-ops','space-data','projection-math'])shared.add(name)
 assert.deepEqual(files.map(f=>f.slice(0,-3)).sort(),Object.keys(layer).sort())
@@ -250,13 +316,13 @@ function checkFile(file,text){
         return
       }
       if(spatial){
-        assert.ok(ts.isStringLiteral(spec)&&/^\.\.?\/[a-z-]+\.js$/.test(spec.text),'external dependency: '+file)
+        assert.ok(ts.isStringLiteral(spec)&&/^\.\.?\/[a-z-]+(?:-[23]d)?\.js$/.test(spec.text),'external dependency: '+file)
         const local=spec.text.startsWith('./'),target=spec.text.split('/')[1].slice(0,-3)
         assert.ok(local?spatialFiles.includes(target+'.ts'):shared.has(target),'layer violation '+id+' -> '+target)
         refs.push({from:id,to:local?'spatial/'+target:target})
         return
       }
-      assert.ok(ts.isStringLiteral(spec)&&/^\.\/[a-z-]+\.js$/.test(spec.text),'external dependency: '+file)
+      assert.ok(ts.isStringLiteral(spec)&&/^\.\/[a-z-]+(?:-[23]d)?\.js$/.test(spec.text),'external dependency: '+file)
       const target=spec.text.slice(2,-3)
       assert.ok(allowed[layer[id]].includes(layer[target]),'layer violation '+id+' -> '+target)
       refs.push({from:id,to:target})
@@ -295,6 +361,9 @@ for(const entry of entries)for(const [name,parts] of Object.entries(entry.types?
 const exported=Object.keys(types).filter(name=>!types[name].abstract&&
     (api[name]===api.Node||api[name]?.prototype instanceof api.Node))
 const services=Object.assign({},...entries.map(f=>f.services))
+const windowMembers=entries.find(f=>f.id==='viewports').members
+const popups=[new api.PopupMenu(),new api.PopupPanel()]
+for(const popup of popups)assert.ok(popup instanceof api.Window)
 const symbols=[]
 function surface(name,spec){
   // Abstract entries also expose non-instantiable script types and resource APIs.
@@ -309,6 +378,16 @@ function surface(name,spec){
   for(const [kind,key] of [['method','methods'],['hook','virtuals'],['field','properties'],['field','readonly'],['signal','signals']]){
     for(const k of words(spec[key])){
       const path=name+'.'+k
+      if(name==='Window'&&windowMembers[path]==='ui_popup_menu'){
+        // The linker admits these inherited members only on Popup receivers.
+        for(const popup of popups){
+          if(kind==='method')assert.equal(typeof popup[k],'function',path)
+          if(kind==='field')assert.ok(k in popup,path)
+          if(kind==='signal')assert.ok(popup[k] instanceof api.Signal,path)
+        }
+        symbols.push({kind,path})
+        continue
+      }
       if(kind==='hook'||kind==='method'){
         // Optional capabilities extend the typed loader without pulling a
         // mount/decoder into every small game using load().

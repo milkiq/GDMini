@@ -1,10 +1,13 @@
 // A Script is a linked class descriptor, never a source string or dynamic importer.
 import {GDObject,attachScript} from './object.js'
 import {Resource} from './resource.js'
+import {rpcConfig} from './rpc-methods.js'
+declare const GDMINI_SCENE_RPC:boolean
 
 export class Script extends Resource{
   constructor(path='',private readonly globalName='',private readonly nativeBase=''){super(path)}
   get_instance_base_type(){return this.nativeBase}
+  get_rpc_config():unknown{return null}
   get_base_script():Script|null{return null}
   can_instantiate(){return false}
   is_tool(){return false}
@@ -33,6 +36,9 @@ export class GDScript extends Script{
     if(ctor)attachScript(ctor,this)
   }
   override get_base_script(){return this.parent?.()??null}
+  override get_rpc_config():unknown{
+    return (typeof GDMINI_SCENE_RPC==='undefined'||GDMINI_SCENE_RPC)&&this.ctor?rpcConfig(this.ctor.prototype,true)??new Map():null
+  }
   override has_script_method(name:string):boolean{return this.methods.includes(name)||!!this.get_base_script()?.has_script_method(name)}
   override has_script_signal(name:string):boolean{return this.signals.includes(name)||!!this.get_base_script()?.has_script_signal(name)}
   override is_tool(){return this.tool}
@@ -42,7 +48,7 @@ export class GDScript extends Script{
     if(!this.ctor||args.length<this.minInitArgs||args.length>this.maxInitArgs)throw TypeError('Expected a linked script initializer')
     return new this.ctor(...args)
   }
-  cloneStorage(source:GDObject,map?:(value:unknown)=>unknown,remember?:(copy:object)=>void){
+  cloneStorage(source:GDObject,map?:(value:unknown)=>unknown,remember?:(copy:object)=>void):GDObject{
     if(source.get_script()!==this)throw TypeError('Script identity mismatch')
     const copy=this.new()
     remember?.(copy)

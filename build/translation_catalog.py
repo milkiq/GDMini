@@ -86,4 +86,6 @@ def link_catalog(config, reg=None):
         catalog = dict(path=path, locale=locale, messages=table)
         if not item['compressed']:
             catalog['rule'] = plural_expression(item['rules'],path)
+            if item['rules']:
+                catalog['override'] = item['rules']
         config['translations'].append(catalog)

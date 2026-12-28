@@ -1,8 +1,15 @@
 import {Color,Vector2} from './value.js'
 import {compose} from './affine.js'
 import type {Affine,DrawCommand} from './ports.js'
-import type {FlatBox} from './ui-stylebox.js'
-export type {FlatBox} from './ui-stylebox.js'
+import {paint,type FlatBox,type StyleBox} from './ui-stylebox.js'
+export type {FlatBox,StyleBox} from './ui-stylebox.js'
+
+// Share the Control painter with CanvasItem without depending on Control.
+// The drawing list records geometry and colours at the time of the call.
+export function drawStyleBox(out:DrawCommand[],matrix:Affine,size:Vector2,style:StyleBox){
+  const box=style[paint]()
+  if(box.color||box.edge)drawBox(out,matrix,size,box)
+}
 
 // The stock rounded rectangle uses a polygonal arc with two concentric
 // rings. Interpolating alpha normal to each side reproduces the AA ramp.

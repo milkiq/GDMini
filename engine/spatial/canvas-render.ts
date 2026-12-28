@@ -10,6 +10,7 @@ import {shaderSource} from './shader.js'
 import {Paint,themeOf} from './paint.js'
 import {SpatialWindow} from './nodes.js'
 import {triangulate} from './geometry.js'
+import {frameRegion,textureRegion} from './texture-region.js'
 
 export interface CanvasItem {
   node:CanvasNode
@@ -84,29 +85,22 @@ export class CanvasRenderer {
     else if(shader.modes.has('blend_mul'))gl.blendFunc(gl.DST_COLOR,gl.ZERO)
     else gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA)
     const size=n.size,w=size.x,h=size.y,full=new Rect2(zero,size)
+    let filter=n.texture_filter
+    for(let p=n.get_parent();!filter&&p instanceof CanvasNode;p=p.get_parent())filter=p.texture_filter
     let transform=matrix
     const draw=(surface:Surface,texture?:Texture|null,ink=white,bounds?:number[],rect?:number[],
-                multi?:MultiMesh,custom?:Affine)=>{
+                multi?:MultiMesh,custom?:Affine,clip=false)=>{
       if(!surface[0]?.length||!ink.a)return
       this.device.draw(frame,{surface,texture,shader,model:matrix2(custom??transform),tint:tint(color,ink),
-        params:style?.$params,instance:n.$params,multi,rect,bounds,path:style?.shader?.resource_path})
+        params:style?.$params,instance:n.$params,multi,rect,bounds,filter,clip,path:style?.shader?.resource_path})
     }
-    const rect=(where:Rect2,texture?:Texture|null,ink=white,src?:Rect2,flipX=false,flipY=false)=>{
+    const rect=(where:Rect2,texture?:Texture|null,ink=white,src?:Rect2,flipX=false,flipY=false,clip=false)=>{
       const {position:p,size:s}=where
       if(!s.x||!s.y)return
-      let uv:number[]|undefined
       if(texture){
-        let x=src?.position.x??0,y=src?.position.y??0
-        let u=src?.size.x??texture.get_width(),v=src?.size.y??texture.get_height()
-        if(texture.atlas){
-          x+=texture.region.position.x;y+=texture.region.position.y
-          texture=texture.atlas
-        }
-        if(flipX){x+=u;u=-u}
-        if(flipY!==!!texture.$viewport){y+=v;v=-v}
-        uv=[x/texture.get_width(),y/texture.get_height(),u/texture.get_width(),v/texture.get_height()]
-      }
-      draw(unit,texture,ink,[p.x,p.y,s.x,s.y],uv)
+        const area=textureRegion(texture,where,src,flipX,flipY,false,clip)
+        if(area)draw(unit,area.image,ink,[area.x,area.y,area.w,area.h],area.rect,undefined,undefined,area.clip)
+      }else draw(unit,texture,ink,[p.x,p.y,s.x,s.y])
     }
     const padded=(where:Rect2,tex:Texture|null)=>{
       if(!tex)return
@@ -159,18 +153,15 @@ export class CanvasRenderer {
         panel(skin('fill'),box(0,0,w*part,h))
         break
       }
-      case 'TextureRect':case 'Sprite2D':{
-        const tex:Texture=n.texture
+      case 'TextureRect':case 'Sprite2D':case 'AnimatedSprite2D':{
+        const tex:Texture=n.$spriteTexture?n.$spriteTexture():n.texture
         if(!tex)break
         let src:Rect2|undefined=n.region_enabled?n.region_rect:undefined
         let tw=src?.size.x??tex.get_width(),th=src?.size.y??tex.get_height()
         let dest=full
-        if(n.$kind==='Sprite2D'){
-          if(n.hframes>1||n.vframes>1){
-            const hframes=n.hframes||1,vframes=n.vframes||1,index=n.frame||0
-            tw/=hframes;th/=vframes
-            src=box((index%hframes)*tw,Math.floor(index/hframes)*th,tw,th)
-          }
+        if(n.$kind!=='TextureRect'){
+          src=frameRegion(n,tex)
+          tw=src.size.x;th=src.size.y
           dest=box(n.offset.x-(n.centered?tw/2:0),n.offset.y-(n.centered?th/2:0),tw,th)
         }else if(n.stretch_mode>=2){
           if(n.stretch_mode===6){
@@ -182,7 +173,7 @@ export class CanvasRenderer {
             dest=box(center?(w-dx)/2:0,center?(h-dy)/2:0,dx,dy)
           }
         }
-        rect(dest,tex,white,src,!!n.flip_h,!!n.flip_v)
+        rect(dest,tex,white,src,!!n.flip_h,!!n.flip_v,n.region_enabled&&n.region_filter_clip_enabled)
         break
       }
       case 'Polygon2D':
@@ -201,7 +192,7 @@ export class CanvasRenderer {
         case 'draw_set_transform':transform=compose(matrix,local(a,b??0,c??one));break
         case 'draw_set_transform_matrix':transform=compose(matrix,a.affine);break
         case 'draw_texture_rect':rect(b,a,d);break
-        case 'draw_texture_rect_region':rect(b,a,d??white,c);break
+        case 'draw_texture_rect_region':rect(b,a,d??white,c,false,false,f??true);break
         case 'draw_mesh':mesh(a,b,d??white,c?compose(transform,c.affine):undefined);break
         case 'draw_style_box':panel(a,b);break
         case 'draw_rect':rect(a,null,b);break

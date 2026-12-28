@@ -29,6 +29,12 @@ function eventFromBinding(b:Binding){
   event.device=b.kind==='key'||b.kind==='mouse'?device(b):b.device
   return event
 }
+export function shortcutEvent(map:InputMap,binding:Binding){
+  const event=map.attach(eventFromBinding(binding))
+  if('auto' in binding&&binding.auto&&(event instanceof InputEventKey||event instanceof InputEventMouseButton))
+    event.command_or_control_autoremap=true
+  return event
+}
 function sameMods(a:KeyModifiers={},b:KeyModifiers={}){
   return !!a.shift===!!b.shift&&!!a.ctrl===!!b.ctrl&&!!a.alt===!!b.alt&&!!a.meta===!!b.meta
 }
@@ -258,7 +264,7 @@ export class ActionState extends InputState {
   is_using_accumulated_input(){return this.use_accumulated_input}
   override parse_input_event(event:GameInputEvent){
     if(buffered&&this.#accumulating)this.#enqueue(event,false)
-    else super.parse_input_event(this.pointing?.viewport?.localInput(event)??event)
+    else super.parse_input_event(event)
   }
   queueHostMotion(event:GameInputEvent){this.#enqueue(event,true)}
   #enqueue(event:GameInputEvent,local:boolean){
@@ -271,7 +277,8 @@ export class ActionState extends InputState {
     // Remove each event before delivery so recursive flushes cannot deliver it twice.
     while(this.#queue?.length){
       const {event,local}=this.#queue.shift()!
-      this.inject?.(local?event:this.pointing?.viewport?.localInput(event)??event)
+      if(local)this.inject?.(event)
+      else super.parse_input_event(event)
     }
   }
   beginStep(physics:boolean){

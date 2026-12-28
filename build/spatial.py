@@ -13,6 +13,8 @@ import source
 from link import flatten
 from source import check, Unsupported
 from spatial_script import Compiler, js
+from csg_bindings import CSG_TYPES, csg_plan
+from spatial_navigation_plan import NAVIGATION_SETTINGS, capture_navigation_settings, navigation_plan
 from spatial_sound import AUDIO_NODES, AUDIO_RESOURCES, audio_features, prepare_audio
 
 RESOURCE_EXTENSIONS = {'.gd', '.tscn', '.scn', '.glb', '.gltf', '.tres', '.res', '.gdshader', '.png', '.webp', '.jpg',
@@ -22,7 +24,7 @@ StaticBody3D AnimatableBody3D CharacterBody3D Area3D CollisionShape3D RayCast3D 
 """.split())
 ASTAR_TYPES = {'AStar3D', 'AStar2D', 'AStarGrid2D'}
 PHYSICS_TYPES = PHYSICS_NODES | set("""
-BoxShape3D SphereShape3D CapsuleShape3D CylinderShape3D WorldBoundaryShape3D ConvexPolygonShape3D
+BoxShape3D SphereShape3D CapsuleShape3D CylinderShape3D WorldBoundaryShape3D ConvexPolygonShape3D ConcavePolygonShape3D
 PhysicsMaterial KinematicCollision3D PhysicsRayQueryParameters3D PhysicsShapeQueryParameters3D
 PhysicsTestMotionParameters3D PhysicsTestMotionResult3D
 PhysicsPointQueryParameters3D PhysicsIntersectRayResult3D PhysicsIntersectPointResult3D
@@ -35,35 +37,41 @@ PARTICLE_NODES = {'CPUParticles3D', 'GPUParticles3D'}
 PARTICLE_TYPES = PARTICLE_NODES | {'ParticleProcessMaterial'}
 RAMP_TYPES = {'Curve', 'CurveTexture', 'CurveXYZTexture', 'Gradient', 'GradientTexture1D', 'GradientTexture2D'}
 SKY_TYPES = {'Sky', 'ProceduralSkyMaterial', 'PanoramaSkyMaterial'}
-CSG_TYPES = {'CSGCombiner3D', 'CSGBox3D', 'CSGCylinder3D', 'CSGSphere3D',
-             'CSGMesh3D', 'CSGTorus3D', 'CSGPolygon3D'}
 NODES = PHYSICS_NODES | SKIN_NODES | PARTICLE_NODES | CSG_TYPES | set("""
 AnimationPlayer
 Marker3D
+RemoteTransform2D RemoteTransform3D
+VisibleOnScreenNotifier3D VisibleOnScreenEnabler3D
 GridMap
+NavigationRegion3D NavigationAgent3D NavigationLink3D
 Path3D PathFollow3D
 Timer HTTPRequest
 Node Node3D WorldEnvironment Camera3D DirectionalLight3D MeshInstance3D MultiMeshInstance3D
 OmniLight3D SpotLight3D
-Sprite3D Label3D Trail3D CanvasLayer Node2D Marker2D Sprite2D Polygon2D Control Panel Button TextureButton
+Sprite3D AnimatedSprite3D Label3D Trail3D CanvasLayer Node2D Marker2D Sprite2D AnimatedSprite2D Polygon2D Control Panel Button TextureButton
 Label HBoxContainer VBoxContainer PanelContainer CenterContainer GridContainer TextureRect ColorRect
 ProgressBar SubViewport SubViewportContainer MultiMeshInstance2D
 """.split())
 NODES.update(AUDIO_NODES)
+NODES.update(('MultiplayerSynchronizer', 'MultiplayerSpawner', 'ResourcePreloader'))
 TYPES = NODES | PHYSICS_TYPES | ANIMATION_TYPES | SKIN_TYPES | PARTICLE_TYPES | RAMP_TYPES | SKY_TYPES | set("""
 HTTPClient WebSocketPeer ConfigFile ZIPReader ZIPPacker InputEventKey InputEventMouseButton InputEventJoypadMotion InputEventJoypadButton
 WebSocketMultiplayerPeer OfflineMultiplayerPeer SceneMultiplayer WebRTCPeerConnection WebRTCMultiplayerPeer
-InputEventAction InputEventMouseMotion InputEventScreenTouch InputEventScreenDrag
+InputEventAction InputEventMouseMotion InputEventScreenTouch InputEventScreenDrag InputEventShortcut Shortcut
+InputEventGesture InputEventPanGesture InputEventMagnifyGesture
 ArrayMesh PlaneMesh QuadMesh BoxMesh SphereMesh MultiMesh SurfaceTool Curve3D ShaderMaterial
 CylinderMesh CapsuleMesh TorusMesh PrismMesh ORMMaterial3D
 MeshLibrary
-StandardMaterial3D Shader Environment Resource RefCounted RandomNumberGenerator JSON BitMap
+NavigationMesh NavigationPathQueryParameters3D NavigationPathQueryResult3D
+StandardMaterial3D Shader Environment Resource RefCounted RandomNumberGenerator JSON BitMap Translation
 StyleBoxTexture StyleBoxFlat StyleBoxEmpty Theme FontFile AtlasTexture Texture2D ViewportTexture
-ImageTexture
+ImageTexture SpriteFrames
 """.split())
 TYPES.update(AUDIO_RESOURCES)
+TYPES.add('SceneReplicationConfig')
 SINGLETONS = set("""
 PhysicsServer3D
+NavigationServer3D
 AudioServer DisplayServer Engine Geometry2D Input InputMap OS ProjectSettings RenderingServer
 ResourceLoader ResourceSaver Time TranslationServer WorkerThreadPool Marshalls
 """.split())
@@ -117,6 +125,10 @@ def extract(project, trusted_plugins=False, import_settings=None):
         return None, [], issues
     source.toolcheck()
     paths = inventory(project)
+    from csg_bindings import invalid_path_intervals
+    issues = invalid_path_intervals(paths)
+    if issues:
+        return None, [], issues
     # Directory enumeration and formatted load paths require a closed resource
     # index. Do not expose hidden files, arbitrary data files, or export settings.
     extra = sorted(k for k, p in paths.items() if p.suffix.lower() in RESOURCE_EXTENSIONS
@@ -132,7 +144,7 @@ def extract(project, trusted_plugins=False, import_settings=None):
         shutil.copyfile(source.HERE / 'read.gd', src / '__gdmini.gd')
         shutil.copyfile(source.HERE / 'spatial_read.gd', src / '__gdmini_spatial.gd')
         codecs = []
-        for name in ('translation.gd', 'audio.gd'):
+        for name in ('translation.gd', 'audio.gd', 'spatial_navigation.gd', 'scene_replication.gd'):
             codec = src / '__gdmini_codecs' / name
             check(not codec.exists(), 'PATH_CONFLICT', codec.name, 'reserved build file')
             codec.parent.mkdir(exist_ok=True)
@@ -141,7 +153,7 @@ def extract(project, trusted_plugins=False, import_settings=None):
         from project_values import SETTINGS, select_settings
         source.save(src / '.godot/gdmini-request.json',
                     dict(extra=extra, persistent=persistent, runtime_tools=trusted_plugins, physics3d=True, input_all=True,
-                         public_settings=SETTINGS,
+                         public_settings={**SETTINGS, **NAVIGATION_SETTINGS},
                          codecs=codecs))
         args = ['--script', 'res://__gdmini_spatial.gd', '--quit-after', '5']
         out = src / '.godot/gdmini-state.json'
@@ -158,6 +170,8 @@ def extract(project, trusted_plugins=False, import_settings=None):
         check(out.is_file(), 'SCENE_MISMATCH', 'project.godot', 'empty Recorder result')
         other = source.read(out)
         records = [json.loads(line) for line in trace.read_text('utf8').splitlines() if line.strip()]
+        capture_navigation_settings(scene)
+        capture_navigation_settings(other)
         select_settings(scene, records)
         select_settings(other, records)
         reconcile_generated_vertices(scene, other)
@@ -241,6 +255,16 @@ def link_spatial(project, scene, records, seed=None):
     for spec in scenes.values():
         for node in spec['nodes']:
             check(node['type'] in NODES, 'SPATIAL_CLASS', node['source'], node['type'])
+            if node['type'] == 'ResourcePreloader':
+                from dependencies import validate_preloader
+                for key, value in node['props']:
+                    if key == 'resources':
+                        validate_preloader(value, scene, node['source'])
+            if node['type'] == 'MultiplayerSpawner':
+                from rpc_bindings import validate_spawnables
+                for key, value in node['props']:
+                    if key == 'gdmini_spawnables':
+                        validate_spawnables(value, scenes, node['source'])
             natives.add(node['type'])
     catalog = {}
     for path, item in scene.get('catalog', {}).items():
@@ -249,6 +273,16 @@ def link_spatial(project, scene, records, seed=None):
         spec = catalog[path] = {k: v for k, v in item.items() if k not in ('dependencies', 'generated_csg') and v != []}
         if item['kind'] == 'Shader':
             spec['code'] = shader_includes(item['code'], path, paths)
+        elif item['kind'] == 'AtlasTexture':
+            # read.gd emits the shared sprite codec, not spatial property pairs.
+            catalog[path] = dict(kind='AtlasTexture', props=[
+                ['atlas', dict(path=item['atlas'])], ['region', dict(k='Rect2', v=item['region'])],
+                ['margin', dict(k='Rect2', v=item['margin'])], ['filter_clip', item['filterClip']]])
+        elif item['kind'] == 'SpriteFrames':
+            # Preserve the editor's initial clip even though get_animation_names() sorts.
+            clips = sorted(item['animations'], key=lambda clip: clip['name'] != item['initial'])
+            catalog[path] = dict(kind='SpriteFrames', animations=[
+                [clip['name'], clip['speed'], clip['loop'], clip['frames']] for clip in clips])
     for kind in sorted(natives - TYPES):
         where = next((k for k, s in scene['scripts'].items() if s['base'] == kind), 'scripts')
         raise Unsupported('SPATIAL_CLASS', where, kind)
@@ -289,14 +323,16 @@ def link_spatial(project, scene, records, seed=None):
     link_catalog(config)
     if natives & ANIMATION_TYPES:
         config['animation3d'] = True
+    if natives.intersection({'Sprite3D', 'AnimatedSprite3D', 'AnimatedSprite2D', 'SpriteFrames'}):
+        config['sprites3d'] = True
     if natives & PARTICLE_TYPES:
         config['particles3d'] = True
     if natives.intersection({'GridMap', 'MeshLibrary'}):
         config['grid3d'] = True
+    navigation_only_world = navigation_plan(config, scene, scenes, compiler, natives)
     if natives.intersection({'Curve3D', 'Path3D', 'PathFollow3D'}) or 'PathFollow3D.correct_posture' in compiler.bindings:
         config['path3d'] = True
-    if natives & CSG_TYPES:
-        config['csg3d'] = True
+    csg_plan(config, scenes, compiler, natives, catalog)
     if natives & RAMP_TYPES:
         config['ramps3d'] = True
     sky_props = {'sky', 'sky_rotation', 'sky_custom_fov', 'ambient_light_sky_contribution',
@@ -321,9 +357,10 @@ def link_spatial(project, scene, records, seed=None):
     # Native construction may occur solely in script. Also retain direct
     # queries where a class is referenced only through its static factory.
     uses_physics = (natives & PHYSICS_TYPES or 'PhysicsServer3D' in compiler.singletons or
-                    any(k.partition('.')[0] in PHYSICS_TYPES or k.endswith(('.get_world_3d', '.find_world_3d'))
+                    any(k.partition('.')[0] in PHYSICS_TYPES or
+                        not navigation_only_world and k.endswith(('.get_world_3d', '.find_world_3d'))
                         for k in compiler.bindings) or
-                    any(e.get('function_name') in ('get_world_3d', 'find_world_3d') or
+                    not navigation_only_world and any(e.get('function_name') in ('get_world_3d', 'find_world_3d') or
                         e.get('constant', {}).get('v') in ('get_world_3d', 'find_world_3d')
                         for _, _, events in compiler.rows for e in events))
     if uses_physics:
@@ -334,6 +371,10 @@ def link_spatial(project, scene, records, seed=None):
     if seed is not None:
         check(type(seed) is int and abs(seed) < 2**53, 'SEED', '--seed', str(seed))
         config['seed'] = seed
+    from registry import manifests
+    from rpc_bindings import spatial_features as rpc_features
+    manifest = manifests()
+    extensions = sorted(compiler.tween_features) + rpc_features(compiler, natives, manifest)
     ir = dict(project=config, scenes=scenes, autoloads=scene['autoloads'], aliases=scene['aliases'],
               textures={k: dict(v) for k, v in scene['textures'].items()}, catalog=catalog,
               dataFiles=files, lineage=native_lineage(natives))
@@ -342,16 +383,21 @@ def link_spatial(project, scene, records, seed=None):
                 'can_auto_translate','get_auto_translate_mode','set_auto_translate_mode') for key in compiler.bindings) or
             any(k=='auto_translate_mode' for s in scenes.values() for n in s['nodes'] for k,_ in n['props'])):
         ir['translation'] = True
-    from registry import manifests
-    manifest = manifests()
-    extensions = sorted(compiler.tween_features)
-    for feature in ('canvas_access', 'canvas_mask'):
+    from member_info import spatial as spatial_members
+    spatial_members(ir, compiler, scene, records, extensions)
+    for feature in ('canvas_access', 'canvas_mask', 'directory_options'):
         names = {key.partition('.')[2] for key in manifest[feature]['members']}
         if (any(key in compiler.bindings for key in manifest[feature]['members'])
                 or any(name in names for _,name in compiler.value_calls)
                 or any(e.get('name') in names for row in records for e in row['events'])
                 or any(k in names for s in scenes.values() for n in s['nodes'] for k,_ in n['props'])):
             extensions.append(feature)
+    if 'Translation' in natives:
+        extensions.append('local_messages')
+    if (set(manifest['runtime_translations']['members']) & compiler.bindings or
+            any('TranslationServer.' + name in manifest['runtime_translations']['members']
+                for owner, name in compiler.value_calls if owner == 'TranslationServer')):
+        extensions.append('runtime_translations')
     extensions.extend(audio_features(scene, scenes, config, natives, compiler))
     from saved_resources import link_slots
     slots = link_slots(scene, records)
@@ -362,9 +408,38 @@ def link_spatial(project, scene, records, seed=None):
         extensions.append('projection')
     if 'FileAccess.open_compressed' in compiler.bindings:
         extensions.append('compressed_file')
+    if compiler.bindings & {'FileAccess.create_temp', 'DirAccess.create_temp'}:
+        extensions.append('temp_files')
     if '@GlobalScope.hash' in compiler.bindings:
         extensions.append('variant_hash')
     used_calls = {name for _, name in compiler.value_calls}
+    remote_nodes = natives & {'RemoteTransform2D', 'RemoteTransform3D'}
+    if remote_nodes:
+        extensions.append('canvas_notifications')
+    interpolation = manifest['physics_interpolation']['members']
+    if (config.get('physics_interpolation') or any(key in compiler.bindings or key.partition('.')[2] in used_calls
+                                                  for key in interpolation)
+            or any(k == 'physics_interpolation_mode' for s in scenes.values() for n in s['nodes'] for k, _ in n['props'])):
+        extensions.append('physics_interpolation')
+    key_input = (any(key in compiler.bindings or key.partition('.')[2] in used_calls
+                     for feature in ('key_input', 'shortcut_context') for key in manifest[feature]['members'])
+                 or any(e.get('function_name') in ('_shortcut_input', '_unhandled_key_input')
+                        or e.get('name') == 'shortcut_context' for row in records for e in row['events']))
+    if 'push_input' in used_calls or 'Viewport.push_input' in compiler.bindings:
+        ir['windowInput'] = True
+    gesture_types = set(manifest['gesture_input']['types'])
+    gesture_input = (bool(natives & gesture_types)
+                     or any(k.partition('.')[0] in gesture_types for k in compiler.bindings)
+                     or any(e.get('type') in gesture_types for row in records for e in row['events']
+                            if e.get('op') == 'write_type_test'))
+    if gesture_input:
+        extensions.append('gesture_input')
+    if natives & {'Shortcut','InputEventShortcut'} or any(k.startswith(('Shortcut.', 'InputEventShortcut.')) for k in compiler.bindings):
+        key_input = True
+        extensions.extend(['shortcut','resource_changed'])
+        ir['inputText'] = True
+    if key_input:
+        extensions.append('key_input')
     if any(key.split('.')[1] in used_calls or key in compiler.bindings for key in manifest['resource_index']['members']):
         ir['resourceIndex'] = scene.get('resourceIndex', {})
         extensions.append('resource_index')
@@ -379,7 +454,7 @@ def link_spatial(project, scene, records, seed=None):
         extensions.extend(['node_replace','signal_info'])
     if any(key.split('.')[1] in used_calls for key in manifest['group_actions']['members']):
         extensions.append('group_actions')
-    if (any(key.split('.')[1] in used_calls for key in manifest['notifications']['members'])
+    if (remote_nodes or any(key.split('.')[1] in used_calls for key in manifest['notifications']['members'])
             or any('_notification' in row.get('methods', {}) for row in compiler.metadata)):
         extensions.append('notifications')
     for feature in ('compression', 'vector_math', 'box_math', 'quaternion_cubic', 'color_math', 'color_ok_hsl',
@@ -408,9 +483,11 @@ def link_spatial(project, scene, records, seed=None):
     if compiler.bindings & {'@GlobalScope.var_to_str', '@GlobalScope.str_to_var'}:
         ir['variantText'] = True
     input_events = {kind for kind in natives if kind.startswith('InputEvent')}
-    from input_bindings import spatial_input_usage
+    from input_bindings import spatial_input_usage, sensor_usage
     spatial_input_usage(compiler, ir)
-    if (compiler.singletons & {'Input', 'InputMap'} or input_events or
+    if sensor_usage(project, compiler.bindings, ir):
+        ir.setdefault('extensions', []).append('input_sensors')
+    if (key_input or gesture_input or compiler.singletons & {'Input', 'InputMap'} or input_events or
             any(k.startswith('InputEvent') for k in compiler.bindings) or
             any(e.get('function_name') in ('_input', '_unhandled_input')
                 for _, _, events in compiler.rows for e in events)):
@@ -462,6 +539,21 @@ def build(src, work, target, raw, events, seed, rules, compact, platform_cfg, on
                              compact=packages['media']['compact'], startup=ir['startup']))
     info['features'].extend(f for f in ir.get('extensions', ()) if f.startswith('audio') or
                             f in ('compressed_audio', 'interactive_music'))
+    info['features'].extend(f for f in ir.get('extensions', ()) if f in ('scene_rpc','callable_rpc','scene_replication','scene_spawn'))
+    if 'ResourcePreloader' in ir['lineage']:
+        info['features'].append('resource_preloader')
+    if 'input_sensors' in ir.get('extensions', ()):
+        info['features'].append('input_sensors')
+    if 'gesture_input' in ir.get('extensions', ()):
+        info['features'].append('gesture_input')
+    info['features'].extend(f for f in ir.get('extensions', ()) if f in ('directory_options','temp_files','local_messages','runtime_translations'))
+    for name in ('RemoteTransform2D', 'RemoteTransform3D'):
+        if name in ir['lineage']:
+            info['features'].append('remote_transform_' + name[-2:].lower())
+    if 'VisibleOnScreenNotifier3D' in ir['lineage'] or 'VisibleOnScreenEnabler3D' in ir['lineage']:
+        info['features'].append('screen_notifier_3d')
+    if 'VisibleOnScreenEnabler3D' in ir['lineage']:
+        info['features'].append('screen_enabler_3d')
     if ASTAR_TYPES.intersection(ir['lineage']):
         info['features'].append('pathfinding3d')
     if 'physics3d' in ir['project']:
@@ -469,6 +561,8 @@ def build(src, work, target, raw, events, seed, rules, compact, platform_cfg, on
         info['physics'] = 'spatial'
     if ir['project'].get('animation3d'):
         info['features'].append('animation3d')
+    if ir['project'].get('sprites3d'):
+        info['features'].append('sprites3d')
     if ir['project'].get('skin3d'):
         info['features'].append('skin3d')
     if ir['project'].get('morph3d'):
@@ -477,10 +571,21 @@ def build(src, work, target, raw, events, seed, rules, compact, platform_cfg, on
         info['features'].append('particles3d')
     if ir['project'].get('grid3d'):
         info['features'].append('grid3d')
+    if 'navigation3d' in ir['project'] or 'NavigationMesh' in ir['lineage']:
+        info['features'].append('navigation3d')
+    if 'NavigationAgent3D' in ir['lineage']:
+        info['features'].append('navigation_agent3d')
+    if 'NavigationLink3D' in ir['lineage']:
+        info['features'].append('navigation_link3d')
+    if ir['project'].get('navigation_avoidance3d'):
+        info['features'].append('navigation_avoidance3d')
     if ir['project'].get('path3d'):
         info['features'].append('path3d')
     if ir['project'].get('csg3d'):
         info['features'].append('csg3d')
+    for key in ('csg_runtime', 'csg_collision'):
+        if ir['project'].get(key):
+            info['features'].append(key)
     if ir['project'].get('ramps3d'):
         info['features'].append('ramps3d')
     if ir['project'].get('sky3d'):

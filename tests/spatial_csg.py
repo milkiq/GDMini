@@ -226,6 +226,10 @@ def run(root,targets=(),native=False):
         result=project_build(game,out,target,renderer='webgl3d')
         assert result['status']=='built',result['issues']
         assert 'csg3d' in result['features']
+        assert not {'csg_runtime','csg_collision','physics3d'}.intersection(result['features'])
+        assert not {'dist/spatial/'+name+'.js' for name in (
+            'csg-runtime','csg-primitives','csg-boolean','csg-mesh','csg-collision','physics-concave'
+        )}.intersection(result['modules']),result['modules']
         assert 'dist/spatial/grid-map.js' not in result['modules']
         if target=='module':
             subprocess.run(['node',HOME/'tests/spatial_csg.mjs',out/'payload/game.mjs',
@@ -238,20 +242,26 @@ def run(root,targets=(),native=False):
                 import canvas
                 canvas.native(game,root/'stock',[800,600],[dict(name='start')])
             pixels(root,target,native)
-    initial=(game/'lab.gd').read_text('utf8')
-    for name,action in [('change','var box: CSGBox3D = $Cut\n    box.size = Vector3.ONE'),
-                        ('mutate-path','var beam: CSGPolygon3D = $Beam\n    beam.path_interval = 0.8'),
-                        ('new','var box := CSGBox3D.new()\n    add_child(box)')]:
-        (game/'lab.gd').write_text(initial.replace('$Gate.position.x += 0.25',action),'utf8')
-        result=project_build(game,root/name,'module',renderer='webgl3d')
-        assert any(i['code']=='CSG_STATIC' for i in result['issues']),result['issues']
-    (game/'lab.gd').write_text(initial,'utf8')
     scene=(game/'main.tscn').read_text('utf8')
     (game/'main.tscn').write_text(scene.replace('../Track/Guide','../Unavailable'),'utf8')
     rejected=project_build(game,root/'missing-path','module',renderer='webgl3d')
     assert any(i['code']=='SCENE_FEATURE' and 'path_node' in i['feature'] for i in rejected['issues']),rejected['issues']
+    # The editor may generate a preview before the custom reader runs. Never
+    # send invalid path intervals to the native tessellator during import.
+    from unittest.mock import patch
+    from csg_bindings import invalid_path_intervals
+    files={'res://main.tscn':game/'main.tscn'}
+    with patch('source.import_assets', side_effect=AssertionError('invalid CSG reached Godot import')):
+        for index,step in enumerate(('0.0','-1.0','nan','inf')):
+            (game/'main.tscn').write_text(scene.replace('path_interval = 0.25','path_interval = '+step),'utf8')
+            rejected=project_build(game,root/f'bad-interval-{index}','module',renderer='webgl3d')
+            assert any(i['code']=='SCENE_FEATURE' and 'path_interval' in i['feature'] and
+                       i['where']=='res://main.tscn#Beam' for i in rejected['issues']),rejected['issues']
+    (game/'main.tscn').write_text(scene.replace('path_interval = 0.25','path_interval = 0.0').replace(
+        'mode = 2','mode = 0')+'\n; path_interval = 0\n','utf8')
+    assert not invalid_path_intervals(files)
     (game/'main.tscn').write_text(scene,'utf8')
-    print('PASS runtime CSG constructors and shape edits rejected at export')
+    print('PASS invalid CSG path and interval rejected at export')
 
 
 if __name__=='__main__':

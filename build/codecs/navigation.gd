@@ -34,7 +34,8 @@ func encode(reader, v, loc):
         var cell = ProjectSettings.get_setting("navigation/2d/default_cell_size", 1.0)
         var scale = ProjectSettings.get_setting("navigation/2d/merge_rasterizer_cell_scale", 1.0)
         reader.catalog[path] = {"kind":"NavigationPolygon","dependencies":[],"mesh":mesh(v),
-            "outlines":outlines,"raster":cell*scale,
+            "outlines":outlines,"raster":cell*scale,"cell":cell,"scale":scale,
+            "polygonCell":v.cell_size,"radius":v.agent_radius,"border":v.border_size,
             "connect":ProjectSettings.get_setting("navigation/2d/use_edge_connections",true),
             "margin":ProjectSettings.get_setting("navigation/2d/default_edge_connection_margin",1.0)}
     return {"k":"NavigationPolygon","path":path}
@@ -166,7 +167,7 @@ func add_sources(reader, path, prefix, parent, poly, sources, geometry):
         for pair in rows[key].fields:
             var field = pair[0]
             var value = pair[1]
-            if field == "tile_set" and kind == "TileMapLayer":
+            if field == "tile_set" and kind in ["TileMapLayer","TileMap"]:
                 tiles = value
             if field in ["position","scale","rotation","skew","transform","top_level"] and node is Node2D:
                 node.set(field,value)

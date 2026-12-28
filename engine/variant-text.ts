@@ -158,7 +158,7 @@ export class VariantTextReader {
   #pos=0
   constructor(readonly text:string,readonly wrap:Wrap=v=>v){}
   get done(){this.space();return this.#pos>=this.text.length}
-  private space(){
+  protected space(){
     while(this.#pos<this.text.length){
       const c=this.text[this.#pos]
       if(c===';'){
@@ -168,21 +168,21 @@ export class VariantTextReader {
       else break
     }
   }
-  private take(c:string){
+  protected take(c:string){
     this.space()
     if(this.text[this.#pos]!==c)return false
     this.#pos++
     return true
   }
-  private need(c:string){if(!this.take(c))invalid()}
-  private match(pattern:RegExp){
+  protected need(c:string){if(!this.take(c))invalid()}
+  protected match(pattern:RegExp){
     pattern.lastIndex=this.#pos
     const m=pattern.exec(this.text)
     if(!m)return ''
     this.#pos=pattern.lastIndex
     return m[0]
   }
-  private string(){
+  protected string(){
     this.need('"')
     let out=''
     while(this.#pos<this.text.length){
@@ -261,7 +261,7 @@ export class VariantTextReader {
     this.need('(')
     return dataValue(id,this.list(')',depth))
   }
-  config(set:(section:string,key:string,value:unknown)=>void,scriptId?:string){
+  config(set:(section:string,key:string,value:unknown)=>void){
     let section=''
     while(!this.done){
       if(this.take('[')){
@@ -278,14 +278,7 @@ export class VariantTextReader {
         const key=quoted?this.string():this.match(/[^=\r\n;]+/y).trim()
         if(!key&&!quoted)invalid()
         this.need('=')
-        if(scriptId!==undefined&&key==='script'){
-          this.space()
-          if(this.match(/ExtResource/y)!=='ExtResource')invalid()
-          this.need('(')
-          if(this.string()!==scriptId)invalid()
-          this.need(')')
-          set(section,key,scriptId)
-        }else set(section,key,this.value())
+        set(section,key,this.value())
       }
     }
   }

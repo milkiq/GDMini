@@ -3,7 +3,7 @@ import {entered} from '../tree.js'
 import {Vector3} from '../value.js'
 import {cross,dot,length,minus,normalized,plus,RID,times,Transform3D,up} from './math.js'
 import {DataObject} from './resources.js'
-import {accessors,CollisionObject,emptyRID,PhysicsMaterial,type Placed} from './physics-objects.js'
+import {accessors,CollisionObject,emptyRID,PhysicsMaterial,type Collider,type Placed} from './physics-objects.js'
 import {clamp,epsilon,nearby,separation,slide,sweep,zero,type Hit} from './physics-geometry.js'
 
 type Impact=Hit&{source:Placed,target:Placed,velocity:Vector3}
@@ -80,16 +80,17 @@ export class Body extends CollisionObject {
     return this.axis_lock_linear_x||this.axis_lock_linear_y||this.axis_lock_linear_z?
       new Vector3(this.axis_lock_linear_x?0:v.x,this.axis_lock_linear_y?0:v.y,this.axis_lock_linear_z?0:v.z):v
   }
-  $allows(b:Body){
-    return b!==this&&!!(this.collision_mask&b.collision_layer)&&!this.$exceptions.has(b)&&!b.$exceptions.has(this)
+  $allows(b:Collider){
+    return b!==this&&!b.$area&&!!(this.collision_mask&b.collision_layer)&&
+      (!(b instanceof Body)||!this.$exceptions.has(b)&&!b.$exceptions.has(this))
   }
   $solve(from:Transform3D,motion:Vector3,margin:number,recovery:boolean,max:number,
-         out:MotionResult,skip?:CollisionObject,filter?:MotionQuery){
+         out:MotionResult,skip?:Collider,filter?:MotionQuery){
     const sources=this.$placed(from),targets:Placed[]=[]
     margin=Math.max(0,margin)
     max=clamp(Math.trunc(max),1,32)
     if(this.is_inside_tree()&&sources.length)for(const b of this.$world.physics!.$objects){
-      if(!(b instanceof Body)||!this.$allows(b)||b===skip)continue
+      if(!this.$allows(b)||b===skip)continue
       if(filter&&(filter.exclude_bodies.includes(b.$rid)||filter.exclude_objects.includes(b.get_instance_id())))continue
       for(const t of b.$placed())if(!filter?.exclude_bodies.includes(t.rid))targets.push(t)
     }
@@ -129,7 +130,7 @@ export class Body extends CollisionObject {
     out.$fraction=fraction
     return out.$hits.length>0
   }
-  $move(motion:Vector3,testOnly:boolean,margin:number,recovery:boolean,max:number,skip?:CollisionObject){
+  $move(motion:Vector3,testOnly:boolean,margin:number,recovery:boolean,max:number,skip?:Collider){
     const out=new MotionResult(this.$world,'KinematicCollision3D')
     const hit=this.$solve(this.global_transform,this.$linear(motion),margin,recovery,max,out,skip)
     if(!testOnly)this.global_position=plus(this.global_position,out.$travel)
@@ -190,7 +191,7 @@ export class Character extends Body {
   private $delta=zero
   private $last=zero
   private $real=zero
-  private $platform:CollisionObject|null=null
+  private $platform:Collider|null=null
   private $platformSpeed=zero
   private $platformSpin=zero
   private $slides:MotionResult[]=[]

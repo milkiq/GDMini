@@ -321,7 +321,7 @@ void main(){
   const sky=(typeof GDMINI_SPATIAL_SKY==='undefined'||GDMINI_SPATIAL_SKY)&&!canvas&&
     !modes.has('unshaded')&&!modes.has('ambient_light_disabled')?skyHeader:''
   const tone=(typeof GDMINI_SPATIAL_ENVIRONMENT==='undefined'||GDMINI_SPATIAL_ENVIRONMENT)&&!canvas?toneShader:''
-  const fs=prefix+output+interp.replace(/@/g,'in')+coords+(canvas?'':spatial)+sky+tone+declarations(false)+'\n'+fragment+`
+  const fs=prefix+output+interp.replace(/@/g,'in')+coords+(canvas?'uniform vec4 _gdUVClip;\n':spatial)+sky+tone+declarations(false)+'\n'+fragment+`
 void main(){
   MODEL_MATRIX=_gdModel;
   MODELVIEW_MATRIX=VIEW_MATRIX*MODEL_MATRIX;
@@ -333,7 +333,8 @@ void main(){
   NORMAL=normalize(_gdN);
   TANGENT=normalize(_gdT);BINORMAL=normalize(_gdB);
   ${canvas?
-    `COLOR*=texture(TEXTURE,UV);
+    `vec2 _gdSampleUV=_gdUVClip.x<=_gdUVClip.z?clamp(UV,_gdUVClip.xy,_gdUVClip.zw):UV;
+     COLOR*=texture(TEXTURE,_gdSampleUV);
      ${hasFragment?'fragment();':''}
      _gdResult=COLOR;`:
     `ALBEDO=vec3(1.0);ALPHA=1.0;EMISSION=vec3(0.0);METALLIC=0.0;ROUGHNESS=1.0;SPECULAR=0.5;

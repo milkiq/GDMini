@@ -1,6 +1,6 @@
 import {displayText} from './control.js'
 import {drawBox,type FlatBox} from './ui.js'
-import {Vector2} from './value.js'
+import {Vector2,type Color} from './value.js'
 import {compose} from './affine.js'
 import {fontLineHeight,hostFont,paintRun,shape,type RGBA,type TextStyle} from './font.js'
 import type {Node,nodeViewport} from './tree.js'
@@ -9,10 +9,13 @@ import type {Affine,DrawCommand,PointerEvent2D,Texture} from './ports.js'
 export type PopupRow={
   text:string;id:number;icon:Texture|null;disabled:boolean;separator:boolean;metadata:unknown;tooltip:string
   checkable?:number;checked?:boolean;indeterminate?:boolean;indent?:number;icon_max_width?:number
+  icon_modulate?:Color;submenu?:string
 }
+export type PopupStyle=TextStyle&{panel?:FlatBox;hover?:FlatBox;font_disabled_color?:RGBA;font_hover_color?:RGBA}
 export type PopupView=NonNullable<ReturnType<typeof nodeViewport>>
 export type PopupHandle=NonNullable<PopupView['guiPopup']>
 export type Field=[index:number,key:string,value:unknown]
+export const menuAnchor=/* @__PURE__ */Symbol('menuAnchor')
 export const popupMargins=[0,0,0,0] as const
 const popup:FlatBox={margins:popupMargins,color:[.115,.115,.115,1],radius:3,smooth:true,border:1,edge:[.5,.5,.5,.9]}
 const highlight:FlatBox={margins:popupMargins,color:[.26,.37,.55,1]}
@@ -76,17 +79,18 @@ export class PopupScroll {
   }
 }
 
-export function drawPopup(owner:Node,out:DrawCommand[],style:TextStyle,items:readonly PopupRow[],
+export function drawPopup(owner:Node,out:DrawCommand[],style:PopupStyle,items:readonly PopupRow[],
   {x,y,w,row,count}:Geometry,offset:number,cursor:number,selected=-1){
   const m:Affine=[1,0,0,1,x,y],font=style.font??hostFont
   const margins=popupMargins
-  drawBox(out,m,new Vector2(w,row*count),popup)
+  drawBox(out,m,new Vector2(w,row*count),style.panel??popup)
   for(let j=0;j<count;j++){
     const index=offset+j,entry=items[index]
     const top=row*j,center=top+row/2
-    const color=entry.disabled||entry.separator?popupFaint:style.font_color??popupInk
+    const color=entry.disabled||entry.separator?style.font_disabled_color??popupFaint:
+      index===cursor?style.font_hover_color??style.font_color??popupInk:style.font_color??popupInk
     if(index===cursor&&available(entry))
-      drawBox(out,compose(m,[1,0,0,1,1,top+1]),new Vector2(w-2,row-2),highlight)
+      drawBox(out,compose(m,[1,0,0,1,1,top+1]),new Vector2(w-2,row-2),style.hover??highlight)
     const at=out.length
     if(index===selected)drawBox(out,compose(m,[1,0,0,1,7,center-3]),new Vector2(6,6),{margins,color,radius:3})
     let start=18
@@ -103,13 +107,15 @@ export function drawPopup(owner:Node,out:DrawCommand[],style:TextStyle,items:rea
     if(entry.icon){
       const factor=Math.min(1,(row-6)/entry.icon.height,entry.icon_max_width?entry.icon_max_width/entry.icon.width:1)
       const size=new Vector2(entry.icon.width*factor,entry.icon.height*factor)
-      out.push({kind:'image',texture:entry.icon,transform:m,offset:new Vector2(start,center-size.y/2),size})
+      out.push({kind:'image',texture:entry.icon,transform:m,offset:new Vector2(start,center-size.y/2),size,tint:entry.icon_modulate})
       start+=size.x+4
     }
     const run=shape(font,displayText(owner,entry.text),style.font_size)
     paintRun(out,m,font,run,start,center-fontLineHeight(font,style.font_size)/2,color,false,Infinity,style.font_size)
     if(entry.separator&&w>start+run[1]+14)
       drawBox(out,compose(m,[1,0,0,1,start+run[1]+6,center]),new Vector2(w-start-run[1]-14,1),{margins,color})
+    if(entry.submenu)for(let i=0;i<5;i++)
+      drawBox(out,compose(m,[1,0,0,1,w-12+i,center-4+i]),new Vector2(1,9-2*i),{margins,color})
     for(let i=at;i<out.length;i++)out[i].clip=[x,y+top,w,row]
   }
 }

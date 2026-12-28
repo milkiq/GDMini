@@ -1,20 +1,51 @@
 {
   "id": "animation_tree",
   "depends": ["timeline_events"],
+  "members": {
+    "AnimationTree.anim_player=": "node_groups",
+    "AnimationTree.set_animation_player": "node_groups"
+  },
   "types": {
     "AnimationTree": {
       "constructible": true,
       "methods": "get_tree_root set_tree_root get_animation_player set_animation_player",
-      "properties": "tree_root anim_player"
+      "properties": "tree_root anim_player",
+      "signals": "animation_player_changed"
     },
-    "AnimationNode": {"abstract": true},
+    "AnimationNode": {
+      "abstract": true,
+      "properties": "filter_enabled",
+      "signals": "tree_changed node_updated animation_node_renamed animation_node_removed",
+      "methods": "add_input remove_input get_input_count get_input_name set_input_name find_input set_filter_path is_path_filtered set_filter_enabled is_filter_enabled"
+    },
     "AnimationRootNode": {"abstract": true},
-    "AnimationNodeBlendTree": {"abstract": true, "methods": "has_node get_node_list"},
-    "AnimationNodeSync": {"abstract": true},
-    "AnimationNodeOneShot": {"abstract": true}
+    "AnimationNodeAnimation": {
+      "constructible": true,
+      "properties": "animation play_mode advance_on_start use_custom_timeline timeline_length start_offset stretch_time_scale loop_mode",
+      "methods": "get_animation set_animation get_play_mode set_play_mode is_advance_on_start set_advance_on_start set_use_custom_timeline is_using_custom_timeline set_timeline_length get_timeline_length set_start_offset get_start_offset set_stretch_time_scale is_stretching_time_scale set_loop_mode get_loop_mode"
+    },
+    "AnimationNodeBlendTree": {
+      "constructible": true,
+      "methods": "has_node get_node_list get_node get_node_position set_node_position add_node remove_node rename_node connect_node disconnect_node get_graph_offset set_graph_offset",
+      "properties": "graph_offset",
+      "signals": "node_changed"
+    },
+    "AnimationNodeSync": {"abstract": true, "properties": "sync", "methods": "is_using_sync set_use_sync"},
+    "AnimationNodeAdd2": {"constructible": true},
+    "AnimationNodeAdd3": {"constructible": true},
+    "AnimationNodeBlend2": {"constructible": true},
+    "AnimationNodeBlend3": {"constructible": true},
+    "AnimationNodeSub2": {"constructible": true},
+    "AnimationNodeTimeScale": {"constructible": true},
+    "AnimationNodeTimeSeek": {"constructible": true, "properties": "explicit_elapse", "methods": "set_explicit_elapse is_explicit_elapse"},
+    "AnimationNodeTransition": {
+      "constructible": true,
+      "properties": "xfade_time allow_transition_to_self input_count xfade_curve",
+      "methods": "get_xfade_curve set_xfade_curve set_input_count set_input_as_auto_advance is_input_set_as_auto_advance set_input_break_loop_at_end is_input_loop_broken_at_end set_input_reset is_input_reset get_xfade_time set_xfade_time set_allow_transition_to_self is_allow_transition_to_self"
+    }
   },
   "limits": [
-    "Read-only BlendTree graph. Supports Animation, Add2, Add3, Blend2, Blend3, OneShot and TimeScale. Custom timelines, random restart delays and custom fade curves are not exported.",
+    "Shared BlendTree graphs support Animation, Add2, Add3, Sub2, Blend2, Blend3, OneShot, Transition, TimeSeek, TimeScale and nested roots. Nonpositive active custom timelines and observers are not exported.",
     "AnimationTree uses the stock deterministic and force-continuous defaults. Active/disabled, manual advancement, filters and static parameter paths are per instance."
   ]
 }

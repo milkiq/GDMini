@@ -29,6 +29,15 @@ FIELDS={
              slide_on_ceiling=False,max_slides=6,wall_min_slide_angle=.125,floor_stop_on_slope=False,
              floor_constant_speed=True,floor_block_on_wall=False,floor_max_angle=.625,
              floor_snap_length=1.5,safe_margin=.5),
+    'AnimationNodeBlendSpace1D':dict(min_space=-4.0,max_space=3.5,snap=.25,value_label="moves"),
+    'AnimationNodeBlendSpace2D':dict(min_space=[-3,-5],max_space=[4,6],snap=[.25,.125],
+             x_label="horizontal",y_label="vertical"),
+    'AnimationNodeBlendTree':dict(graph_offset=[6,12]),
+    'AnimationNodeAnimation':dict(use_custom_timeline=True,timeline_length=2.5,
+             stretch_time_scale=False,start_offset=.25,loop_mode=1),
+    'AnimationNodeOneShot':dict(mix_mode=1,fadein_time=.375,fadeout_time=.25,
+             break_loop_at_end=True,abort_on_reset=True,autorestart=True,autorestart_delay=.75,
+             autorestart_random_delay=.3125),
     'CanvasItemMaterial':dict(blend_mode=1),
     'CanvasItem':dict(use_parent_material=True),
     'Control':dict(size_flags_horizontal=3,size_flags_vertical=3,size_flags_stretch_ratio=2.0),
@@ -36,6 +45,18 @@ FIELDS={
     'BaseButton':dict(disabled=True,toggle_mode=True,action_mode=0,button_pressed=False),
     'Button':dict(flat=True,alignment=2),
     'Label':dict(horizontal_alignment=1,vertical_alignment=2),
+    'LinkButton':dict(text='Help',underline=2,uri='https://example.org/help',
+                      text_overrun_behavior=1,ellipsis_char='!',text_direction=1,language='fr'),
+    'SpinBox':dict(alignment=2,editable=False,update_on_text_changed=True,custom_arrow_step=2.5,
+                   custom_arrow_round=True,select_all_on_focus=True,prefix='HP',suffix='xp'),
+    'NavigationLink2D':dict(enabled=False,bidirectional=False,navigation_layers=5,
+                           start_position=[3,5],end_position=[7,11],enter_cost=1.5,travel_cost=2.25),
+    'VisibleOnScreenNotifier2D':dict(rect=[-12,-9,33,16],show_rect=False),
+    'RemoteTransform2D':dict(use_global_coordinates=False,update_position=False,update_rotation=False,update_scale=False),
+    'Translation':dict(locale='fr-FR',plural_rules_override='nplurals=2; plural=(n > 1);'),
+    'InputEventGesture':dict(position=[12,15.25]),
+    'InputEventPanGesture':dict(delta=[-1.25,3]),
+    'InputEventMagnifyGesture':dict(factor=1.75),
     'TextureRect':dict(flip_h=True,flip_v=True,expand_mode=1,stretch_mode=5),
     'TileMapLayer':dict(enabled=False,rendering_quadrant_size=8,collision_enabled=False),
     'AnimationPlayer':dict(autoplay='walk',speed_scale=1.75),
@@ -43,7 +64,8 @@ FIELDS={
     'AStarGrid2D':dict(region=[-2,-3,10,6],offset=[-2,1.5],cell_size=[4,6],
                        diagonal_mode=1,default_compute_heuristic=2,default_estimate_heuristic=1),
 }
-CONCRETE={'BaseButton':'Button','CanvasItem':'Node2D','BoxContainer':'HBoxContainer','AnimationMixer':'AnimationPlayer'}
+CONCRETE={'BaseButton':'Button','CanvasItem':'Node2D','BoxContainer':'HBoxContainer','AnimationMixer':'AnimationPlayer',
+          'InputEventGesture':'InputEventPanGesture'}
 
 
 def script():

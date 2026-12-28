@@ -1,11 +1,13 @@
 import {Color,Vector2,Rect2} from '../value.js'
-import {canvasAccess,canvasMaskAccess} from '../accessors.js'
+import {accessors,canvasAccess,canvasMaskAccess} from '../accessors.js'
+import {readSpatialCanvas,spatialNotifying,spatialPoseChanged,type SpatialNotifications} from './remote-events.js'
+declare const GDMINI_SPATIAL_REMOTE_2D:boolean
 declare const GDMINI_CANVAS_ACCESS:boolean
 declare const GDMINI_CANVAS_MASK:boolean
 import {Node,childrenOf,entered,reparentPose} from '../tree.js'
 import {Signal} from '../object.js'
 import {Transform2D,local,compose,transformPoint,inverse,identity,bounds,moveLocal,angleToPoint,realPose,compose32} from '../affine.js'
-import type {Affine,PointerEvent2D} from '../ports.js'
+import type {Affine,InputEventGesture,PointerEvent2D} from '../ports.js'
 import type {Style,Theme} from './resources.js'
 import {SpatialNode,SpatialWindow} from './nodes.js'
 import type {World} from './contracts.js'
@@ -21,10 +23,52 @@ const presets=[
 const boxes=new Set(['HBoxContainer','VBoxContainer','PanelContainer','CenterContainer','GridContainer'])
 const max=(a:Vector2,b:Vector2)=>new Vector2(Math.max(a.x,b.x),Math.max(a.y,b.y))
 export type DrawOp={name:string,args:any[]}
-export class CanvasNode extends SpatialNode {
+export function canvasPoseParent(node:Node):Node|null{
+  const p=node.get_parent()
+  return p instanceof CanvasNode&&p.$kind!=='CanvasLayer'?p:null
+}
+class PlainCanvasPose extends SpatialNode {
+  top_level=false
+  scale=unit
+  rotation=0
+  skew=0
+}
+// Keep primitive fields on the common spatial UI path. Only mixed projects
+// that observe canvas poses need setters or the assigned matrix cache.
+interface CanvasPose extends SpatialNotifications {
+  scale:Vector2
+  rotation:number
+  skew:number
+  $assignedPose?:Transform2D
+  $publishPose(v?:Transform2D):void
+}
+const CanvasPoseBase=(typeof GDMINI_SPATIAL_REMOTE_2D==='undefined'||GDMINI_SPATIAL_REMOTE_2D?
+  /* @__PURE__ */(()=>class ObservedCanvasPose extends spatialNotifying(SpatialNode,35,canvasPoseParent){
+    #scale=unit
+    #rotation=0
+    #skew=0
+    declare $assignedPose?:Transform2D
+    get scale(){return this.#scale}
+    set scale(v:Vector2){this.#scale=v;this.$publishPose()}
+    get rotation(){return this.#rotation}
+    set rotation(v:number){this.#rotation=v;this.$publishPose()}
+    get skew(){return this.#skew}
+    set skew(v:number){this.#skew=v;this.$publishPose()}
+    $publishPose(v?:Transform2D){
+      if(v){
+        this.#rotation=v.get_rotation()
+        this.#scale=v.get_scale()
+        this.#skew=v.get_skew()
+      }
+      this.$assignedPose=this.$control?undefined:v
+      spatialPoseChanged(this,35)
+    }
+  })():PlainCanvasPose
+) as typeof SpatialNode & (new(...args:any[])=>CanvasPose)
+export class CanvasNode extends CanvasPoseBase {
   readonly resized=new Signal(this)
   readonly draw=new Signal(this)
-  readonly gui_input=new Signal<[PointerEvent2D]>(this)
+  readonly gui_input=new Signal<[PointerEvent2D|InputEventGesture]>(this)
   readonly $ops:DrawOp[]=[]
   readonly $styles:Record<string,Style>=Object.create(null)
   readonly $colors:Record<string,Color>=Object.create(null)
@@ -59,7 +103,6 @@ export class CanvasNode extends SpatialNode {
     return Transform2D.fromAffine(final??identity).times(this.get_canvas_transform())
   }
   get_screen_transform(){return this.is_inside_tree()?this.get_viewport_transform().times(this.get_global_transform()):new Transform2D()}
-  scale=unit
   pivot_offset=zero
   pivot_offset_ratio=zero
   offset_transform_enabled=false
@@ -68,7 +111,6 @@ export class CanvasNode extends SpatialNode {
   offset_transform_scale=unit
   offset_transform_rotation=0
   offset=zero
-  rotation=0
   custom_minimum_size=zero
   grow_horizontal=1
   grow_vertical=1
@@ -88,7 +130,8 @@ export class CanvasNode extends SpatialNode {
   self_modulate=white
   color=white
   centered=true
-  texture:any=null
+  get texture(){return this.$texture??null}
+  set texture(value:any){this.$texture=value}
   material:any=null
   region_rect=new Rect2()
   clip_contents=false
@@ -112,7 +155,10 @@ export class CanvasNode extends SpatialNode {
       this.alignment=1;this.horizontal_alignment=1;this.vertical_alignment=1
     }
   }
-  [entered](){this.$dirty=true}
+  [entered](){
+    if(typeof GDMINI_SPATIAL_REMOTE_2D==='undefined'||GDMINI_SPATIAL_REMOTE_2D)super[entered]()
+    this.$dirty=true
+  }
   get_parent_control():CanvasNode|null{
     const p=this.get_parent()
     return p instanceof CanvasNode&&p.$control?p:null
@@ -144,15 +190,17 @@ export class CanvasNode extends SpatialNode {
     }
     return new Vector2(x,y)
   }
-  set position(v:Vector2){
+  private $setOrigin(v:Vector2){
     const old=this.position
     this.offset_left+=v.x-old.x;this.offset_top+=v.y-old.y
     this.offset_right+=v.x-old.x;this.offset_bottom+=v.y-old.y
   }
+  set position(v:Vector2){
+    this.$setOrigin(v)
+    if(typeof GDMINI_SPATIAL_REMOTE_2D==='undefined'||GDMINI_SPATIAL_REMOTE_2D)this.$publishPose()
+  }
   get rotation_degrees(){return this.rotation/rad}
   set rotation_degrees(v:number){this.rotation=v*rad}
-  skew=0
-  top_level=false
   get global_transform(){return this.get_global_transform()}
   set global_transform(t:Transform2D){this.transform=Transform2D.fromAffine(this.$parentMatrix()).affine_inverse().times(t)}
   to_global(point:Vector2){return this.global_transform.times(point)}
@@ -174,12 +222,18 @@ export class CanvasNode extends SpatialNode {
   get global_position(){return this.get_global_transform().origin}
   set global_position(v:Vector2){this.position=transformPoint(inverse(this.$parentMatrix()),v)}
   get transform(){return this.get_transform()}
-  set transform(v:Transform2D){this.position=v.origin;this.rotation=v.get_rotation();this.scale=v.get_scale();this.skew=v.get_skew()}
+  set transform(v:Transform2D){
+    this.$setOrigin(v.origin)
+    if(typeof GDMINI_SPATIAL_REMOTE_2D==='undefined'||GDMINI_SPATIAL_REMOTE_2D)this.$publishPose(v)
+    else{this.rotation=v.get_rotation();this.scale=v.get_scale();this.skew=v.get_skew()}
+  }
   $parentMatrix():Affine{
     const p=this.get_parent()
     return !this.top_level&&p instanceof CanvasNode&&p.$kind!=='CanvasLayer'?p.get_global_transform().affine:identity
   }
   $local():Affine{
+    if((typeof GDMINI_SPATIAL_REMOTE_2D==='undefined'||GDMINI_SPATIAL_REMOTE_2D)&&this.$assignedPose)
+      return this.$assignedPose.affine
     if(this.skew!==0)return realPose(this.position,this.rotation,this.scale,this.skew)
     const ratio=this.pivot_offset_ratio,sz=this.size
     const pivot=this.pivot_offset.plus(new Vector2(sz.x*ratio.x,sz.y*ratio.y))
@@ -190,8 +244,18 @@ export class CanvasNode extends SpatialNode {
       new Vector2(sz.x*anchor.x,sz.y*anchor.y)))
   }
   get_transform(){return Transform2D.fromAffine(this.$local())}
-  get_global_transform():Transform2D{return Transform2D.fromAffine(compose32(this.$parentMatrix(),this.$local()))}
-  [reparentPose](){const origin=this.global_position;return ()=>{this.global_position=origin}}
+  get_global_transform():Transform2D{
+    if(typeof GDMINI_SPATIAL_REMOTE_2D==='undefined'||GDMINI_SPATIAL_REMOTE_2D)readSpatialCanvas(this)
+    return Transform2D.fromAffine(compose32(this.$parentMatrix(),this.$local()))
+  }
+  [reparentPose](){
+    if((typeof GDMINI_SPATIAL_REMOTE_2D==='undefined'||GDMINI_SPATIAL_REMOTE_2D)&&!this.$control){
+      const pose=this.global_transform
+      return ()=>{this.global_transform=pose}
+    }
+    const origin=this.global_position
+    return ()=>{this.global_position=origin}
+  }
   get_global_rect(){
     const [x,y,w,h]=bounds(this.get_global_transform().affine,this.size)
     return new Rect2(new Vector2(x,y),new Vector2(w,h))
@@ -221,7 +285,7 @@ export class CanvasNode extends SpatialNode {
   queue_redraw(){this.$dirty=true}
   get_canvas_item(){return this}
   accept_event(){this.set_input_as_handled()}
-  make_input_local(e:PointerEvent2D){return e.withPosition(this.$world.inputLocal(this,e.position))}
+  make_input_local(e:PointerEvent2D|InputEventGesture){return e.withPosition(this.$world.inputLocal(this,e.position))}
   add_theme_constant_override(k:string,v:number){this.$constants[k]=v}
   add_theme_color_override(k:string,v:Color){this.$colors[k]=v}
   add_theme_font_size_override(k:string,v:number){this.$constants[k]=v}
@@ -314,6 +378,8 @@ export function layout(root:Node){
   arrange(root)
 }
 if(typeof GDMINI_CANVAS_ACCESS==='undefined'||GDMINI_CANVAS_ACCESS)canvasAccess(CanvasNode)
+if(typeof GDMINI_SPATIAL_REMOTE_2D==='undefined'||GDMINI_SPATIAL_REMOTE_2D)
+  accessors(CanvasNode,'position global_position transform global_transform rotation rotation_degrees scale skew top_level:is_set_as_top_level:set_as_top_level')
 if(typeof GDMINI_CANVAS_MASK==='undefined'||GDMINI_CANVAS_MASK){
   canvasMaskAccess(CanvasNode,'visibility_layer')
   canvasMaskAccess(SpatialWindow,'canvas_cull_mask')

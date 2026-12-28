@@ -51,26 +51,18 @@ export class WorldRenderer {
       if(!(n.layers&mask)||n.transparency>=1)continue
       let pose=n.global_transform
       let image:Texture|null=null,rect:number[]|undefined
-      const sprite=n.$kind==='Sprite3D'||n.$kind==='Label3D'
+      const label=n.$kind==='Label3D'
+      const sprite=n.$spriteDraw?.()
       const mesh:Mesh=(typeof GDMINI_SPATIAL_CSG==='undefined'||GDMINI_SPATIAL_CSG)&&n.$bakedCsg!==undefined?
         n.$bakedCsg:n.mesh??n.multimesh?.mesh
-      if(sprite){
-        image=n.$kind==='Label3D'?this.label(n):n.texture
+      if(n.$spriteDraw){
+        if(!sprite)continue
+        image=sprite.texture
+        rect=sprite.rect
+      }else if(label){
+        image=this.label(n)
         if(!image)continue
-        let w=image.get_width(),h=image.get_height(),x=0,y=0
-        if(n.region_enabled&&n.region_rect){
-          x=n.region_rect.position.x;y=n.region_rect.position.y
-          w=n.region_rect.size.x;h=n.region_rect.size.y
-        }
-        if(image.atlas){
-          x+=image.region.position.x;y+=image.region.position.y;image=image.atlas
-        }
-        const cols=n.hframes??1,rows=n.vframes??1,frame=n.frame??0
-        w/=cols;h/=rows;x+=frame%cols*w;y+=Math.floor(frame/cols)*h
-        if(n.flip_h){x+=w;w=-w}
-        if(n.flip_v){y+=h;h=-h}
-        rect=[x/image.get_width(),y/image.get_height(),w/image.get_width(),h/image.get_height()]
-        w=Math.abs(w)*n.pixel_size;h=Math.abs(h)*n.pixel_size
+        const w=image.get_width()*n.pixel_size,h=image.get_height()*n.pixel_size
         if(n.billboard){
           const basis=n.billboard===2?Basis.looking_at(minus(pose.origin,eye.origin),up):eye.basis
           pose=new Transform3D(basis.compose(Basis.from_scale(pose.basis.get_scale())),pose.origin)
@@ -88,7 +80,7 @@ export class WorldRenderer {
       const z=position.z-n.sorting_offset,selected=lights.select(n.layers,position)
       const model=pose.matrix(),flip=pose.basis.determinant()<0
       const add=(surface:Surface,mat:Material|null)=>{
-        let shader=mat?.shader?.code?shaderSource(mat.shader.code):standard(mat,sprite,n.shaded)
+        let shader=mat?.shader?.code?shaderSource(mat.shader.code):standard(mat,label,n.shaded)
         let skin:Palette|undefined
         if((typeof GDMINI_SPATIAL_SKIN==='undefined'||GDMINI_SPATIAL_SKIN)&&surface[10]?.length){
           skin=n.$skinPalette?.()
@@ -97,11 +89,11 @@ export class WorldRenderer {
         const modes=shader.modes
         const blend=shader.alpha||modes.has('blend_mul')||modes.has('blend_add')||modes.has('blend_sub')||
           modes.has('blend_premul_alpha')||n.transparency>0
-        const cull=modes.has('cull_disabled')||sprite?2:modes.has('cull_front')?1:mat?.cull_mode??0
+        const cull=modes.has('cull_disabled')||label?2:modes.has('cull_front')?1:mat?.cull_mode??0
         const cast=n.cast_shadow
-        const params=mat?.shader?mat.$params:sprite?{albedo_color:n.modulate,albedo_texture:image}:mat??undefined
+        const params=mat?.shader?mat.$params:label?{albedo_color:n.modulate,albedo_texture:image}:mat??undefined
         items.push({surface,shader,model,instance:n.$params,params,rect,texture:image,multi:n.multimesh,
-          layers:n.layers,lights:selected,skin,
+          layers:n.layers,lights:selected,skin,tint:sprite?.tint,
           path:mat?.shader?.resource_path,opacity:1-n.transparency,order:mat?.render_priority??n.render_priority,
           depth:z,cull,cast,blend,flip,test:!modes.has('depth_test_disabled')&&!n.no_depth_test&&!mat?.no_depth_test,
           write:!modes.has('depth_draw_never')&&(!blend||modes.has('depth_draw_always'))})
@@ -116,9 +108,9 @@ export class WorldRenderer {
           add(surface,m)
         }
       }
-      const surfaces:Surface[]=sprite?[plane]:n.$morph?.surfaces()??mesh.get_surfaces()
+      const surfaces:Surface[]=sprite?[sprite.surface]:label?[plane]:n.$morph?.surfaces()??mesh.get_surfaces()
       for(let i=0;i<surfaces.length;i++){
-        passes(surfaces[i],n.get_active_material(i)??mesh?.surface_get_material(i)??null)
+        passes(surfaces[i],n.get_active_material(i)??sprite?.material??mesh?.surface_get_material(i)??null)
         if(n.material_overlay)passes(surfaces[i],n.material_overlay)
       }
     }

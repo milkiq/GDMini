@@ -1,6 +1,7 @@
-import {Node,canvasViewport} from './tree.js'
+import {Node,canvasViewport,viewportInput} from './tree.js'
 import {canvasMaskAccess} from './accessors.js'
 declare const GDMINI_CANVAS_MASK:boolean
+declare const GDMINI_CANVAS_REPEAT:boolean
 import {sceneWorld2D} from './world.js'
 declare const GDMINI_WORLD_2D:boolean
 declare const GDMINI_WINDOW_INPUT:boolean
@@ -11,9 +12,21 @@ import {Signal} from './object.js'
 import {Transform2D} from './affine.js'
 import type {GameInputEvent} from './ports.js'
 
+abstract class RepeatViewport extends Node {
+  declare readonly [canvasViewport]:Viewport2D
+  get canvas_item_default_texture_repeat(){return this[canvasViewport].defaultTextureRepeat??0}
+  set canvas_item_default_texture_repeat(mode:number){
+    if(!Number.isInteger(mode)||mode<0||mode>3)throw RangeError('Invalid viewport texture repeat')
+    this[canvasViewport].defaultTextureRepeat=mode
+  }
+  get_default_canvas_item_texture_repeat(){return this.canvas_item_default_texture_repeat}
+  set_default_canvas_item_texture_repeat(mode:number){this.canvas_item_default_texture_repeat=mode}
+}
+const ViewportBase=(typeof GDMINI_CANVAS_REPEAT==='undefined'||GDMINI_CANVAS_REPEAT?RepeatViewport:Node) as typeof RepeatViewport
+
 // A Viewport is a scene node. Viewport2D remains the small service used by
 // standalone and single-canvas projects, including builds without Window.
-export abstract class Viewport extends Node {
+export abstract class Viewport extends ViewportBase {
   readonly [canvasViewport]:Viewport2D
   readonly size_changed=new Signal(this)
   readonly gui_focus_changed=new Signal<[Node]>(this)
@@ -33,7 +46,7 @@ export abstract class Viewport extends Node {
   get_visible_rect(){return this[canvasViewport].rect}
   get canvas_cull_mask(){return this[canvasViewport].canvasCullMask}
   set canvas_cull_mask(value:number){this[canvasViewport].canvasCullMask=value>>>0}
-  get_camera_2d(){return this[canvasViewport].camera}
+  get_camera_2d(){return this[canvasViewport].activeCamera}
   get world_2d(){return this.find_world_2d()}
   get_world_2d(){return this.world_2d}
   find_world_2d(){
@@ -45,6 +58,12 @@ export abstract class Viewport extends Node {
   get_mouse_position(){return this[canvasViewport].mousePosition}
   set_input_as_handled(){this[canvasViewport].set_input_as_handled()}
   is_input_handled(){return this[canvasViewport].is_input_handled()}
+  push_input(event:GameInputEvent,in_local_coords=false){
+    if((typeof GDMINI_WINDOW_INPUT==='undefined'||GDMINI_WINDOW_INPUT)&&this.is_inside_tree()){
+      const view=this[canvasViewport]
+      this.get_tree()[viewportInput](in_local_coords?event:view.localInput(event),view)
+    }
+  }
   get physics_object_picking(){return this[canvasViewport].physics_object_picking}
   set physics_object_picking(value:boolean){this[canvasViewport].physics_object_picking=value}
   get physics_object_picking_sort(){return this[canvasViewport].physics_object_picking_sort}
@@ -103,6 +122,16 @@ export class Window extends Viewport {
   get_position(){return this.position}
   set_position(v:Vector2i){this.position=v}
   get size(){return this.get_size()}
+}
+
+// Popup descendants keep Window ancestry and a local viewport. They draw
+// over the embedding canvas, which owns the browser's physical window.
+export abstract class Popup extends Window {
+  readonly about_to_popup=new Signal(this)
+  readonly popup_hide=new Signal(this)
+  readonly visibility_changed=new Signal(this)
+  constructor(){super(new Viewport2D(100,100))}
+  override is_embedded(){return true}
 }
 
 let serial=0

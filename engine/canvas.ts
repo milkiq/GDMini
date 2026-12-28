@@ -1,7 +1,7 @@
 import {Vector2,Rect2,Color} from './value.js'
 import {sceneWorld2D} from './world.js'
 declare const GDMINI_WORLD_2D:boolean
-import {Node,childrenOf,entered,leaving,nodeGroups,nodeViewport,reparentPose,interpolation,samplePose,visibilityMounted} from './tree.js'
+import {Node,childrenOf,entered,leaving,nodeGroups,nodeViewport,reparentPose,interpolation,samplePose,visibilityMounted,canvasTransforms,canvasViewport} from './tree.js'
 import {Signal} from './object.js'
 import {CanvasItemMaterial} from './material.js'
 import {ShaderMaterial} from './shader.js'
@@ -10,7 +10,7 @@ import type {Affine,DrawCommand,InputEvent} from './ports.js'
 import {canvasAccess,canvasMaskAccess} from './accessors.js'
 declare const GDMINI_CANVAS_ACCESS:boolean
 declare const GDMINI_CANVAS_MASK:boolean
-import {paintMethods,textMethods,paragraphMethods} from './custom-draw.js'
+import {paintMethods,textMethods,paragraphMethods,styleMethods} from './custom-draw.js'
 import {smoothRectangle} from './custom-geometry.js'
 import {shapeMethods} from './custom-shapes.js'
 import {recording,replayDraw,setDrawTransform,sliceMethods,type DrawBuffer,type DrawTarget} from './custom-replay.js'
@@ -48,6 +48,10 @@ const MaterialBase=(typeof GDMINI_MATERIALS==='undefined'||GDMINI_MATERIALS
   ?MaterialOwner:Node) as typeof MaterialOwner
 declare const GDMINI_TRANSFORM_2D:boolean
 const useTransforms=typeof GDMINI_TRANSFORM_2D==='undefined'||GDMINI_TRANSFORM_2D
+declare const GDMINI_CANVAS_NOTIFICATIONS:boolean
+declare const GDMINI_CANVAS_RECT:boolean
+declare const GDMINI_CANVAS_REPEAT:boolean
+const globalRead=/* @__PURE__ */Symbol('globalRead')
 export const transformRevision=Symbol('transformRevision')
 export const invalidateLocalTransform=Symbol('invalidateLocalTransform')
 export const invalidateGlobalTransform=Symbol('invalidateGlobalTransform')
@@ -62,7 +66,7 @@ abstract class TransformCanvas extends MaterialBase {
   set top_level(enabled:boolean){
     if(this.#topLevel===enabled)return
     this.#topLevel=enabled
-    ;(this as unknown as CanvasItem)[invalidateGlobalTransform]()
+    ;(this as unknown as CanvasItem)[invalidateLocalTransform]()
   }
   set_as_top_level(enabled:boolean){this.top_level=enabled}
   is_set_as_top_level(){return this.top_level}
@@ -193,12 +197,13 @@ const VisibilityBase=((typeof GDMINI_VISIBILITY==='undefined'||GDMINI_VISIBILITY
 declare const GDMINI_CUSTOM_DRAW:boolean
 declare const GDMINI_CUSTOM_SLICES:boolean
 declare const GDMINI_CUSTOM_SHAPES:boolean
+declare const GDMINI_CUSTOM_STYLEBOX:boolean
 declare const GDMINI_CUSTOM_PARAGRAPHS:boolean
 declare const GDMINI_LINES:boolean
 declare const GDMINI_FONTS:boolean
 export const customCommands=Symbol('customCommands')
 type DrawingProfile=DrawTarget & typeof paintMethods & typeof textMethods & typeof paragraphMethods &
-  typeof sliceMethods & typeof shapeMethods & {
+  typeof sliceMethods & typeof shapeMethods & typeof styleMethods & {
   readonly draw:Signal
   _draw():void
   queue_redraw():void
@@ -230,6 +235,9 @@ function makeDrawingBase():DrawingConstructor{
           this.#cache=undefined
           if(!(this as unknown as CanvasItem).is_visible_in_tree())return
           this.#drawing=this.#cache={transform:identity,commands:[]}
+          if(typeof GDMINI_CANVAS_REPEAT==='undefined'||GDMINI_CANVAS_REPEAT)
+            this.#drawing.repeat=repeatInTree(this as unknown as CanvasItem)
+          if((typeof GDMINI_CANVAS_NOTIFICATIONS==='undefined'||GDMINI_CANVAS_NOTIFICATIONS)&&'_notification' in this)this.notification(30)
           this.draw.emit()
           this._draw()
         }finally{this.#drawing=undefined;this.#pending=false}
@@ -274,12 +282,105 @@ function makeDrawingBase():DrawingConstructor{
   if(typeof GDMINI_LINES==='undefined'||GDMINI_LINES)Object.assign(RecordedCanvas.prototype,paintMethods)
   if(typeof GDMINI_CUSTOM_SLICES==='undefined'||GDMINI_CUSTOM_SLICES)Object.assign(RecordedCanvas.prototype,sliceMethods)
   if(typeof GDMINI_CUSTOM_SHAPES==='undefined'||GDMINI_CUSTOM_SHAPES)Object.assign(RecordedCanvas.prototype,shapeMethods)
+  if(typeof GDMINI_CUSTOM_STYLEBOX==='undefined'||GDMINI_CUSTOM_STYLEBOX)Object.assign(RecordedCanvas.prototype,styleMethods)
   if(typeof GDMINI_FONTS==='undefined'||GDMINI_FONTS)Object.assign(RecordedCanvas.prototype,textMethods)
   if(typeof GDMINI_CUSTOM_PARAGRAPHS==='undefined'||GDMINI_CUSTOM_PARAGRAPHS)Object.assign(RecordedCanvas.prototype,paragraphMethods)
   return RecordedCanvas as unknown as DrawingConstructor
 }
 const DrawingBase=(typeof GDMINI_CUSTOM_DRAW==='undefined'||GDMINI_CUSTOM_DRAW?makeDrawingBase():VisibilityBase) as DrawingConstructor
-export abstract class CanvasItem extends DrawingBase {
+abstract class NotifyingCanvas extends DrawingBase {
+  #local=false
+  #global=false
+  set_notify_local_transform(enable:boolean){this.#local=enable}
+  is_local_transform_notification_enabled(){return this.#local}
+  set_notify_transform(enable:boolean){
+    if(this.#global===enable)return
+    this.#global=enable
+    // Re-arm an already dirty item when observation begins in the tree.
+    if(enable&&this.is_inside_tree())this.globalMatrix()
+  }
+  is_transform_notification_enabled(){return this.#global}
+  force_update_transform(){
+    if(!this.is_inside_tree())return
+    const view=nodeViewport(this)
+    if(this.#global&&Object.is(view?.camera,this))view?.flushTransforms()
+    if(this.get_tree()[canvasTransforms]?.delete(this))this.notification(2000)
+  }
+}
+const NotifyBase=(typeof GDMINI_CANVAS_NOTIFICATIONS==='undefined'||GDMINI_CANVAS_NOTIFICATIONS?
+  NotifyingCanvas:DrawingBase) as typeof NotifyingCanvas
+abstract class RectCanvas extends NotifyBase {
+  readonly item_rect_changed=new Signal(this)
+}
+const RectBase=(typeof GDMINI_CANVAS_RECT==='undefined'||GDMINI_CANVAS_RECT?RectCanvas:NotifyBase) as typeof RectCanvas
+
+function redrawRepeat(item:Node){
+  if(item instanceof CanvasItem)item.queue_redraw()
+  for(const child of childrenOf(item)){
+    const inherits=child instanceof CanvasItem?!child.texture_repeat:
+      canvasViewport in child&&nodeViewport(child)?.defaultTextureRepeat===3
+    if(inherits)
+      redrawRepeat(child)
+  }
+}
+abstract class RepeatingCanvas extends RectBase {
+  #repeat=0
+  get texture_repeat(){return this.#repeat}
+  set texture_repeat(mode:number){
+    if(!Number.isInteger(mode)||mode<0||mode>3)throw RangeError('Invalid CanvasItem texture repeat')
+    if(mode===this.#repeat)return
+    this.#repeat=mode
+    if((typeof GDMINI_CUSTOM_DRAW==='undefined'||GDMINI_CUSTOM_DRAW)&&this.is_inside_tree())
+      redrawRepeat(this)
+  }
+  get_texture_repeat(){return this.texture_repeat}
+  set_texture_repeat(mode:number){this.texture_repeat=mode}
+}
+const RepeatBase=(typeof GDMINI_CANVAS_REPEAT==='undefined'||GDMINI_CANVAS_REPEAT?RepeatingCanvas:RectBase) as typeof RepeatingCanvas
+
+// Queries made outside Renderer2D (hit testing or recording a source rect)
+// need the same inheritance boundaries as the frame traversal.
+function itemRepeat(item:CanvasItem):number{
+  for(let n:Node|null=item;n instanceof CanvasItem;n=n.get_parent()){
+    if(n.texture_repeat)return n.texture_repeat
+    if(topLevel(n))break
+  }
+  return 0
+}
+// A viewport using PARENT_NODE only inherits from a direct CanvasItem or
+// Viewport parent. A canvas whose own mode is still DEFAULT resolves to clamp.
+export function parentRepeat(view:Node):number{
+  const p=view.get_parent()
+  if(p instanceof CanvasItem)return itemRepeat(p)||1
+  if(!p||!(canvasViewport in p))return 1
+  const mode=nodeViewport(p)?.defaultTextureRepeat??0
+  return mode===3?parentRepeat(p):mode+1
+}
+export function repeatInTree(item:CanvasItem,viewport=true):number{
+  if(typeof GDMINI_CANVAS_REPEAT!=='undefined'&&!GDMINI_CANVAS_REPEAT)return 0
+  const own=itemRepeat(item)
+  if(own||!viewport)return own
+  const mode=nodeViewport(item)?.defaultTextureRepeat
+  if(mode===3&&item.is_inside_tree())return parentRepeat(item.get_viewport()!)
+  return mode===1||mode===2?mode+1:0
+}
+
+export function itemRectChanged(item:CanvasItem,sizeChanged=true){
+  if((typeof GDMINI_CUSTOM_DRAW==='undefined'||GDMINI_CUSTOM_DRAW)&&sizeChanged)item.queue_redraw()
+  if(typeof GDMINI_CANVAS_RECT==='undefined'||GDMINI_CANVAS_RECT)item.item_rect_changed.emit()
+}
+function queueTransform(item:CanvasItem){
+  if('_notification' in item&&item.is_inside_tree())(item.get_tree()[canvasTransforms]??=new Set()).add(item)
+}
+// Native classes that need transform information opt in during construction.
+export function observeTransform(item:CanvasItem,local=false){
+  if(typeof GDMINI_CANVAS_NOTIFICATIONS==='undefined'||GDMINI_CANVAS_NOTIFICATIONS){
+    if(local)item.set_notify_local_transform(true)
+    else item.set_notify_transform(true)
+  }
+}
+
+export abstract class CanvasItem extends RepeatBase {
   light_mask=1
   #layers=1
   get visibility_layer(){return this.#layers}
@@ -306,27 +407,38 @@ export abstract class CanvasItem extends DrawingBase {
   #treeVisible=false
   #localCache:Affine|null=null
   #globalCache:Affine|null=null
+  // Dynamic anchors do not cache the affine, but reads still clear Godot's
+  // global dirty bit. Flushing a notification by itself does not clear it.
+  declare [globalRead]?:boolean
   #rev=1
   get [transformRevision](){return this.#rev}
   [dynamicTransform](){return false}
   [composeGlobal](parent:Affine,child:Affine):Affine{return compose(parent,child)}
   abstract [computeLocalMatrixSymbol]():Affine
-  [invalidateLocalTransform](){
+  [invalidateLocalTransform](notify=true){
     this.#localCache=null
-    this[invalidateGlobalTransform]()
+    this[invalidateGlobalTransform](notify)
+    if((typeof GDMINI_CANVAS_NOTIFICATIONS==='undefined'||GDMINI_CANVAS_NOTIFICATIONS)&&notify&&this.is_local_transform_notification_enabled()&&
+      this.is_inside_tree()&&'_notification' in this)this.notification(35)
   }
-  [invalidateGlobalTransform](){
+  [invalidateGlobalTransform](notify=true){
     this.#rev++
-    if(this.#globalCache===null&&!this[dynamicTransform]())return
+    if((typeof GDMINI_CANVAS_NOTIFICATIONS==='undefined'||GDMINI_CANVAS_NOTIFICATIONS)&&this[globalRead]){
+      if(notify){
+        this[globalRead]=false
+        if(this.is_transform_notification_enabled())queueTransform(this)
+      }
+    }else if(this.#globalCache===null&&!this[dynamicTransform]())return
     this.#globalCache=null
     const children=childrenOf(this)
     for(let i=0;i<children.length;i++){
       const c=children[i]
-      if(c instanceof CanvasItem&&!topLevel(c))c[invalidateGlobalTransform]()
+      if(c instanceof CanvasItem&&!topLevel(c))c[invalidateGlobalTransform](notify)
     }
   }
   #clearSubtreeGlobal(){
     this.#rev++
+    if(typeof GDMINI_CANVAS_NOTIFICATIONS==='undefined'||GDMINI_CANVAS_NOTIFICATIONS)this[globalRead]=false
     this.#globalCache=null
     const children=childrenOf(this)
     for(let i=0;i<children.length;i++){
@@ -350,8 +462,12 @@ export abstract class CanvasItem extends DrawingBase {
     const p=this.get_parent()
     const pv=p instanceof CanvasItem?p.#treeVisible:layerOf(p)?.visible??true
     this.#treeVisible=this.visible&&pv
+    // Every CanvasItem receives one initial global notification, even when
+    // subsequent transform observation is disabled.
+    if(typeof GDMINI_CANVAS_NOTIFICATIONS==='undefined'||GDMINI_CANVAS_NOTIFICATIONS)queueTransform(this)
   }
   override [leaving](){
+    if(typeof GDMINI_CANVAS_NOTIFICATIONS==='undefined'||GDMINI_CANVAS_NOTIFICATIONS)this.get_tree()[canvasTransforms]?.delete(this)
     this.#treeVisible=false
     this.#clearSubtreeGlobal()
     super[leaving]()
@@ -376,6 +492,7 @@ export abstract class CanvasItem extends DrawingBase {
   globalMatrix():Affine{
     if(this.#globalCache)return this.#globalCache
     const loc=this.localMatrix()
+    if(typeof GDMINI_CANVAS_NOTIFICATIONS==='undefined'||GDMINI_CANVAS_NOTIFICATIONS)this[globalRead]=true
     const parent=this.get_parent()
     if(!topLevel(this)&&parent instanceof CanvasItem){
       const pg=parent.globalMatrix()
@@ -420,30 +537,36 @@ export abstract class CanvasItem extends DrawingBase {
 
 const zeroVec=new Vector2()
 const unitVec=new Vector2(1,1)
+const assignComponents=/* @__PURE__ */Symbol('assignComponents')
 class BasicNode2D extends CanvasItem {
   #pos=zeroVec
   #rot=0
   #scale=unitVec
   get position(){return this.#pos}
   set position(v:Vector2){
-    if(this.#pos===v||(this.#pos.x===v.x&&this.#pos.y===v.y))return
+    if(typeof GDMINI_CANVAS_NOTIFICATIONS!=='undefined'&&!GDMINI_CANVAS_NOTIFICATIONS&&
+       (this.#pos===v||(this.#pos.x===v.x&&this.#pos.y===v.y)))return
     this.#pos=v
     this[invalidateLocalTransform]()
   }
   get rotation(){return this.#rot}
   set rotation(v:number){
-    if(this.#rot===v)return
+    if(typeof GDMINI_CANVAS_NOTIFICATIONS!=='undefined'&&!GDMINI_CANVAS_NOTIFICATIONS&&this.#rot===v)return
     this.#rot=v
     this[invalidateLocalTransform]()
   }
   get scale(){return this.#scale}
   set scale(v:Vector2){
-    if(this.#scale===v||(this.#scale.x===v.x&&this.#scale.y===v.y))return
+    if(typeof GDMINI_CANVAS_NOTIFICATIONS!=='undefined'&&!GDMINI_CANVAS_NOTIFICATIONS&&
+       (this.#scale===v||(this.#scale.x===v.x&&this.#scale.y===v.y)))return
     this.#scale=v
     this[invalidateLocalTransform]()
   }
   get rotation_degrees(){return this.#rot*180/Math.PI}
   set rotation_degrees(angle:number){this.rotation=angle*Math.PI/180}
+  [assignComponents](pos:Vector2,rotation:number,scale:Vector2){
+    this.#pos=pos;this.#rot=rotation;this.#scale=scale
+  }
   get global_position():Vector2{
     const m=this.globalMatrix()
     return new Vector2(m[4],m[5])
@@ -486,7 +609,7 @@ class TransformNode extends BasicNode2D {
   #skew=0
   get skew(){return this.#skew}
   set skew(v:number){
-    if(this.#skew===v)return
+    if(typeof GDMINI_CANVAS_NOTIFICATIONS!=='undefined'&&!GDMINI_CANVAS_NOTIFICATIONS&&this.#skew===v)return
     this.#skew=v
     this.#source=undefined
     this[invalidateLocalTransform]()
@@ -505,10 +628,10 @@ class TransformNode extends BasicNode2D {
   }
   get transform(){return this.get_transform()}
   set transform(value:Transform2D){
-    this.position=value.origin
-    this.rotation=value.get_rotation()
-    this.scale=value.get_scale()
-    this.skew=value.get_skew()
+    // A matrix write is one update. Callbacks must see the final basis and
+    // origin together, even when several decomposed components differ.
+    this[assignComponents](value.origin,value.get_rotation(),value.get_scale())
+    this.#skew=value.get_skew()
     this.#source={origin:this.position,angle:this.rotation,skew:this.#skew,scale:this.scale,affine:value.affine}
     this[invalidateLocalTransform]()
   }

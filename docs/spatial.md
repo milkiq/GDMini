@@ -4,6 +4,8 @@ GDMini 3D 把 Godot 4.8 的场景、资源和 GDScript 编译成静态 JavaScrip
 
 使用 [Godot 构建台或标准导出预设](spatial-editor.md) 时，选择 **GDMini 3D**。命令行用 `--renderer webgl3d` 选择这条导出流程。已有的 `webgl2` 和 `canvas2d` 选项仍用于 2D。
 
+角色与关卡示例可参考 [3D 精灵](spatial-sprites.md)、[区域、代理与导航连接](spatial-navigation.md)、[远程变换](remote-transforms.md)、[屏幕可见性](spatial-visibility.md) 和 [CSG](spatial-levels.md)。
+
 ## JS Runtime 架构
 
 3D 沿用 GDMini 的离线编译、纯 JavaScript 运行和平台适配分层。游戏端直接使用宿主提供的 WebGL 2，未引入 Three.js、Babylon.js、Godot Wasm、Planck 或 Rapier。Godot 的接口语义和部分数学算法是实现参考，许可见 [第三方说明](../THIRD_PARTY_NOTICES.md)。
@@ -56,11 +58,13 @@ python -B -X utf8 build/cli.py examples/spatial --renderer webgl3d --target wech
 | 领域 | 当前覆盖 |
 | --- | --- |
 | 场景与几何 | `Node3D` 层级和变换、透视、正交与偏移视锥相机、射线与屏幕坐标换算、`MeshInstance3D`、`MultiMeshInstance3D`、`Sprite3D`、`Label3D`、`ArrayMesh`、`SurfaceTool`、盒体、平面、球体、四边形、圆柱、胶囊、圆环和棱柱网格 |
-| [关卡几何](spatial-levels.md) | `GridMap`、`MeshLibrary`、脚本改格、实例批次和单元碰撞。CSG 支持导出时预烘焙，运行时可变换整组根节点 |
+| [关卡几何](spatial-levels.md) | `GridMap`、`MeshLibrary`、脚本改格、实例批次和单元碰撞。CSG 支持原生预烘焙、运行时建模、布尔组合与三角网格碰撞 |
 | [三维路径](spatial-levels.md#曲线与跟随) | `Curve3D` 运行时编辑、按弧长采样、倾斜与最近点，`Path3D` 和 `PathFollow3D` 支持循环及五种旋转模式 |
+| [三维导航](spatial-navigation.md) | 已烘焙的 `NavigationMesh`、`NavigationRegion3D` 和 `GridMap` 单元导航，支持地图查询、分层寻路和路径元数据 |
 | [渲染](rendering3d.md) | WebGL 2 深度、剔除、透明、实例化、平行光、点光和聚光灯累加、单盏平行光阴影、环境光、雾、程序化天空和全景天空、HDR 与 EXR 贴图、五种 SDR 色调映射、`StandardMaterial3D` 与 `ORMMaterial3D` 常用参数、部分 `spatial` 与 `canvas_item` 语法、工程内 `.gdshaderinc` |
 | [角色模型](spatial-skin.md) | 由 Godot 导入 `.glb` 和 `.gltf`，支持 `Skeleton3D`、`Skin`、`BoneAttachment3D`、每顶点 4 或 8 个权重、独立实例形状键 |
 | [三维动画](spatial-animation.md) | `AnimationPlayer`、`AnimationLibrary`、变换、骨骼、形状键、属性和事件轨道、自动播放、循环、队列和基础混合 |
+| [三维精灵](spatial-sprites.md) | `Sprite3D` 分格、`AnimatedSprite3D` 帧动画、图集留白和公告板。可与同场景的二维精灵共享 `SpriteFrames` |
 | [三维粒子](spatial-particles.md) | `CPUParticles3D` 以及使用 `ParticleProcessMaterial` 的 `GPUParticles3D`，由 JavaScript 模拟运动，WebGL 2 实例绘制，支持曲线与渐变纹理 |
 | 界面和输入 | 常用 Control、容器、CanvasLayer、SubViewport、离屏文字绘制、鼠标与多点触控、可视区域变化、前后台暂停与恢复 |
 | 脚本与数据 | GDScript 类、继承、信号、回调、等待、Tween、自动加载、资源目录枚举、CSV 翻译、`user://` 下单层文本存档 |

@@ -7,6 +7,7 @@ import {zoneInput} from './zones.mjs'
 import {touchControls} from './touch-controls.mjs'
 import {canvasTarget,clock} from './canvas.mjs'
 import {miniTextInput} from './text-input.mjs'
+import {miniSensors} from './sensors.mjs'
 import {windowEvents,miniFeatures} from './window-events.mjs'
 import {motionSamples,bufferMotion} from './pointer-details.mjs'
 export function miniHost(config,sdk){
@@ -18,7 +19,7 @@ export function miniHost(config,sdk){
   if(typeof GDMINI_USER_STORAGE==='undefined'||GDMINI_USER_STORAGE)platform.storage=saveStorage(sdk)
   if(typeof GDMINI_NETWORK==='undefined'||GDMINI_NETWORK)platform.network=networkPort(sdk)
   if(typeof GDMINI_HANDHELD==='undefined'||GDMINI_HANDHELD)platform.vibrate=haptics(sdk)
-  let rect,locale,controls
+  let rect,locale,controls,sensors
   function resize(event={}){
     const info=typeof sdk.getWindowInfo==='function'?sdk.getWindowInfo():sdk.getSystemInfoSync()
     if(!platform.features)platform.features=typeof GDMINI_HOST_FEATURES==='undefined'||GDMINI_HOST_FEATURES?
@@ -50,6 +51,7 @@ export function miniHost(config,sdk){
   if(typeof GDMINI_TOUCH_CONTROLS!=='undefined'&&GDMINI_TOUCH_CONTROLS)
     controls=touchControls(sink,config.touch_controls,true)
   return {...sink,onWindowEvent:events?.onWindowEvent,dispose(){
+    sensors?.dispose()
     sdk.offWindowResize?.(resize)
     events?.onWindowEvent(undefined)
     sink.dispose()
@@ -60,6 +62,8 @@ export function miniHost(config,sdk){
     if(buffered)dispatch=bufferMotion(input,dispatch)
     if(typeof GDMINI_TOUCH_CONTROLS!=='undefined'&&GDMINI_TOUCH_CONTROLS)frame=controls.attach(dispatch,scene,frame)
     let hidden=false,cancel=()=>input.reset(),flushDrags=()=>{}
+    if(typeof GDMINI_SENSOR_FEEDS!=='undefined'&&GDMINI_SENSOR_FEEDS)
+      sensors=miniSensors(input,sdk,GDMINI_SENSOR_FEEDS)
     if(GDMINI_TOUCH||GDMINI_ZONES){
       const zones=GDMINI_ZONES?zoneInput(config.zones,input):null
       const active=new Map(),pendingDrags=new Map(),movedInFrame=new Set()
@@ -149,10 +153,10 @@ export function miniHost(config,sdk){
     const pause=clock(fn=>requestAnimationFrame(fn),dt=>{flushDrags();return frame(dt)})
     sdk.onHide(()=>{
       if(hidden)return
-      hidden=true;pause(true);cancel()
+      hidden=true;pause(true);sensors?.pause(true);cancel()
       events?.visible(false)
       if(typeof GDMINI_TEXT_INPUT==='undefined'||GDMINI_TEXT_INPUT)platform.textInput?.dismiss()
     })
-    sdk.onShow(()=>{resize();hidden=false;pause(false);events?.visible(true)})
+    sdk.onShow(()=>{resize();hidden=false;pause(false);sensors?.pause(false);events?.visible(true)})
   }}
 }

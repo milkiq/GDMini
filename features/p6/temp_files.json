@@ -1,0 +1,12 @@
+{
+  "id":"temp_files",
+  "depends":["user_storage"],
+  "types":{},
+  "members":{
+    "FileAccess.create_temp":"temp_files",
+    "DirAccess.create_temp":"temp_files"
+  },
+  "limits":[
+    "Temporary paths are generated under user://. Non-kept files and directories stay in session memory and require local handles with non-escaping aliases."
+  ]
+}

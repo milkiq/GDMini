@@ -1,0 +1,12 @@
+{
+  "id":"canvas_notifications",
+  "depends":["canvas","notifications"],
+  "members":{
+    "CanvasItem.set_notify_local_transform":"canvas_notifications",
+    "CanvasItem.is_local_transform_notification_enabled":"canvas_notifications",
+    "CanvasItem.set_notify_transform":"canvas_notifications",
+    "CanvasItem.is_transform_notification_enabled":"canvas_notifications",
+    "CanvasItem.force_update_transform":"canvas_notifications"
+  },
+  "limits":["Local changes notify immediately. Global notifications are queued once per dirty item and flushed by the SceneTree or an explicit force_update_transform."]
+}

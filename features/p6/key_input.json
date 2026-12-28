@@ -1,0 +1,17 @@
+{
+  "id": "key_input",
+  "depends": [
+    "event_actions"
+  ],
+  "members": {
+    "Node.set_process_shortcut_input": "key_input",
+    "Node.is_processing_shortcut_input": "key_input",
+    "Node.set_process_unhandled_key_input": "key_input",
+    "Node.is_processing_unhandled_key_input": "key_input",
+    "Node._shortcut_input": "key_input",
+    "Node._unhandled_key_input": "key_input"
+  },
+  "limits": [
+    "Key, shortcut and joypad button events run after GUI dispatch, before unhandled key and general unhandled input."
+  ]
+}

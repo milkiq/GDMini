@@ -286,9 +286,10 @@ def verify_attachments(scene,reg):
 def node_guards(events,reg):
     """Runtime NodePath checks and migrated TileMapLayer branches.
 
-    A serialized TileMap still fails the native class check. Only a
-    short-circuited alternative to Object.is_class("TileMapLayer") can be
-    reduced, never an independent legacy type test or an arbitrary 3D test.
+    Registry.bind_project retains TileMap for actual scenes, constructors
+    and script bases. Only in its absence can a short-circuited alternative
+    to Object.is_class("TileMapLayer") be reduced. A mixed map program must
+    keep both live types and cannot narrow that union to TileMapLayer.
     """
     paths=set(); legacy=set(); narrowed={}; aliases={}
     if not reg.closed_program:return paths,legacy,narrowed,aliases

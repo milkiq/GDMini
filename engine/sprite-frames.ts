@@ -3,24 +3,24 @@ import {Signal} from './object.js'
 import type {Texture} from './ports.js'
 
 export type SpriteLoopMode=0|1|2
-export type SpriteClip=readonly [
+export type SpriteClip<T=Texture>=readonly [
   name:string,speed:number,loop:SpriteLoopMode,
-  frames:readonly (readonly [texture:Texture|null,duration:number])[]
+  frames:readonly (readonly [texture:T|null,duration:number])[]
 ]
-type Frame={texture:Texture|null;duration:number}
-type Clip={speed:number;loop:SpriteLoopMode;frames:Frame[]}
-const frameRecord=(texture:Texture|null,duration:number):Frame=>{
+type Frame<T>={texture:T|null;duration:number}
+type Clip<T>={speed:number;loop:SpriteLoopMode;frames:Frame<T>[]}
+const frameRecord=<T>(texture:T|null,duration:number):Frame<T>=>{
   if(!Number.isFinite(Math.fround(duration)))throw RangeError('Non-finite frame duration')
   return {texture,duration:Math.fround(Math.max(.01,duration))}
 }
 
-export class SpriteFrames extends Resource {
+export class SpriteFrames<T=Texture> extends Resource {
   static readonly LOOP_NONE=0
   static readonly LOOP_LINEAR=1
   static readonly LOOP_PINGPONG=2
   readonly changed=new Signal(this)
-  #clips=new Map<string,Clip>()
-  constructor(animations:readonly SpriteClip[]=[['default',5,1,[]]],path=''){
+  #clips=new Map<string,Clip<T>>()
+  constructor(animations:readonly SpriteClip<T>[]=[['default',5,1,[]]],path=''){
     super(path)
     for(const [name,speed,loop,frames] of animations){
       this.add_animation(name)
@@ -67,14 +67,14 @@ export class SpriteFrames extends Resource {
   get_frame_count(key:string){return this.#clips.get(key)?.frames.length??0}
   get_frame_texture(key:string,index:number){return this.#clips.get(key)?.frames[index]?.texture??null}
   get_frame_duration(key:string,index:number){return this.#clips.get(key)?.frames[index]?.duration??1}
-  add_frame(key:string,texture:Texture|null,duration=1,at=-1){
+  add_frame(key:string,texture:T|null,duration=1,at=-1){
     const frames=this.#clip(key).frames
     const entry=frameRecord(texture,duration)
     if(at>=0&&at<frames.length)frames.splice(at,0,entry)
     else frames.push(entry)
     this.changed.emit()
   }
-  set_frame(key:string,index:number,texture:Texture|null,duration=1){
+  set_frame(key:string,index:number,texture:T|null,duration=1){
     const frames=this.#clip(key).frames
     if(!Number.isInteger(index)||index<0||index>=frames.length)return
     frames[index]=frameRecord(texture,duration)

@@ -3,7 +3,9 @@ import {Vector3} from '../value.js'
 import type {World} from './contracts.js'
 import {DataObject} from './resources.js'
 import {RID,times,plus} from './math.js'
-import {Area,CollisionObject,CollisionShape,PhysicsMaterial,Shape} from './physics-objects.js'
+import {Area,CollisionShape,PhysicsMaterial,Shape,type Collider} from './physics-objects.js'
+import {ConcaveShape} from './physics-concave.js'
+declare const GDMINI_SPATIAL_CONCAVE:boolean
 import {CastNode,DirectSpace,Query,QueryResult} from './physics-queries.js'
 import {nearby,separation,epsilon,zero} from './physics-geometry.js'
 import {Body,StaticBody,Character,MotionResult,MotionQuery} from './physics-bodies.js'
@@ -37,7 +39,7 @@ function applyOverrides(body:Body,areas:Area[],defaults:PhysicsWorld){
 export class PhysicsWorld extends DataObject {
   readonly space=new RID(this.get_instance_id())
   readonly direct_space_state:DirectSpace
-  readonly $objects=new Set<CollisionObject>()
+  readonly $objects=new Set<Collider>()
   readonly $areas=new Set<Area>()
   readonly $settings
   readonly $gravity:Vector3
@@ -58,18 +60,20 @@ export class PhysicsWorld extends DataObject {
   }
   get_direct_space_state(){return this.direct_space_state}
   get_space(){return this.space}
-  add(obj:CollisionObject){
+  add(obj:Collider){
     this.$objects.add(obj)
     if(obj instanceof Body)obj.$gravity=this.$settings.engine==='Jolt Physics'?this.$gravity:zero
     if(obj instanceof Area)this.$areas.add(obj)
     this.$world.globals.$ids.set(obj.get_instance_id(),obj)
   }
-  remove(obj:CollisionObject){
+  remove(obj:Collider){
     obj.$queryPose=undefined
     this.$objects.delete(obj)
     if(obj instanceof Area){this.$areas.delete(obj);obj.$clear()}
     for(const a of this.$areas)a.$drop(obj)
-    this.$world.globals.$ids.delete(obj.get_instance_id())
+    // A CSG node can turn off its temporary static body and stay in the
+    // scene. Its instance ID belongs to the live node until disposal.
+    if(obj instanceof Body||obj instanceof Area)this.$world.globals.$ids.delete(obj.get_instance_id())
   }
   // Deliver monitor changes before physics_frame. During _physics_process,
   // direct space queries still see the synchronized pose. The kinematic
@@ -122,6 +126,9 @@ export function makePhysics(world:World,type:string){
     case 'Area3D':return new Area(world,type)
     case 'CollisionShape3D':return new CollisionShape(world,type)
     case 'RayCast3D':case 'ShapeCast3D':return new CastNode(world,type)
+    case 'ConcavePolygonShape3D':
+      if(typeof GDMINI_SPATIAL_CONCAVE==='undefined'||GDMINI_SPATIAL_CONCAVE)return new ConcaveShape(world,type)
+      break
     case 'BoxShape3D':case 'SphereShape3D':case 'CapsuleShape3D':case 'CylinderShape3D':
     case 'WorldBoundaryShape3D':case 'ConvexPolygonShape3D':return new Shape(world,type)
     case 'PhysicsMaterial':return new PhysicsMaterial(world,type)

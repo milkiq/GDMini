@@ -10,6 +10,7 @@ import {webFeatures,miniFeatures,windowEvents} from './window-events.mjs'
 import {browserArea,safePixels} from './handheld.mjs'
 import {bufferMotion} from './pointer-details.mjs'
 import {pollGamepads} from './gamepads.mjs'
+import {browserSensors,miniSensors} from './sensors.mjs'
 import {networkPort} from './network.mjs'
 import {saveStorage} from './storage.mjs'
 
@@ -61,7 +62,7 @@ function notify(node,what){
 export async function bootSpatial(data,createGame,sdk){
   const config=data.project,off=[]
   let canvas,gl,renderer,game,host,sound,rect,mapping,cancel,debug,packages,events
-  let stopped=false,hidden=false,lost=false,previous,pending,dismiss,poll
+  let stopped=false,hidden=false,lost=false,previous,pending,dismiss,poll,sensors
   function clearSplash(){dismiss?.();dismiss=undefined}
   function unschedule(){
     if(pending?.id!==undefined&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(pending.id)
@@ -72,6 +73,7 @@ export async function bootSpatial(data,createGame,sdk){
     stopped=true
     unschedule()
     clearSplash()
+    sensors?.dispose()
     for(const remove of off)remove()
     packages?.dispose()
     if(typeof GDMINI_NETWORK==='undefined'||GDMINI_NETWORK)host?.network?.dispose()
@@ -163,6 +165,7 @@ export async function bootSpatial(data,createGame,sdk){
   function syncPlayback(){
     previous=undefined
     if(hidden||lost){unschedule();cancel?.()}
+    sensors?.pause(hidden||lost)
     sound?.pause(hidden||lost)
     schedule()
   }
@@ -244,6 +247,9 @@ export async function bootSpatial(data,createGame,sdk){
     })
     if(!lost)renderer=new SpatialRenderer(gl)
     game.startGame()
+    if(typeof GDMINI_SENSOR_FEEDS!=='undefined'&&GDMINI_SENSOR_FEEDS)
+      sensors=GDMINI_SENSOR_BROWSER?browserSensors(game.tree.input,window,GDMINI_SENSOR_FEEDS,hidden||lost):
+        miniSensors(game.tree.input,sdk,GDMINI_SENSOR_FEEDS,hidden||lost)
     if(sdk)on(sdk,'WindowResize',resize)
     else{
       on(window,'resize',resize)

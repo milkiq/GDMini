@@ -8,7 +8,12 @@ from collections import defaultdict
 from posixpath import normpath
 
 TEXT_CONSTRUCTORS = ('Label', 'RichTextLabel', 'Button', 'CheckBox', 'CheckButton', 'ProgressBar', 'LineEdit',
-                     'TabBar', 'TabContainer', 'OptionButton', 'ItemList', 'TextEdit')
+                     'TabBar', 'TabContainer', 'OptionButton', 'ItemList', 'TextEdit', 'MenuButton', 'PopupMenu', 'Tree',
+                     'ColorPicker', 'ColorPickerButton', 'LinkButton', 'SpinBox')
+_ROW_TEXT = {'set_text':1,'set_suffix':1,'set_column_title':1,'set_item_text':1,
+             'add_item':0,'add_icon_item':1,'add_separator':0,'add_multistate_item':0,
+             'add_check_item':0,'add_icon_check_item':1,'add_radio_check_item':0,'add_icon_radio_check_item':1,
+             'add_submenu_item':0,'add_submenu_node_item':0}
 
 
 def _slot(value):
@@ -64,11 +69,15 @@ def _bindings(events, scripts):
             method = e.get('method')
             name = method.get('name') if isinstance(method, dict) else None
             args = e.get('arguments', [])
-            if op in ('write_set_member', 'write_set_named') or name in ('set_text', 'append_text','add_text','parse_bbcode'):
+            row_text = (_ROW_TEXT.get(name) if name and method.get('class') in
+                        ('Tree','TreeItem','PopupMenu','OptionButton','ItemList') else None)
+            if row_text is not None or op in ('write_set_member', 'write_set_named') or name in ('set_text', 'append_text','add_text','parse_bbcode'):
                 if op == 'write_set_member' and e.get('name') == 'text':
                     widget, value = {'m':'self'}, e.get('value')
                 elif op == 'write_set_named' and e.get('name') == 'text':
                     widget, value = target, e.get('source')
+                elif row_text is not None and row_text < len(args):
+                    widget, value = e.get('base', {}), args[row_text]
                 elif args and name in ('set_text', 'append_text','add_text','parse_bbcode'):
                     widget, value = e.get('base', {}), args[0]
                 else:
@@ -97,6 +106,11 @@ def _bindings(events, scripts):
             elif constructor:=_constructor(e):
                 destinations.add(':new:'+constructor)
             elif name=='duplicate' and method.get('class')=='Node':
+                destinations.update(selectors(e.get('base',{})))
+            elif name in ('create_item','create_child','get_root','get_popup','get_child','get_first_child',
+                          'get_next','get_prev','get_parent','get_selected','get_line_edit') and method.get('class') in (
+                            'Tree','TreeItem','MenuButton','OptionButton','SpinBox'):
+                # A returned TreeItem or embedded menu draws with the owner's atlas.
                 destinations.update(selectors(e.get('base',{})))
             elif op.startswith('write_call') and args:
                 if name in ('get_node', 'get_node_or_null') and _self(e.get('base')):

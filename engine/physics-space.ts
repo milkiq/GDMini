@@ -4,7 +4,7 @@ import {Vector2} from './value.js'
 import {compose32,inverse} from './affine.js'
 import {spaceFor} from './physics-query.js'
 import type {Affine,MotionQuery2D} from './ports.js'
-import {physicsSystems,treeColliders,treeTileFields,type PhysicsSystem,type SceneTree} from './tree.js'
+import {physicsSystems,treeColliders,treeTileFields,tileMapOwner,type PhysicsSystem,type SceneTree} from './tree.js'
 import {Node2D} from './canvas.js'
 import {CONNECT_ONE_SHOT} from './object.js'
 import {PhysicsBody2D,StaticBody2D,excludeMotion} from './character.js'
@@ -30,6 +30,7 @@ declare const GDMINI_SPACE_QUERIES:boolean
 declare const GDMINI_AREA_GRAVITY:boolean
 declare const GDMINI_AREA_DAMPING:boolean
 declare const GDMINI_TILE_POLYGONS:boolean
+declare const GDMINI_TILEMAP:boolean
 declare const GDMINI_TILE_SURFACES:boolean
 declare const GDMINI_MOVING_PLATFORM:boolean
 declare const GDMINI_ANIMATABLE:boolean
@@ -46,7 +47,7 @@ const standardGravity=new Vector2(0,980)
 type LocalShape={box:Boundary2D;shape:ShapeOwner;index:number}
 type Solid={box:Boundary2D;node:Node2D;shape:ShapeOwner|null;index:number;layer:number;mask?:number;rid?:object;surface?:WorldSurface}
 type TileRect={x:number;y:number;width:number;height:number;layer:number;mask:number;points?:Vector2[];rid?:object;surface?:TileSurface}
-type Layer=Node2D&{staticRectangles():readonly TileRect[]}
+type Layer=Node2D&{staticRectangles():readonly TileRect[];[tileMapOwner]?:Node2D}
 
 type BodyLookup=((box:Boundary2D,mask:number)=>Iterable<Node2D>)&{
   queryShapes?:(box:Boundary2D,mask:number,visit:(node:Node2D,rid:object,index:number)=>void)=>void
@@ -493,6 +494,9 @@ export class PhysicsSpace2D implements MotionQuery2D {
         for(let k=0;k<prev.proxies.length;k++)state.staticIndex.remove(prev.proxies[k].id)
       }
       const [a,b,c,d,ox,oy]=matrix
+      // TileMap owns the reported collision. Each internal layer still
+      // owns its quadrant RIDs and independent spatial-index snapshot.
+      const owner=(typeof GDMINI_TILEMAP==='undefined'||GDMINI_TILEMAP)?layer[tileMapOwner]??layer:layer
       const proxies:BodyProxy[]=[]
       for(let index=0;index<rects.length;index++){
         const {x,y,width,height,layer:bits,points,rid,mask}=rects[index]
@@ -501,7 +505,7 @@ export class PhysicsSpace2D implements MotionQuery2D {
         const center:Affine=[a,b,c,d,ox+a*u+c*v,oy+b*u+d*v]
         const box=(typeof GDMINI_TILE_POLYGONS==='undefined'||GDMINI_TILE_POLYGONS)&&points?
           worldPolygon(points,matrix):rectangle(center,new Vector2(width,height))
-        const solid:Solid={box,node:layer,shape:null,index,layer:bits,rid,mask}
+        const solid:Solid={box,node:owner,shape:null,index,layer:bits,rid,mask}
         if(typeof GDMINI_TILE_SURFACES==='undefined'||GDMINI_TILE_SURFACES){
           const surface=rects[index].surface
           if(surface)solid.surface=worldSurface(surface,matrix)

@@ -1,0 +1,95 @@
+[gd_scene format=3]
+
+[ext_resource type="Texture2D" path="res://sheet.png" id="1"]
+[ext_resource type="SpriteFrames" path="res://book.tres" id="2"]
+[ext_resource type="Script" path="res://main.gd" id="3"]
+
+[sub_resource type="SpriteFrames" id="SpriteFrames_clock"]
+animations = [{
+"frames": [{"duration": 1.0, "texture": ExtResource("1")}, {"duration": 1.5, "texture": null}],
+"loop": 1,
+"name": &"cycle",
+"speed": 8.0
+}]
+
+[node name="Lab" type="Node3D"]
+script = ExtResource("3")
+
+[node name="Eye" type="Camera3D" parent="."]
+position = Vector3(0, 0, 6)
+projection = 1
+size = 6.0
+current = true
+
+[node name="Actor" type="AnimatedSprite3D" parent="."]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -2, 1, 0)
+pixel_size = 0.05
+billboard = 2
+flip_h = true
+texture_filter = 0
+sprite_frames = ExtResource("2")
+autoplay = "walk"
+
+[node name="Tile" type="Sprite3D" parent="."]
+position = Vector3(1, 0.6, 0)
+centered = false
+pixel_size = 0.05
+flip_v = true
+texture_filter = 0
+texture = ExtResource("1")
+hframes = 2
+vframes = 2
+frame = 3
+region_enabled = true
+region_rect = Rect2(16, 0, 32, 32)
+
+[node name="AxisX" type="Sprite3D" parent="."]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 2.5, -1.5, 0)
+pixel_size = 0.05
+axis = 0
+texture_filter = 0
+texture = ExtResource("1")
+alpha_cut = 1
+hframes = 4
+vframes = 2
+frame = 2
+
+[node name="AxisY" type="Sprite3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, -2.5, -1.5, 0)
+pixel_size = 0.05
+axis = 1
+texture_filter = 0
+texture = ExtResource("1")
+hframes = 4
+vframes = 2
+frame = 6
+
+[node name="HUD" type="AnimatedSprite2D" parent="."]
+position = Vector2(400, 450)
+scale = Vector2(5, 5)
+texture_filter = 1
+sprite_frames = ExtResource("2")
+animation = &"walk"
+frame = 1
+
+[node name="Strip" type="Sprite2D" parent="."]
+position = Vector2(400, 100)
+scale = Vector2(5, 5)
+texture_filter = 2
+texture = ExtResource("1")
+hframes = 2
+frame = 1
+region_enabled = true
+region_rect = Rect2(16, 0, 32, 16)
+region_filter_clip_enabled = true
+
+[node name="Clock" type="AnimatedSprite3D" parent="."]
+visible = false
+sprite_frames = SubResource("SpriteFrames_clock")
+autoplay = "cycle"
+
+[connection signal="animation_changed" from="Clock" to="." method="_clip"]
+[connection signal="animation_finished" from="Clock" to="." method="_finish"]
+[connection signal="animation_looped" from="Clock" to="." method="_loop"]
+[connection signal="frame_changed" from="Clock" to="." method="_step"]
+[connection signal="sprite_frames_changed" from="Clock" to="." method="_frames"]

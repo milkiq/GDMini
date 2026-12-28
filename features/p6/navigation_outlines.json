@@ -1,0 +1,12 @@
+{
+  "id": "navigation_outlines",
+  "depends": [
+    "navigation"
+  ],
+  "members": {
+    "NavigationPolygon.make_polygons_from_outlines": "navigation_outlines"
+  },
+  "limits": [
+    "Simple non-intersecting contours only. Use baked data for holes."
+  ]
+}

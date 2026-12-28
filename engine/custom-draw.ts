@@ -1,13 +1,21 @@
 import {Color,Rect2,Vector2} from './value.js'
 import {compose} from './affine.js'
 import type {DrawCommand,Texture} from './ports.js'
-import {cropSprite} from './sprite-region.js'
+import {cropSprite,tileTexture} from './sprite-region.js'
 import {arc,circle,stroke} from './custom-geometry.js'
 import {recording,type DrawBuffer,type DrawTarget} from './custom-replay.js'
 import {triangulate} from './triangulate.js'
+import {drawStyleBox,type StyleBox} from './ui-box.js'
 
 const white=/* @__PURE__ */new Color(1,1,1)
 export function textureSize(texture:Texture){return new Vector2(texture.width,texture.height)}
+
+export const styleMethods={
+  draw_style_box(this:DrawTarget,style:StyleBox,rect:Rect2){
+    const out=this[recording](),{x,y}=rect.position
+    drawStyleBox(out.commands,compose(out.transform,[1,0,0,1,x,y]),rect.size,style)
+  }
+}
 
 // A basic Game or Panel import must not link the glyph shaper. The font
 // resource owns the text pipeline and supplies it when the script uses one.
@@ -62,20 +70,14 @@ function image(out:DrawBuffer,texture:Texture,rect:Rect2,modulate:Color,transpos
   if(source){
     const w=Math.abs(source.size.x),h=Math.abs(source.size.y)
     if(!w||!h)return
-    texture=cropSprite(texture,source.position.x,source.position.y,w,h,clip)
+    texture=cropSprite(texture,source.position.x,source.position.y,w,h,clip,out.repeat)
   }
   const {x,y}=rect.position
   const transform=transpose?compose(out.transform,[0,1,1,0,x,y]):out.transform
-  const stepX=tile?texture.width:width,stepY=tile?texture.height:height
-  if(stepX<=0||stepY<=0||Math.ceil(width/stepX)*Math.ceil(height/stepY)>65536)
-    throw RangeError('Invalid tiled texture extent')
-  for(let dy=0;dy<height;dy+=stepY)for(let dx=0;dx<width;dx+=stepX){
-    const w=Math.min(stepX,width-dx),h=Math.min(stepY,height-dy)
-    const left=flipH?width-dx-w:dx,top=flipV?height-dy-h:dy
-    const cut=w!==stepX||h!==stepY?cropSprite(texture,0,0,w,h,true):texture
-    const offset=transpose?new Vector2(left,top):new Vector2(x+left,y+top)
-    out.commands.push({kind:'image',texture:cut,size:new Vector2(w,h),offset,transform,tint:modulate,flipH,flipV})
-  }
+  const offset=transpose?new Vector2():rect.position
+  const item={kind:'image' as const,texture,size:new Vector2(width,height),offset,transform,tint:modulate,flipH,flipV}
+  if(tile)tileTexture(out.commands,item)
+  else out.commands.push(item)
 }
 
 type Polygon=Extract<DrawCommand,{kind:'polygon'}>

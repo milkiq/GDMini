@@ -76,6 +76,8 @@ def _candidates(events, index, keys):
 
 
 def spatial_links(raw, rows):
+    from saved_resources import slot_helpers, slot_paths
+    helpers = slot_helpers(rows)
     scripts = raw['scripts']
     aliases = raw.get('aliases', {})
     known = set(scripts) | set(raw['scenes']) | set(raw['textures']) | set(raw.get('catalog', {}))
@@ -110,12 +112,13 @@ def spatial_links(raw, rows):
                     links.append((path, path, target, 'preload'))
                     eager.add(target)
         probes = set()
+        saves = slot_paths(row, helpers)
         for i, loc, usage, literal in reference_sites(dict(row, path=path), spatial=True):
+            if usage == 'load' and i in saves:
+                continue
             bound = _candidates(events, i, keys) if literal is None else None
             if bound and bound[0] == 'literal':
                 literal = next(iter(bound[1]))
-            if usage == 'load' and isinstance(literal, str) and literal.startswith('user://') and literal.endswith('.tres'):
-                continue
             if usage == 'exists':
                 if literal is not None:
                     probes.add(literal)
@@ -149,7 +152,7 @@ def spatial_links(raw, rows):
                 continue
             resolution, matches = bound or ('catalog', known)
             targets = {aliases.get(key, key) for key in matches}
-            if usage in ('change_scene_to_file', 'indirect_change_scene_to_file'):
+            if usage in ('change_scene_to_file', 'indirect_change_scene_to_file', 'add_spawnable_scene'):
                 # Only PackedScenes can be selected, even if a computed path
                 # has no statically known prefix or extension.
                 targets.intersection_update(raw['scenes'])

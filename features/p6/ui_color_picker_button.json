@@ -1,0 +1,14 @@
+{
+  "id":"ui_color_picker_button",
+  "depends":["ui_color_picker","ui_button","ui_popup_menu","visibility"],
+  "types":{
+    "ColorPickerButton":{
+      "constructible":true,
+      "properties":"color edit_alpha edit_intensity",
+      "methods":"set_pick_color get_pick_color get_picker get_popup set_edit_alpha is_editing_alpha set_edit_intensity is_editing_intensity",
+      "signals":"color_changed popup_closed picker_created"
+    },
+    "PopupPanel":{"abstract":true}
+  },
+  "limits":["PopupPanel is the embedded ColorPickerButton panel only. No native windows or standalone PopupPanel construction."]
+}

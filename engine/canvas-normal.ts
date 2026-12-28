@@ -2,7 +2,7 @@ import {Vector4} from './value.js'
 import type {DrawCommand,Texture,UniformSpec,UniformValue} from './ports.js'
 
 type Input={normal:Texture;specular?:Texture|null;shine?:Vector4;axes:Vector4;
-  filter:'nearest'|'linear';repeat:boolean;key:number}
+  filter:'nearest'|'linear';repeat:boolean|'mirror';key:number}
 
 function packed(n:number){return Math.trunc(Math.min(1,Math.max(0,n))*255)/255}
 
@@ -15,8 +15,9 @@ export function normalInput(cmd:DrawCommand):Input|undefined{
   if(!x||!y)return
   const sx=(cmd.kind==='image'&&cmd.flipH?-1:1)/x,sy=(cmd.kind==='image'&&cmd.flipV?-1:1)/y
   const axis=new Vector4(a*sx,b*sx,c*sy,d*sy)
-  const filter=cmd.sampling??'linear',repeat=maps.texture_repeat===2,spec=maps.specular_shininess<.999
-  const key=1+(filter==='nearest'?1:0)+(repeat?2:0)+(spec?4:0)
+  const mode=maps.texture_repeat||cmd.repeat
+  const filter=cmd.sampling??'linear',repeat=mode===3?'mirror':mode===2,spec=maps.specular_shininess<.999
+  const key=1+(filter==='nearest'?1:0)+(repeat==='mirror'?8:repeat?2:0)+(spec?4:0)
   const input:Input={normal:maps.normal_texture,axes:axis,filter,repeat,key}
   if(spec){
     const s=maps.specular_color

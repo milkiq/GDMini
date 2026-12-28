@@ -18,6 +18,7 @@ import space_values as space
 import native_calls
 from variant_bindings import check_data_call
 from rid_defaults import empty_rid_constants
+from temp_files import temporary_locals
 import class_scope
 META={'write_start','set_initial_line','write_end','clear_temporaries','start_block','end_block',
       'add_local','add_temporary','is_local_dirty','pop_temporary'}
@@ -63,6 +64,7 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
     check(static==(name=='@static_initializer' or name in info.get('statics',()) or (bool(private) and static)),
           'STATIC_METHOD',loc,name,'ClassDB metadata and compiler flags disagree')
     result={'name':name,'line':line,'params':[],'body':[]}
+    temporary=temporary_locals(events,loc)
     if start.get('return_type') in NUMBERS:result['number_result']=start['return_type']
     if static:
         check((not private or not private['use_self']) and name not in ('name','length','caller','arguments') and
@@ -182,6 +184,8 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
         key=(k,i)
         if key not in used:used[key]=len(used)
         fact=facts.get(used[key],{})
+        if k=='local' and i in temporary and t in ('FileAccess','DirAccess'):
+            fact=dict(fact,temporary_owner=True)
         if 'script_path' in fact:
             return {'kind':'script_ref','type':'GDScript','path':fact['script_path']}
         return {'kind':'register','id':used[key],**fact,'type':refined.get(key,fact.get('type',t))}
@@ -221,6 +225,8 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
         emit('do' if target['kind']=='nil' else 'store',dst=target,expr=value)
     enumerations,class_loads,class_constructors=class_scope.sites(events) if reg.dynamic_classes is not None else ((),(),())
     empty_rids=empty_rid_constants(info,events)
+    from saved_resources import slot_paths
+    saved_sites=slot_paths(row,reg.slot_helpers) if getattr(reg,'saved_slots',None) else {}
     for index,e in enumerate(events):
         event_index=index
         op=e['op']
@@ -374,7 +380,7 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                 continue
             check(e['function']=='load' and len(e['arguments'])==1,'GDSCRIPT_UTILITY',loc,e['function'])
             src=operand(e['arguments'][0])
-            saved=src.get('kind')=='literal' and src.get('value') in getattr(reg,'saved_slots',{})
+            saved=index in saved_sites
             if saved:
                 ty='Resource'
             elif e.get('resource_settings'):
@@ -489,6 +495,10 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                 facts[loop['variable']['id']]=dict(type='Signal',signal_arity=loop.pop('signal_arity'))
             if loop['iterator']=='Variant' and loop['source']['type'].startswith('Array['):
                 refined[('local',e['variable']['i'])]=containers.element_types(reg,loop['source']['type'],loc)[1]
+            if loop['iterator'] in ('Dictionary','Variant') and loop['source'].get('descriptor') in ('methods','arguments'):
+                fact={'type':'Dictionary'}
+                if loop['source']['descriptor']=='methods':fact['descriptor']='method'
+                facts[loop['variable']['id']]=fact
             if loop['iterator']=='Variant' and loop['source']['type'] in containers.PACKED:
                 refined[('local',e['variable']['i'])]=containers.PACKED[loop['source']['type']].element
             body.append(loop);body=loop['body']
@@ -1331,6 +1341,9 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                     base=dict(kind='receiver',source=base,native=native,targets=targets,name=key)
             if write:
                 value=operand(e['value'] if op.endswith('member') else e['source'])
+                if (key=='stretch_mode' and base.get('type')=='TextureRect' and
+                        (value['kind']!='literal' or value['value']==1)):
+                    reg.feature('canvas_repeat',loc)
                 if base.get('type')=='Engine' and key=='physics_jitter_fix':
                     check(value['type'] in NUMBERS,'JITTER_TYPE',loc,key)
                 if base.get('type')=='Input' and key=='mouse_mode':
@@ -1523,7 +1536,9 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
             check(ty and index['type']=='int' and (ty in VALUE_FIELDS or containers.value_type(reg,ty))
                   and e['target']['t'] in ('Variant',ty),'ARRAY_INDEX',loc,kind,'typed array and integer index required')
             reg.feature('variants',loc)
-            store(e['target'],dict(kind='index',type=ty,base=base,index=index))
+            item=dict(kind='index',type=ty,base=base,index=index)
+            if base.get('descriptor')=='methods':item['descriptor']='method'
+            store(e['target'],item)
             continue
         if op in ('write_call','write_call_self') and e['function_name'].startswith('@'):
             method=e['function_name'];prop=accessor(info,method,loc)
@@ -1775,7 +1790,12 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                               (actual=='Nil' and arg.get('default_value')=='null'),
                               'PHYSICS_ARG' if owner=='PhysicsServer2D' else 'GEOMETRY_ARG',
                               loc,method,arg['name']+' requires '+expected)
-                    else:check(v['type']==expected,'NAVIGATION_ARG',loc,method,arg['name']+' requires '+expected)
+                    else:
+                        actual=v['type']
+                        check(actual==expected or actual=='int' and expected=='float' or
+                              actual=='Nil' and expected=='NavigationPolygon' or
+                              actual=='Variant' or expected=='PackedVector2Array' and containers.family(actual)=='Array',
+                              'NAVIGATION_ARG',loc,method,arg['name']+' requires '+expected)
                 result_type=trace_type(signature.get('return_value',{}).get('type','Nil'))
                 if result_type.startswith('enum::'):result_type='int'
                 store(e['target'],dict(kind='call',base=base,name=method,link=link,args=a,type=result_type))
@@ -1883,6 +1903,7 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                 link=reg.method(desc,len(a),loc)
                 check(desc['class'] in reg.lineage(base['type']),'RECEIVER',loc,base['type']+'.'+method)
                 owner=desc['class']
+                reg.check_popup_receiver(owner,method,base['type'],loc)
                 if owner in ('ZIPReader','ZIPPacker') and method=='open':
                     from compression_bindings import archive_call
                     archive_call(reg,owner,a,loc,body,extra)
@@ -1909,6 +1930,12 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                         check(type(a[0]['value']) is int and 1<=a[0]['value']<=128,'FONT_SIZE',loc,method)
                 if (owner,method)==('Font','get_string_size'):extra['helper']='fontStringSize'
                 if (owner,method)==('CanvasItem','draw_rect') and len(a)>=5:reg.feature('custom_paint',loc)
+                if ((owner,method)==('CanvasItem','draw_texture_rect') and len(a)>=3 and
+                        (a[2]['kind']!='literal' or a[2]['value'])):
+                    reg.feature('canvas_repeat',loc)
+                if ((owner,method)==('TextureRect','set_stretch_mode') and a and
+                        (a[0]['kind']!='literal' or a[0]['value']==1)):
+                    reg.feature('canvas_repeat',loc)
                 if owner=='Node' and method=='move_child':
                     reg.feature('script_diagnostics',loc)
                     extra['node_issue']=dict(code='NODE_MOVE_CHILD',script=path,method=name,line=line,member=method)
@@ -1965,6 +1992,8 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                                 a[i]=dict(kind='collection',type=formal,helper=helper,args=[a[i]])
                         check_arguments(reg,a,params[:len(a)],loc,'_init')
                     extra['type']='script:'+base['path']
+                if owner=='Object' and method=='get_signal_list':
+                    extra.update(type='Array[Dictionary]',descriptor='methods')
                 if owner=='Object' and method=='get_script':
                     extra['type']='GDScript'
                 if owner=='Object' and method in ('set_deferred','has_method','connect','emit_signal','disconnect',
@@ -2021,8 +2050,7 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                         root=reg.scene_roots[base['path']]
                         if root!='Node':
                             extra.update(type=root,node_type=root)
-                if (owner=='ResourceLoader' and method in ('load','exists','has_cached','get_cached_ref','get_resource_type','get_dependencies')
-                        and a and a[0].get('kind')=='literal' and a[0].get('value') in getattr(reg,'saved_slots',{})):
+                if owner=='ResourceLoader' and event_index in saved_sites:
                     base=dict(kind='singleton',name='ResourceSaver',type='ResourceSaver')
                 elif owner=='ResourceLoader':
                     paths=None
@@ -2067,7 +2095,7 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                         if len(a)>2:
                             check(a[2]['kind']=='literal' and a[2]['value'] in (0,1,2),
                                   'NODE_MODE',loc,method,'expected a constant internal child mode')
-                if method in ('get_node','get_node_or_null'):
+                if owner=='Node' and method in ('get_node','get_node_or_null'):
                     if (reg.closed_program and a and a[0]['kind']=='arg' and a[0]['type']=='NodePath' and
                             (method=='get_node_or_null' or index in path_guards)):
                         reg.feature('node_groups',loc)
@@ -2095,8 +2123,12 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                         checked=dict(kind='collection',helper='checkedNodePath',type='NodePath',args=a)
                         store(e['target'],dict(kind='call',base=base,name=method,link=link,args=[checked],**extra))
                         continue
-                    check(a and a[0]['kind']=='literal' and a[0]['type'] in ('NodePath','String') and ':' not in a[0]['value'],'DYNAMIC_PATH',loc,method)
+                    check(a and a[0]['kind']=='literal' and a[0]['type'] in ('NodePath','String') and '://' not in a[0]['value'],'DYNAMIC_PATH',loc,method)
                     rel=a[0]['value']
+                    if ':' in rel:
+                        # get_node resolves only the node portion of a NodePath.
+                        rel='' if rel==':' or '::' in rel else (rel.partition(':')[0] or '.')
+                        a[0]=dict(a[0],value=rel)
                     if base['kind']=='self' and e['target']['t'] in ('Node','Variant'):
                         if method=='get_node' and reg.partial_path(path,rel):
                             reg.feature('diagnostic_paths',loc)
@@ -2121,6 +2153,7 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
     check(prologue is None and not optional and (private or
           info.get('optional',{}).get(name,0)==reg.optional[path][name]),'DEFAULT_PARAMETER',loc,name)
     result['registers']=len(used)
+    if temporary:result['temporary_locals']=sorted(used['local',i] for i in temporary if ('local',i) in used)
     return result
 
 def normalize(scripts,rows,reg,issues):
@@ -2132,6 +2165,8 @@ def normalize(scripts,rows,reg,issues):
             for callback in ('_input','_gui_input'):
                 if callback in info['methods']:reg.feature('touch',path+'::'+callback)
             if '_unhandled_input' in info['methods']:reg.feature('mouse_input',path+'::_unhandled_input')
+            for callback in ('_shortcut_input','_unhandled_key_input'):
+                if callback in info['methods']:reg.feature('key_input',path+'::'+callback)
             if 'CollisionObject2D' in reg.lineage(info['base']):
                 for callback in ('_input_event','_mouse_enter','_mouse_exit','_mouse_shape_enter','_mouse_shape_exit'):
                     if callback in info['methods']:reg.feature('picking',path+'::'+callback)

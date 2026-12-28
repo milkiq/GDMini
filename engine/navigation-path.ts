@@ -2,6 +2,7 @@ import {RefCounted,type GDObject} from './object.js'
 import {ridOwner} from './variants.js'
 import {Vector2,vectorDistance,vectorDistanceSquared,vectorDot,vectorLengthSquared,markPacked} from './value.js'
 import {queryPath,type NavigationCells,type RegionGeometry} from './navigation-query.js'
+declare const GDMINI_NAVIGATION_LINK:boolean
 
 type RID=object|null
 const f=Math.fround
@@ -99,7 +100,9 @@ export class NavigationPathQueryResult2D extends RefCounted {
   // Native reset clears the arrays. The last length survives until a query
   // writes its own length, even when the next path is empty.
   reset(){this.#path=[];this.#types=[];this.#rids=[];this.#ids=[];this.#owners=[]}
-  $setOwners(owners:RegionGeometry[]){this.#owners=owners.map(r=>ridOwner(r.rid??null))}
+  $setOwners(owners:RegionGeometry[]){
+    this.#owners=owners.map(r=>r.owner===undefined?ridOwner(r.rid??null):r.owner??undefined)
+  }
   $at(index:number){return this.#path[index]}
   $length(){return this.#path.length}
   $details(index:number){
@@ -175,6 +178,7 @@ export function executePath(cells:NavigationCells,q:NavigationPathQueryParameter
     throw RangeError('Unsupported navigation path mode')
   const included=q.included_regions,excluded=q.excluded_regions
   const accept=included.length||excluded.length?(r:RegionGeometry)=>
+    !((typeof GDMINI_NAVIGATION_LINK==='undefined'||GDMINI_NAVIGATION_LINK)&&r.link)&&
     !!r.rid&&(!included.length||included.includes(r.rid))&&!excluded.includes(r.rid):undefined
   let owners:RegionGeometry[]=[]
   let points=queryPath(cells,q.start_position,q.target_position,q.path_postprocessing===0,q.navigation_layers,{
@@ -190,11 +194,13 @@ export function executePath(cells:NavigationCells,q:NavigationPathQueryParameter
   out.path_length=truncate(points,q.path_return_max_length,q.path_return_max_radius)
   out.path=points
   owners.length=points.length
-  if(q.metadata_flags&1)out.path_types=points.map(()=>0)
+  if(q.metadata_flags&1)out.path_types=owners.map(r=>
+    (typeof GDMINI_NAVIGATION_LINK==='undefined'||GDMINI_NAVIGATION_LINK)&&r.link?1:0)
   if(q.metadata_flags&2)out.path_rids=owners.map(r=>r.rid??null)
   if(q.metadata_flags&4){
     out.$setOwners(owners)
     out.path_owner_ids=owners.map(r=>{
+      if(r.ownerId!==undefined)return r.ownerId
       const owner=ridOwner(r.rid??null) as GDObject|undefined
       return owner?.get_instance_id()??0
     })

@@ -11,6 +11,7 @@ import type {Camera3D,SpatialNode,SpatialWindow} from './nodes.js'
 import type {AudioBackend} from '../audio-port.js'
 import type {AudioBusConfig} from '../audio-server.js'
 import type {PhysicsWorld} from './physics.js'
+import type {NavigationServer3D,NavigationSettings} from './navigation.js'
 
 export interface SpatialHost {
   network?:NetworkPort
@@ -37,6 +38,7 @@ export interface SpatialHost {
 }
 export interface World {
   physics?:PhysicsWorld
+  navigation?:NavigationServer3D
   host:SpatialHost
   tree:SceneTree
   viewport:Viewport2D
@@ -81,10 +83,11 @@ export interface ProjectData {
   package_manifest?:PackageManifest
   prefetch?:string[]
   project:{width:number,height:number,fps:number,entry:string,aspect:'keep'|'ignore'|'expand',background:any,
-    engine_version?:readonly (readonly [string,string|number])[],jitter?:number,
+    engine_version?:readonly (readonly [string,string|number])[],jitter?:number,physics_interpolation?:boolean,
     public_settings?:import('../project-values.js').PublicSettings,
     physics3d?:{engine?:string,gravity:number,direction:[number,number,number],linear_damp:number,angular_damp:number},
     animation3d?:boolean,
+    sprites3d?:boolean,
     panning_strength_3d?:number,
     audio_buses?:readonly AudioBusConfig[],
     sync_looping_audio?:boolean,
@@ -92,8 +95,11 @@ export interface ProjectData {
     morph3d?:boolean,
     particles3d?:boolean,
     grid3d?:boolean,
+    navigation3d?:NavigationSettings,
     path3d?:boolean,
     csg3d?:boolean,
+    csg_runtime?:boolean,
+    csg_collision?:boolean,
     ramps3d?:boolean,
       sky3d?:boolean,
     translations?:readonly LocaleCatalog[],locale_fallback?:string,locale_test?:string,
@@ -109,6 +115,7 @@ export interface ProjectData {
   saveSlots?:readonly import('../resource-saver.js').ResourceSlot[]
   fileProbes?:string[]
   actions?:ActionConfig
+  memberInfo?:Record<string,import('../member-info.js').MemberInfo>
   lineage:Record<string,string[]>
 }
 export interface Program {

@@ -255,7 +255,16 @@ func encode(reader, v, loc):
     return ref
 
 func property(reader, item, key, v, loc) -> bool:
-    if item.type != "TileMapLayer" or key != "tile_map_data" or not v is PackedByteArray:
+    if key.begins_with("layer_") and key.ends_with("/tile_data") and reader.effective_node_type(item,loc) == "TileMap":
+        # TileMap format 2 has the same 12-byte records as TileMapLayer v0,
+        # without its header. The linker checks the node's format separately.
+        if not v is PackedInt32Array or v.size() % 3 != 0:
+            reader.problem(loc+"."+key, "expected TileMap format 2 PackedInt32Array triples")
+            return true
+        var bytes = PackedByteArray([0, 0])
+        bytes.append_array(v.to_byte_array())
+        v = bytes
+    elif item.type != "TileMapLayer" or key != "tile_map_data" or not v is PackedByteArray:
         return false
     # v0 stores a uint16 header followed by 12-byte cells. Reject unsupported
     # revisions before calling the native decoder, which otherwise logs errors.

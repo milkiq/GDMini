@@ -3,7 +3,7 @@ import re
 from source import check
 
 
-def user_prefix(value,body):
+def user_prefix(value,body,temporary=False):
     """Prove the leading scheme without treating the suffix as a host path."""
     index=len(body)
     while True:
@@ -14,6 +14,13 @@ def user_prefix(value,body):
             value=value['left']
         elif value['kind']=='collection' and value.get('helper') in ('formatValues','formatSingle','formatText','stringPathJoin'):
             value=value['args'][0]
+        elif value['kind']=='call' and value.get('helper')=='stringPathJoin':
+            value=value['base']
+        elif temporary and value['kind']=='call' and value.get('name') in ('get_path','get_path_absolute','get_current_dir'):
+            value=value['base']
+            if value.get('temporary_owner'):return True
+        elif temporary and value.get('temporary'):
+            return True
         elif value['kind']=='register':
             while index:
                 index-=1
@@ -37,7 +44,11 @@ def user_path(path,where):
 
 def user_file(reg,result,where,body,file_operand):
     args=result['args']
-    if not user_prefix(args[0],body):return False
+    if not user_prefix(args[0],body):
+        if not user_prefix(args[0],body,True):return False
+        # A temporary DirAccess can subsequently change to a project directory.
+        # Do not turn its current path into permission for dynamic project reads.
+        result['temporary_path']=True
     path=args[0].get('value','user://…')
     if args[0]['kind']=='literal':user_path(path,where)
     if result['name']=='open':

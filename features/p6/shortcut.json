@@ -1,0 +1,9 @@
+{
+  "id":"shortcut",
+  "depends":["key_input","resource_changed","resource_info","input_text"],
+  "types":{
+    "Shortcut":{"constructible":true,"properties":"events","methods":"set_events get_events has_valid_event matches_event get_as_text"},
+    "InputEventShortcut":{"constructible":true,"properties":"shortcut","methods":"set_shortcut get_shortcut"}
+  },
+  "limits":["A Shortcut holds references to InputEvent resources. Recursive InputEventShortcut entries are rejected."]
+}

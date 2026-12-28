@@ -13,5 +13,5 @@
     "CanvasTexture.set_normal_texture":"canvas_normals",
     "CanvasTexture.get_normal_texture":"canvas_normals"
   },
-  "limits":["Whole, non-nested diffuse, normal and specular maps. Mipmap filtering falls back to nearest or linear. No mirrored repeat."]
+  "limits":["Whole, non-nested diffuse, normal and specular maps. Mipmap filtering falls back to nearest or linear."]
 }

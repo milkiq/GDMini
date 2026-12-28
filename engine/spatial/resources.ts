@@ -1,6 +1,6 @@
 import {GDObject,translator} from '../object.js'
 import {ResourceParent,cloneResourceInfo} from '../resource.js'
-import {Vector2,Vector2i,Vector3,Color,Rect2,Rect2i} from '../value.js'
+import {Vector2,Vector2i,Vector3,Color,Rect2i} from '../value.js'
 import {InstanceRandom} from '../random.js'
 import {AABB} from './math.js'
 import {array} from './containers.js'
@@ -441,17 +441,13 @@ export class Texture extends DataObject {
   height=0
   file=''
   alpha_file?:string
-  atlas?:Texture
-  region=new Rect2()
   $image?:any
-  get_width(){return this.region.size.x||this.width||this.atlas?.width||0}
-  get_height(){return this.region.size.y||this.height||this.atlas?.height||0}
+  get_width(){return this.width}
+  get_height(){return this.height}
   get_size(){return new Vector2(this.get_width(),this.get_height())}
-  source():any{return this.$image??this.atlas?.source()??this.$world.host.image?.(this.file,this.alpha_file)}
-  get_image():BitmapImage{
+  source():any{return this.$image??this.$world.host.image?.(this.file,this.alpha_file)}
+  get_image():BitmapImage|null{
     const image=new BitmapImage(this.$world,'Image')
-    if(this.atlas)return this.atlas.get_image().get_region(new Rect2i(
-      new Vector2i(this.region.position.x,this.region.position.y),new Vector2i(this.get_width(),this.get_height())))
     return image.init(this.width,this.height,this.source())
   }
   static fromImage(image:BitmapImage){

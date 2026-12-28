@@ -1,0 +1,20 @@
+{
+  "id": "ui_spin_box",
+  "depends": [
+    "ui_extra",
+    "ui_line_edit",
+    "ui_control",
+    "timer",
+    "mouse_input"
+  ],
+  "types": {
+    "SpinBox": {
+      "constructible": true,
+      "properties": "alignment editable update_on_text_changed custom_arrow_step custom_arrow_round select_all_on_focus format plural_format format_auto_translate_mode prefix suffix",
+      "methods": "set_horizontal_alignment get_horizontal_alignment set_editable is_editable set_update_on_text_changed get_update_on_text_changed set_custom_arrow_step get_custom_arrow_step set_custom_arrow_round is_custom_arrow_rounding set_select_all_on_focus is_select_all_on_focus set_format get_format set_plural_format get_plural_format set_format_auto_translate_mode get_format_auto_translate_mode set_prefix get_prefix set_suffix get_suffix apply get_line_edit"
+    }
+  },
+  "limits": [
+    "Embedded LineEdit and Timer, numeric input and bounded arithmetic. No arbitrary scripted expressions, OS pointer capture or native context menu."
+  ]
+}

@@ -2,6 +2,8 @@
 
 面向 Godot 4.8 的正交方格和共享 `TileSetAtlasSource`。同一份图集可用于 Canvas2D 和 WebGL2。当前实现保留图集原图，绘制命令只切换源矩形。
 
+仍在使用多层节点的项目可参阅[旧版 TileMap 的 2D 导出](tilemap.md)。
+
 ## 选区与图案
 
 ```gdscript

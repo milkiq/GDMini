@@ -1,0 +1,12 @@
+{
+  "id": "user_signals",
+  "depends": [
+    "signal_info",
+    "declared_signals"
+  ],
+  "members": {
+    "Object.add_user_signal": "user_signals",
+    "Object.has_user_signal": "user_signals",
+    "Object.remove_user_signal": "user_signals"
+  }
+}

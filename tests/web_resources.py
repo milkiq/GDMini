@@ -39,6 +39,7 @@ func paths() -> Array:
     var before = get_indexed("profile:amount")
     set_indexed("profile:amount", 14)
     set_indexed("stats:hp",25)
+    set_indexed("stats:bonus",33)
     set_indexed("stats:gauge:x",10.0)
     set_indexed("bounds:size:y",17.0)
     var box := Node2D.new()
@@ -47,10 +48,15 @@ func paths() -> Array:
     box.position = Vector2(7,8)
     box.set_indexed("position:x",13.0)
     box.set_indexed("modulate:a",0.25)
+    box.set_indexed("modulate:r8",73)
+    box.set_indexed("modulate:v",0.5)
     var result := [before, profile.amount, stats.hp, stats.gauge, bounds, box.position,
         box.get_indexed("position:y"),box.get_indexed("modulate:a"),get_indexed("profile:amount"),
         has_node_and_resource("Avatar"),has_node_and_resource(":profile:amount"),
         has_node_and_resource("Absent"),has_node_and_resource("Avatar:bad_property")]
+    result.append([stats.bonus,get_indexed("stats:bonus:"),box.get_indexed(":position:x:"),
+        box.get_indexed("modulate:r8"),box.get_indexed("modulate:g8"),box.get_indexed("modulate:v"),
+        get_node_or_null("Avatar:position:x")==box,get_node(":name")==self])
     for path in [".", ":name", ".:profile", ".:profile:amount", ".:profile:bad_property", "Avatar:position:x", "Absent:position"]:
         var parts := get_node_and_resource(path)
         result.append([parts[0]==self,parts[0]==box,parts[1]==profile,str(parts[2])])

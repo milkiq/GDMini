@@ -1,0 +1,17 @@
+{
+  "id":"input_sensors",
+  "depends":["actions"],
+  "types":{},
+  "members":{
+    "Input.get_accelerometer":"input_sensors",
+    "Input.set_accelerometer":"input_sensors",
+    "Input.get_gravity":"input_sensors",
+    "Input.set_gravity":"input_sensors",
+    "Input.get_gyroscope":"input_sensors",
+    "Input.set_gyroscope":"input_sensors",
+    "Input.get_magnetometer":"input_sensors",
+    "Input.set_magnetometer":"input_sensors",
+    "Input.get_device_orientation":"input_sensors",
+    "Input.set_device_orientation":"input_sensors"
+  }
+}

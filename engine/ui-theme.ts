@@ -22,13 +22,31 @@ const tabs={...outlined,font_selected_color:hover,font_hovered_color:hover,font_
   font_unselected_color:[.7,.7,.7,1] as RGBA,icon_max_width:0}
 const gap={separation:4},gaps={h_separation:4,v_separation:4}
 const slider={center_grabber:0,grabber_offset:0,tick_offset:0}
+declare const GDMINI_UI_LINK_BUTTON:boolean
+declare const GDMINI_UI_SPIN_BOX:boolean
 // Values for the supported slots of the pinned 4.8 built-in theme. Unknown
 // slots can still be stored locally, but never become arbitrary style fields.
 const defaults:Record<string,Record<string,ThemeValue>>={
   Label:{...shadowed,font_color:white,line_spacing:3},
   RichTextLabel:{...shadowed,default_color:white,line_separation:0,paragraph_separation:0,
     text_highlight_h_padding:3,text_highlight_v_padding:3,underline_alpha:50,strikethrough_alpha:50},
-  Button:button,OptionButton:button,
+  Button:button,OptionButton:button,MenuButton:button,
+  ...(typeof GDMINI_UI_LINK_BUTTON==='undefined'||GDMINI_UI_LINK_BUTTON?{
+    LinkButton:{...outlined,font_color:base,font_focus_color:hover,font_hover_color:hover,
+      font_pressed_color:white,underline_spacing:2}
+  }:{}),
+  ...(typeof GDMINI_UI_SPIN_BOX==='undefined'||GDMINI_UI_SPIN_BOX?{
+    SpinBox:{buttons_width:16,field_and_buttons_separation:2,buttons_vertical_separation:0,
+      set_min_buttons_width_from_icons:1,up_icon_modulate:base,down_icon_modulate:base,
+      up_hover_icon_modulate:hover,down_hover_icon_modulate:hover,up_pressed_icon_modulate:hover,
+      down_pressed_icon_modulate:hover,up_disabled_icon_modulate:disabled,down_disabled_icon_modulate:disabled}
+  }:{}),
+  ColorPickerButton:{...button,font_color:white,font_hover_color:white,font_focus_color:white,
+    font_pressed_color:[.8,.8,.8,1],font_disabled_color:[.9,.9,.9,.3]},
+  ColorPicker:{...gap,margin:4,sv_width:256,sv_height:256,h_width:30,label_width:10,center_slider_grabbers:1},
+  Tree:{...gaps,font_color:[.65,.65,.65,1],font_hovered_color:hover,font_selected_color:white,
+    font_hovered_selected_color:white,font_disabled_color:disabled,title_button_color:base,
+    guide_color:[.7,.7,.7,.25],item_margin:16,icon_h_separation:4,check_h_separation:4,button_margin:4},
   CheckBox:{...button,check_v_offset:0,checkbox_checked_color:white,checkbox_unchecked_color:white},
   CheckButton:{...button,check_v_offset:0,button_checked_color:white,button_unchecked_color:white},
   TabBar:{...tabs,h_separation:4},TabContainer:{...tabs,side_margin:8},

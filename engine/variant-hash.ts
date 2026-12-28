@@ -8,7 +8,7 @@ import {vectorInfo} from './variant-text.js'
 import {dataMap} from './text-values.js'
 
 const base=0x100000000
-const seed=0x7f07c65
+import {key,word,finish,seed} from './hash-word.js'
 function integerHash(low:number,high:number){
   let n=(low>>>0)*262143-1
   let hi=(Math.imul(high,262143)+Math.floor(n/base))>>>0
@@ -29,19 +29,6 @@ export function nodePathHash(path:string){
   if(!path)return 0
   const h=integerHash(stringHash(pathSubnames(path)),stringHash(pathNames(path)))
   return path.startsWith('/')?h:(~h)>>>0
-}
-function key(n:number){
-  n=Math.imul(n,0xcc9e2d51)
-  return Math.imul((n<<15)|(n>>>17),0x1b873593)
-}
-function word(n:number,h=seed){
-  h^=key(n)
-  return (Math.imul((h<<13)|(h>>>19),5)+0xe6546b64)>>>0
-}
-function finish(h:number){
-  h=Math.imul(h^(h>>>16),0x85ebca6b)
-  h=Math.imul(h^(h>>>13),0xc2b2ae35)
-  return (h^(h>>>16))>>>0
 }
 let temp:DataView|undefined
 function real(n:number,h:number,double=false){

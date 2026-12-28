@@ -1,0 +1,8 @@
+{
+  "id":"callable_rpc",
+  "depends":["scene_rpc","callable_info"],
+  "types":{},
+  "builtins":{"Callable.rpc":3286317445,"Callable.rpc_id":2270047679},
+  "helpers":{"Callable.rpc":"callableRPC","Callable.rpc_id":"callableRPCId"},
+  "limits":["Named linked RPC methods only. A lambda, host function or arbitrary Callable cannot become a remote endpoint."]
+}

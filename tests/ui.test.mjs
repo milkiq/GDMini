@@ -113,7 +113,12 @@ test('TextureRect preserves atlas coordinates, aspect, cover and flips',()=>{
     assert.deepEqual(cmd.texture.source,mode===6?[50,10,40,40]:tex.source)
     assert.ok(cmd.flipH&&cmd.flipV)
   }
-  assert.throws(()=>icon.set_stretch_mode(1),RangeError)
+  icon.set_stretch_mode(1)
+  const [tile]=game.frame(0)
+  assert.deepEqual(tile.size,new Vector2(20,20))
+  assert.deepEqual(tile.texture.source,[30,10,40,40])
+  assert.ok(tile.flipH&&tile.flipV)
+  assert.throws(()=>icon.set_stretch_mode(7),RangeError)
   assert.throws(()=>icon.set_expand_mode(3),RangeError)
   icon.set_texture(null)
   assert.deepEqual(game.frame(0),[])

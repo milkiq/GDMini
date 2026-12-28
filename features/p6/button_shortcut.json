@@ -1,0 +1,12 @@
+{
+  "id":"button_shortcut",
+  "depends":["shortcut","shortcut_context","scene_timers"],
+  "members":{
+    "BaseButton.shortcut":"button_shortcut",
+    "BaseButton.get_shortcut":"button_shortcut",
+    "BaseButton.set_shortcut":"button_shortcut",
+    "BaseButton.shortcut_feedback":"button_shortcut",
+    "BaseButton.set_shortcut_feedback":"button_shortcut",
+    "BaseButton.is_shortcut_feedback":"button_shortcut"
+  }
+}

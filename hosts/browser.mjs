@@ -7,6 +7,7 @@ import {canvasTarget,clock} from './canvas.mjs'
 import {pointerZones} from './zones.mjs'
 import {touchControls} from './touch-controls.mjs'
 import {pollGamepads} from './gamepads.mjs'
+import {browserSensors} from './sensors.mjs'
 import {listenActions} from './keyboard.mjs'
 import {browserTextInput} from './text-input.mjs'
 import {webFeatures,windowEvents} from './window-events.mjs'
@@ -18,6 +19,14 @@ export function host(config){
     webFeatures(window.navigator):['web'],touchscreen}
   const events=typeof GDMINI_WINDOW_EVENTS==='undefined'||GDMINI_WINDOW_EVENTS?windowEvents(window,undefined,canvas):undefined
   if(events)platform.windowState=events.state
+  if(typeof GDMINI_UI_LINK_BUTTON==='undefined'||GDMINI_UI_LINK_BUTTON)platform.openURI=uri=>{
+    if(window.navigator?.userActivation?.isActive===false)return
+    try{
+      const url=new URL(uri)
+      if(['https:','http:','mailto:'].includes(url.protocol)&&!url.username&&!url.password)
+        window.open(url.href,'_blank','noopener,noreferrer')
+    }catch{/* Ignore malformed or blocked links. */}
+  }
   if(typeof GDMINI_TEXT_INPUT==='undefined'||GDMINI_TEXT_INPUT)platform.textInput=browserTextInput(document)
   if(typeof GDMINI_USER_STORAGE==='undefined'||GDMINI_USER_STORAGE)platform.storage=saveStorage()
   if(typeof GDMINI_NETWORK==='undefined'||GDMINI_NETWORK)platform.network=networkPort()
@@ -48,12 +57,13 @@ export function host(config){
   const sink=canvasTarget(canvas,()=>new Image(),config,()=>document.createElement('canvas'),GDMINI_IMAGES,
     typeof GDMINI_PLATFORM_LOCALE==='undefined'||GDMINI_PLATFORM_LOCALE?window.navigator?.language:undefined,
     platform)
-  let controls
+  let controls,sensors
   if(typeof GDMINI_TOUCH_CONTROLS!=='undefined'&&GDMINI_TOUCH_CONTROLS){
     controls=touchControls(sink,config.touch_controls,touchscreen)
     window.addEventListener('resize',controls.cancel)
   }
   return {...sink,onWindowEvent:events?.onWindowEvent,dispose(){
+    sensors?.dispose()
     observer?.disconnect()
     window.removeEventListener?.('resize',resize)
     window.visualViewport?.removeEventListener?.('resize',resize)
@@ -71,6 +81,8 @@ export function host(config){
     const dropZones=GDMINI_ZONES?pointerZones(window,canvas,config.zones,input):()=>{}
     const release=()=>{dropZones();if(input.releaseWindowInput)input.releaseWindowInput();else input.reset()}
     let hidden=!!document.hidden,cancel=release
+    if(typeof GDMINI_SENSOR_FEEDS!=='undefined'&&GDMINI_SENSOR_FEEDS)
+      sensors=browserSensors(input,window,GDMINI_SENSOR_FEEDS,hidden)
     if(GDMINI_TOUCH){
       const pointers=new Map()
       const buttons=new Map()
@@ -196,7 +208,7 @@ export function host(config){
     })
     function visibility(value){
       if(hidden===value)return
-      hidden=value;pause(hidden)
+      hidden=value;pause(hidden);sensors?.pause(hidden)
       if(hidden){
         cancel()
         if(typeof GDMINI_TEXT_INPUT==='undefined'||GDMINI_TEXT_INPUT)platform.textInput.dismiss()

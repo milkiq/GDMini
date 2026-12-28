@@ -70,7 +70,7 @@ def validate(path,spec,raw,reg):
     check(sorted(keys)==spec['dependencies'],'SPRITE_DEPENDENCIES',path,spec['kind'])
 
 
-def validate_node(node,raw):
+def validate_node(node,raw,*,canvas_repeat=False):
     where=node['source']
     props=dict(node['props'])
     if node['type']=='Sprite2D':
@@ -96,7 +96,16 @@ def validate_node(node,raw):
             if props.get('region_enabled'):
                 box=props.get('region_rect')
                 check(isinstance(box,dict) and box.get('k')=='Rect2','SPRITE_REGION',where,'region_rect')
-                _region(box.get('v'),size,where)
+                # An atlas cut always stays inside its own cell. A full image
+                # may have arbitrary finite UVs when repeat is selected by
+                # a script, a parent, the item, its CanvasTexture or project.
+                mode=props.get('texture_repeat') or raw.get('project',{}).get('texture_repeat') or (
+                    raw['textures'].get(texture['path'],{}).get('repeat'))
+                if texture['k']=='Texture2D' and (canvas_repeat or mode):
+                    rect=box.get('v')
+                    check(isinstance(rect,list) and len(rect)==4 and all(map(_number,rect)) and
+                          rect[2]>0 and rect[3]>0,'SPRITE_REGION',where,'region','expected finite, positive area')
+                else:_region(box.get('v'),size,where)
     elif node['type']=='AnimatedSprite2D':
         frames=props.get('sprite_frames')
         if frames is not None:

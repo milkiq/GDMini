@@ -25,7 +25,24 @@ const SUPPORTED = {
         "shadow_offset_x", "shadow_offset_y", "shadow_outline_size",
         "text_highlight_h_padding", "text_highlight_v_padding"],
     "Button": BUTTON_SLOTS,
+    "ColorPickerButton": BUTTON_SLOTS,
+    "ColorPicker": ["margin","sv_width","sv_height","h_width","label_width","center_slider_grabbers","separation"],
     "OptionButton": BUTTON_SLOTS,
+    "MenuButton": BUTTON_SLOTS,
+    "LinkButton": ["font","font_size","font_color","font_hover_color","font_pressed_color",
+        "font_focus_color","font_disabled_color","font_outline_color","outline_size","underline_spacing","focus"],
+    "SpinBox": ["buttons_vertical_separation","field_and_buttons_separation","buttons_width",
+        "set_min_buttons_width_from_icons","up_background","up_background_hovered","up_background_pressed",
+        "up_background_disabled","down_background","down_background_hovered","down_background_pressed",
+        "down_background_disabled","field_and_buttons_separator","up_down_buttons_separator",
+        "up_icon_modulate","up_hover_icon_modulate","up_pressed_icon_modulate","up_disabled_icon_modulate",
+        "down_icon_modulate","down_hover_icon_modulate","down_pressed_icon_modulate","down_disabled_icon_modulate"],
+    "PopupMenu": ["font","font_size","font_color","font_disabled_color","font_hover_color","panel","hover"],
+    "Tree": ["font","font_size","font_color","font_selected_color","font_hovered_color",
+        "font_hovered_selected_color","font_disabled_color","guide_color","title_button_color",
+        "h_separation","v_separation","item_margin","icon_h_separation","check_h_separation","button_margin",
+        "panel","focus","hovered","selected","selected_focus","hovered_selected","hovered_selected_focus",
+        "cursor","cursor_unfocused","title_button_normal","title_button_pressed","title_button_hover"],
     "ItemList": ["font","font_size","font_color","font_selected_color","font_hovered_color",
         "font_hovered_selected_color","font_disabled_color","font_disabled_hovered_color",
         "font_outline_color","outline_size","guide_color","h_separation","v_separation",
@@ -191,13 +208,17 @@ func _inherit(reader,item,kind,theme,loc):
         elif slot=="font_size" or slot.ends_with("_font_size"):
             group=Theme.DATA_TYPE_FONT_SIZE
             category="font_sizes"
-        elif slot.ends_with("_color"):
+        elif slot.ends_with("_color") or slot.ends_with("_icon_modulate"):
             group=Theme.DATA_TYPE_COLOR
             category="colors"
         elif slot in ["panel","normal","pressed","disabled","hover","hover_pressed","focus","separator",
                 "slider","grabber_area","grabber_area_highlight","background","fill","read_only",
                 "tab_selected","tab_unselected","tab_disabled","tab_hovered","cursor","cursor_unfocused",
-                "selected","selected_focus","hovered","hovered_selected","hovered_selected_focus","disabled_hovered"] or slot in SCROLLBAR_SLOTS:
+                "selected","selected_focus","hovered","hovered_selected","hovered_selected_focus","disabled_hovered",
+                "title_button_normal","title_button_pressed","title_button_hover","up_background",
+                "up_background_hovered","up_background_pressed","up_background_disabled","down_background",
+                "down_background_hovered","down_background_pressed","down_background_disabled",
+                "field_and_buttons_separator","up_down_buttons_separator"] or slot in SCROLLBAR_SLOTS:
             group=Theme.DATA_TYPE_STYLEBOX
             category="styles"
         var setting
@@ -248,7 +269,8 @@ func finish_read(reader):
     for scene in reader.scenes.values():
         for node in scene.nodes:
             if node.type not in ["Label","Button","RichTextLabel","ProgressBar","CheckBox","CheckButton","LineEdit",
-                    "TabBar","TabContainer","OptionButton","ItemList","TextEdit"]:
+                    "TabBar","TabContainer","OptionButton","ItemList","TextEdit","MenuButton","PopupMenu","Tree","LinkButton","SpinBox",
+                    "ColorPicker","ColorPickerButton"]:
                 continue
             if not node.has("ui"):
                 node.ui = {}
@@ -288,7 +310,7 @@ func _theme_source(reader,value,loc):
     return {"path":value.resource_path,"spec":spec,"boxes":boxes}
 
 func accepts(value):
-    return value is ButtonGroup or value is StyleBoxFlat or value is StyleBoxEmpty or value is Theme or value is LabelSettings
+    return value is Shortcut or value is ButtonGroup or value is StyleBoxFlat or value is StyleBoxEmpty or value is Theme or value is LabelSettings
 
 func _label_settings(reader,settings: LabelSettings,loc):
     var spec={"kind":"LabelSettings","dependencies":[],"local":settings.resource_local_to_scene}
@@ -317,6 +339,19 @@ func encode(reader,group,loc):
     if group.get_script()!=null or not path.begins_with("res://") or (not path.contains("::") and not path.ends_with(".tres")):
         reader.problem(loc,"expected a native project-local or embedded "+group.get_class())
         return null
+    if group is Shortcut:
+        if not reader.catalog.has(path):
+            var bindings=[]
+            for event in group.events:
+                if event!=null and event.get_script()!=null:
+                    reader.problem(loc,"scripted shortcut event")
+                    return null
+                bindings.append(reader.encode_input_event(event) if event!=null else null)
+            if not path.contains("::"):
+                reader.identity(path)
+            reader.catalog[path]={"kind":"Shortcut","dependencies":[],"local":group.resource_local_to_scene,
+                "events":bindings,"name":group.resource_name}
+        return {"k":"Shortcut","path":path}
     if group is LabelSettings:
         if not reader.catalog.has(path):
             var data=_label_settings(reader,group,loc)
@@ -364,7 +399,7 @@ func property(reader,item,key,value,loc,inherited=false):
             themes[loc]=value
             item.themeSource=_theme_source(reader,value,loc)
         return true
-    if item.type.is_empty() and (value is ButtonGroup or value is LabelSettings) and value.resource_local_to_scene:
+    if item.type.is_empty() and (value is ButtonGroup or value is LabelSettings or value is Shortcut) and value.resource_local_to_scene:
         var ref=encode(reader,value,loc+"."+key)
         if ref!=null:
             ref.override_scene=loc.trim_suffix("#"+item.path)

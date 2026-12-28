@@ -13,7 +13,12 @@ type Vertex={x:number;y:number}
 const edge=(a:Vertex,b:Vertex,x:number,y:number)=>(b.x-a.x)*(y-a.y)-(b.y-a.y)*(x-a.x)
 const inside=(v:number,left:boolean)=>v>0||(!v&&left)
 const topLeft=(a:Vertex,b:Vertex)=>a.y>b.y||(a.y===b.y&&a.x<b.x)
-const range=(i:number,n:number,tile:boolean)=>tile?(i%n+n)%n:Math.max(0,Math.min(n-1,i))
+function range(i:number,n:number,mode:number){
+  if(mode<2)return Math.max(0,Math.min(n-1,i))
+  const period=mode===3?n*2:n
+  const k=(i%period+period)%period
+  return k<n?k:period-1-k
+}
 const unit=(n:number)=>Math.max(0,Math.min(1,n))
 
 // Canvas2D has no interpolated-vertex or repeating mesh primitive. Resolve
@@ -72,7 +77,7 @@ export class LineRaster<Image> {
     const generated=(typeof GDMINI_GRADIENT_TEXTURE==='undefined'||GDMINI_GRADIENT_TEXTURE)?
       texture?.runtimePixels?.():undefined
     const image=generated??(texture&&this.#texture(texture.asset,texture.width,texture.height))
-    const repeat=(texture?.texture_repeat??texture?.repeat)===2
+    const repeat=item.repeat??texture?.texture_repeat??texture?.repeat??0
     const src=texture?.source,clip=src&&texture?.filterClip!==false
     const [u0,v0,du,dv]=src??[0,0,image?.width??1,image?.height??1]
     const padU=Math.min(1,du)/2,padV=Math.min(1,dv)/2

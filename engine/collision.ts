@@ -1,4 +1,4 @@
-import {Node2D} from './canvas.js'
+import {Node2D,observeTransform} from './canvas.js'
 import {Signal,type GDObject} from './object.js'
 import {compose32,Transform2D} from './affine.js'
 import {ContactShape,type OneWayOptions} from './one-way.js'
@@ -265,6 +265,7 @@ class ProcessAware extends PriorityBase {
 const ProcessBase=(typeof GDMINI_COLLISION_DISABLE_MODE==='undefined'||GDMINI_COLLISION_DISABLE_MODE?
   ProcessAware:PriorityBase) as typeof ProcessAware
 export abstract class CollisionObject2D extends ProcessBase {
+  constructor(){super();observeTransform(this)}
   override [entered](){
     super[entered]()
     if(typeof GDMINI_COLLISION_DISABLE_MODE==='undefined'||GDMINI_COLLISION_DISABLE_MODE){

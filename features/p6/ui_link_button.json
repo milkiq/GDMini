@@ -1,0 +1,18 @@
+{
+  "id": "ui_link_button",
+  "depends": [
+    "ui_button",
+    "gui_focus",
+    "control_cursor"
+  ],
+  "types": {
+    "LinkButton": {
+      "constructible": true,
+      "properties": "text underline uri text_overrun_behavior ellipsis_char text_direction language structured_text_bidi_override structured_text_bidi_override_options",
+      "methods": "set_text get_text set_uri get_uri set_underline_mode get_underline_mode set_text_overrun_behavior get_text_overrun_behavior set_ellipsis_char get_ellipsis_char set_text_direction get_text_direction set_language get_language set_structured_text_bidi_override get_structured_text_bidi_override set_structured_text_bidi_override_options get_structured_text_bidi_override_options"
+    }
+  },
+  "limits": [
+    "Browser activation can open HTTP, HTTPS and mailto links. Other hosts may supply an openURI callback. Direction, language and structured bidi properties retain values. Dynamic shaping follows the existing UI font profile."
+  ]
+}

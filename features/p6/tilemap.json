@@ -1,0 +1,30 @@
+{
+  "id": "tilemap",
+  "depends": ["tiles"],
+  "types": {
+    "TileMap": {
+      "constructible": true,
+      "properties": "tile_set rendering_quadrant_size",
+      "readonly": "collision_animatable",
+      "signals": "changed",
+      "methods": "set_tileset get_tileset set_rendering_quadrant_size get_rendering_quadrant_size is_collision_animatable get_layers_count add_layer move_layer remove_layer set_layer_name get_layer_name set_layer_enabled is_layer_enabled set_layer_modulate get_layer_modulate set_layer_z_index get_layer_z_index is_layer_y_sort_enabled set_layer_y_sort_origin get_layer_y_sort_origin set_layer_navigation_enabled is_layer_navigation_enabled set_cell erase_cell get_cell_source_id get_cell_atlas_coords get_cell_alternative_tile get_cell_tile_data is_cell_flipped_h is_cell_flipped_v is_cell_transposed get_coords_for_body_rid get_layer_for_body_rid get_pattern map_pattern set_pattern fix_invalid_tiles clear_layer clear update_internals notify_runtime_tile_data_update force_update get_surrounding_cells get_used_cells get_used_cells_by_id get_used_rect map_to_local local_to_map get_neighbor_cell"
+    }
+  },
+  "members": {
+    "TileMap.add_layer": "node_groups",
+    "TileMap.move_layer": "node_groups",
+    "TileMap.set_layer_name": "node_groups",
+    "TileMap.set_layer_modulate": "tint",
+    "TileMap.get_pattern": "tile_patterns",
+    "TileMap.set_pattern": "tile_patterns",
+    "TileMap.map_pattern": "tile_patterns",
+    "TileMap.get_neighbor_cell": "tile_patterns",
+    "TileMap.get_surrounding_cells": "tile_patterns",
+    "TileMap.get_layer_for_body_rid": "tile_bodies",
+    "TileMap.get_coords_for_body_rid": "tile_bodies"
+  },
+  "limits": [
+    "Godot 4.x TileMap format 2, up to 4096 serialized layers, shared square atlas TileSets and static collision. No per-cell Y sorting, animated bodies, tile navigation, proxies or terrain painting.",
+    "Legacy type tests require a TileMap scene, script base or constructor. Projects migrated to TileMapLayer retain the existing guarded fallback."
+  ]
+}

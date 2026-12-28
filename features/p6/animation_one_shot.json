@@ -1,0 +1,11 @@
+{
+  "id": "animation_one_shot",
+  "depends": ["animation_tree", "random"],
+  "types": {
+    "AnimationNodeOneShot": {
+      "constructible": true,
+      "methods": "set_mix_mode get_mix_mode set_fadein_time get_fadein_time set_fadeout_time get_fadeout_time set_break_loop_at_end is_loop_broken_at_end set_abort_on_reset is_aborted_on_reset set_autorestart has_autorestart set_autorestart_delay get_autorestart_delay set_autorestart_random_delay get_autorestart_random_delay set_fadein_curve get_fadein_curve set_fadeout_curve get_fadeout_curve",
+      "properties": "mix_mode fadein_time fadeout_time break_loop_at_end abort_on_reset autorestart autorestart_delay autorestart_random_delay fadein_curve fadeout_curve"
+    }
+  }
+}

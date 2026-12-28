@@ -15,6 +15,7 @@ declare const GDMINI_SHADERS:boolean
 const shaders=typeof GDMINI_SHADERS==='undefined'||GDMINI_SHADERS
 declare const GDMINI_SUBVIEWPORTS:boolean
 declare const GDMINI_LINES:boolean
+declare const GDMINI_CANVAS_REPEAT:boolean
 declare const GDMINI_MASKS:boolean
 const lineMeshes=typeof GDMINI_LINES==='undefined'||GDMINI_LINES
 const subviews=typeof GDMINI_SUBVIEWPORTS==='undefined'||GDMINI_SUBVIEWPORTS
@@ -30,6 +31,7 @@ export interface WebGL2Surface<Image> {
   readonly STENCIL_TEST:number;readonly DITHER:number
   readonly TEXTURE_2D:number;readonly TEXTURE0:number;readonly MAX_TEXTURE_SIZE:number
   readonly TEXTURE_WRAP_S:number;readonly TEXTURE_WRAP_T:number;readonly CLAMP_TO_EDGE:number;readonly REPEAT:number
+  readonly MIRRORED_REPEAT?:number
   readonly TEXTURE_MIN_FILTER:number;readonly TEXTURE_MAG_FILTER:number
   readonly NEAREST:number;readonly LINEAR:number;readonly RGBA:number;readonly UNSIGNED_BYTE:number
   readonly UNPACK_FLIP_Y_WEBGL:number;readonly UNPACK_PREMULTIPLY_ALPHA_WEBGL:number
@@ -136,8 +138,25 @@ ${typeof GDMINI_MASKS==='undefined'||GDMINI_MASKS?'uniform sampler2D maskImage; 
 varying vec2 uv;
 varying vec4 tint;
 varying vec4 limits;
+${(typeof GDMINI_CANVAS_REPEAT==='undefined'||GDMINI_CANVAS_REPEAT)?`
+// WebGL 1 only accepts CLAMP_TO_EDGE for non-power-of-two textures.
+// Wrap texel centers separately to keep linear filtering across the seam.
+uniform vec2 gmRepeat;
+uniform vec2 gmSize;
+vec2 gmWrap(vec2 p){
+  return gmRepeat.x>2.5 ? 1.0-abs(mod(p,2.0)-1.0) : fract(p);
+}
+vec4 gmSample(vec2 p){
+  if(gmRepeat.x==0.0)return texture2D(sprite,p);
+  if(gmRepeat.y==0.0)return texture2D(sprite,gmWrap(p));
+  vec2 at=p*gmSize-0.5;
+  vec2 s=(floor(at)+0.5)/gmSize,t=s+1.0/gmSize,f=fract(at);
+  return mix(mix(texture2D(sprite,gmWrap(s)),texture2D(sprite,gmWrap(vec2(t.x,s.y))),f.x),
+             mix(texture2D(sprite,gmWrap(vec2(s.x,t.y))),texture2D(sprite,gmWrap(t)),f.x),f.y);
+}
+`:''}
 void main(){
-  vec4 s=texture2D(sprite,clamp(uv,limits.xy,limits.zw));
+  vec4 s=${(typeof GDMINI_CANVAS_REPEAT==='undefined'||GDMINI_CANVAS_REPEAT)?'gmSample(':'texture2D(sprite,'}clamp(uv,limits.xy,limits.zw));
   vec4 result=vec4(min(s.rgb*tint.rgb,vec3(s.a)),s.a)*clamp(tint.a,0.,1.);
   ${typeof GDMINI_MASKS==='undefined'||GDMINI_MASKS?'if(maskOn)result=texture2D(maskImage,gl_FragCoord.xy*maskInvSize)*result.a;':''}
   gl_FragColor=result;
@@ -152,7 +171,8 @@ declare const GDMINI_IMAGE_TEXTURE:boolean
 const liveImages=typeof GDMINI_GRADIENT_TEXTURE==='undefined'||GDMINI_GRADIENT_TEXTURE
 type Resident={id:Handle;w:number;h:number;filter:number;owner?:string;pixels?:RuntimePixels}
 type VaoExt={createVertexArrayOES():Handle|null;bindVertexArrayOES(vao:Handle|null):void;deleteVertexArrayOES(vao:Handle):void}
-type Gpu={program:Handle;scale:Handle;buffer:Handle;vao?:Handle;vaoExt?:VaoExt;gl2:boolean;white:Resident;maxSize:number;bytes:number;subpixel?:number}
+type Gpu={program:Handle;scale:Handle;buffer:Handle;vao?:Handle;vaoExt?:VaoExt;gl2:boolean;white:Resident;maxSize:number;bytes:number;subpixel?:number;
+  repeat?:Handle;size?:Handle}
 export type WebGL2Stats=Readonly<{
   drawCalls:number;vertices:number;triangles:number;uploads:number
   textures:number;textureBytes:number;bufferBytes:number
@@ -240,6 +260,10 @@ function initialize<Image>(g:WebGL2Surface<Image>):Gpu{
     g.activeTexture(g.TEXTURE0)
     const maxSize=Number(g.getParameter(g.MAX_TEXTURE_SIZE))
     const gpu:Gpu={program,scale,vao,vaoExt,gl2,buffer,maxSize,bytes:0,white:upload(g)}
+    if((typeof GDMINI_CANVAS_REPEAT==='undefined'||GDMINI_CANVAS_REPEAT)&&!gl2){
+      gpu.repeat=allocated(g.getUniformLocation(program,'gmRepeat'))
+      gpu.size=allocated(g.getUniformLocation(program,'gmSize'))
+    }
     if(lineMeshes)gpu.subpixel=2**-Math.max(4,Math.min(16,Number(g.SUBPIXEL_BITS&&g.getParameter(g.SUBPIXEL_BITS))||8))
     return gpu
   }catch(error){
@@ -473,7 +497,7 @@ export class WebGL2Renderer<Image>{
     let tex=gpu.white,filter=g.NEAREST,clipLeft=left,clipTop=top,clipBottom=bottom,clipRight=right
     let data=this.buffer,n=0
     let additive=false,multiply=false
-    let repeat=false
+    let repeat=0
     const wrap=(value:number)=>{
       g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_S,value)
       g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_T,value)
@@ -494,8 +518,13 @@ export class WebGL2Renderer<Image>{
       g.bufferSubData(g.ARRAY_BUFFER,0,data.subarray(0,n*stride))
       // CanvasTextures can share an image while requiring different wrap.
       // Restore the resident texture before a sprite or a surface reuses it.
-      if(lineMeshes&&repeat&&(gpu.gl2||((tex.w&(tex.w-1))===0&&(tex.h&(tex.h-1))===0))){
-        wrap(g.REPEAT)
+      const manual=(typeof GDMINI_CANVAS_REPEAT==='undefined'||GDMINI_CANVAS_REPEAT)&&repeat&&!gpu.gl2&&!!((tex.w&(tex.w-1))||(tex.h&(tex.h-1)))
+      if((typeof GDMINI_CANVAS_REPEAT==='undefined'||GDMINI_CANVAS_REPEAT)&&!gpu.gl2){
+        g.uniform2f(gpu.repeat!,manual?repeat:0,filter===g.LINEAR?1:0)
+        if(manual)g.uniform2f(gpu.size!,tex.w,tex.h)
+      }
+      if((typeof GDMINI_CANVAS_REPEAT==='undefined'||GDMINI_CANVAS_REPEAT)&&repeat&&!manual){
+        wrap(repeat===3?g.MIRRORED_REPEAT??0x8370:g.REPEAT)
         try{g.drawArrays(g.TRIANGLES,0,n)}finally{wrap(g.CLAMP_TO_EDGE)}
       }else g.drawArrays(g.TRIANGLES,0,n)
       ++this.draws;this.vertices+=n;n=0
@@ -564,7 +593,8 @@ export class WebGL2Renderer<Image>{
         const strip=lineMeshes&&item.kind==='polygon'?item.mesh:undefined
         const texture=item.kind==='image'?item.texture:strip?.texture
         const next=texture?this.texture(texture,gpu.maxSize,flush):gpu.white
-        const tile=lineMeshes&&(strip?.texture?.texture_repeat??strip?.texture?.repeat)===2
+        const address=(typeof GDMINI_CANVAS_REPEAT==='undefined'||GDMINI_CANVAS_REPEAT)&&texture?(item.repeat??texture.texture_repeat??texture.repeat):undefined
+        const tile=address===2||address===3?address:0
         if((typeof GDMINI_MATERIALS==='undefined'||GDMINI_MATERIALS)&&
            (!!item.additive!==additive||(shaders&&!!item.effect?.program.multiply!==multiply))){
           flush()
@@ -576,23 +606,26 @@ export class WebGL2Renderer<Image>{
         }
         const mode=texture&&item.kind!=='rect'&&item.sampling!=='nearest'?g.LINEAR:g.NEAREST
         const clip=x0!==clipLeft||y0!==clipTop||x1!==clipRight||y1!==clipBottom
-        if(clip||tex!==next||filter!==mode||(lineMeshes&&repeat!==tile)){
+        if(clip||tex!==next||filter!==mode||((typeof GDMINI_CANVAS_REPEAT==='undefined'||GDMINI_CANVAS_REPEAT)&&repeat!==tile)){
           flush()
           if(clip){
             clipLeft=x0;clipTop=y0;clipRight=x1;clipBottom=y1
             g.scissor(x0,height-y1,x1-x0,y1-y0)
           }
           tex=next;filter=mode
-          if(lineMeshes)repeat=tile
+          if(typeof GDMINI_CANVAS_REPEAT==='undefined'||GDMINI_CANVAS_REPEAT)repeat=tile
         }
         color=item.kind==='image'?item.tint??whiteColor:item.color
         uMin=vMin=0;uMax=vMax=1
         let u=0,v=0,endU=1,endV=1
         if(texture){
+          if((typeof GDMINI_CANVAS_REPEAT==='undefined'||GDMINI_CANVAS_REPEAT)&&repeat){uMin=vMin=-65504;uMax=vMax=65504}
           const src=texture.source
           if(src){
             const [px,py,pw,ph]=src
-            if(!(px>=0&&py>=0&&pw>0&&ph>0&&px+pw<=tex.w&&py+ph<=tex.h))
+            const extended=(typeof GDMINI_CANVAS_REPEAT==='undefined'||GDMINI_CANVAS_REPEAT)&&texture.wrapSize
+            if(!(pw>0&&ph>0&&Number.isFinite(px+py+pw+ph)&&
+                (extended||px>=0&&py>=0&&px+pw<=tex.w&&py+ph<=tex.h)))
               throw Error('Invalid texture source region: '+texture.asset)
             u=px/tex.w;v=py/tex.h;endU=(px+pw)/tex.w;endV=(py+ph)/tex.h
             if(texture.filterClip!==false){
@@ -612,7 +645,6 @@ export class WebGL2Renderer<Image>{
           if(lineMeshes&&strip){
             if(shaders&&item.effect)geometry={points:item.points,mesh:strip}
             else{
-              if(repeat){uMin=vMin=-1e20;uMax=vMax=1e20}
               const c=item.color
               for(const k of strip.indices){
                 const p=item.points[k],uv=strip.uv?.[k],t=strip.colors?.[k]
@@ -646,7 +678,7 @@ export class WebGL2Renderer<Image>{
           try{
             effects.draw(item.effect,width,height,[xx,xy,yx,yy,ox,oy],[x,y,dx,dy],[u,v,endU-u,endV-v],
               [color.r,color.g,color.b,color.a],tex,filter,snap,flip,k=>this.texture(k,gpu.maxSize),gpu.white,
-              k=>!!(subviews&&this.targets?.get(k.asset)),[left,top,right-left,bottom-top],geometry,tile)
+              k=>!!(subviews&&this.targets?.get(k.asset)),[left,top,right-left,bottom-top],geometry,tile===3?'mirror':tile===2)
             ++this.draws;this.vertices+=geometry?.mesh.indices.length??6
           }finally{
             g.useProgram(gpu.program)

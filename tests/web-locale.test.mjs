@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {Game,Control,Button,LineEdit,RichTextLabel,TranslationServer} from '@gdmini/engine2d'
+import {Game,Control,Button,LineEdit,RichTextLabel,Translation,TranslationServer} from '@gdmini/engine2d'
 
 const catalogs=[
   {locale:'en',path:'res://common.en.translation',messages:[['PLAY','Play'],['NAME','Name'],['DETAILS','First']]},
@@ -11,6 +11,47 @@ const catalogs=[
   {locale:'fr_CA',path:'res://canada.po',rule:['>','n',1],messages:[['PLAY','Jouer']]},
   {locale:'fr_CA',path:'res://other.po',rule:0,messages:[['PLAY','Suite'],['SECOND','Autre']]}
 ]
+
+test('translation resources are live, default catalogs stay local to each game',()=>{
+  const a=new TranslationServer('fr_CA','en',catalogs),b=new TranslationServer('fr_CA','en',catalogs)
+  const resource=a.get_translation_object('fr_CA')
+  assert.equal(a.get_translations()[2],resource)
+  assert.equal(a.find_translations('fr_CA',true).length,2)
+  assert.equal(a.has_translation(resource),true)
+  assert.equal(b.has_translation(resource),false)
+  resource.add_message('PLAY','Danser')
+  assert.equal(a.translate('PLAY'),'Danser')
+  assert.equal(b.translate('PLAY'),'Jouer')
+  resource.locale='ja'
+  assert.equal(a.translate('PLAY'),'Suite')
+  assert.equal(a.find_translations('fr_CA',true).length,1)
+  a.remove_translation(resource)
+  assert.equal(a.has_translation(resource),false)
+  assert.deepEqual(a.get_translation_object('en').get_message_list(),[])
+  assert.equal(a.get_translation_object('en').get_message_count(),0)
+  assert.equal(a.get_translation_object('en').get_message('PLAY','verb'),'Play')
+  a.clear()
+  assert.equal(a.translate('PLAY'),'PLAY')
+})
+
+test('context keys stay separate and plural formulas use only the supported grammar',()=>{
+  const book=new Translation()
+  book.add_message('x\u0004y','literal')
+  book.add_message('y','qualified','x')
+  assert.equal(book.get_message('x\u0004y'),'literal')
+  assert.equal(book.get_message('y','x'),'qualified')
+  book.add_plural_message('A',['a','b','c'])
+  const at=n=>book.get_plural_message('A','As',n)
+  book.plural_rules_override='nplurals=3; plural=n%10==1 && n%100!=11 ? 0 : n%10==2 ? 1 : 2;'
+  assert.deepEqual([1,11,12,19,21,-1].map(at),['a','c','b','c','a',''])
+  book.locale='pt-BR'
+  book.plural_rules_override=''
+  assert.deepEqual([0,1,2].map(at),['a','a','b'])
+  for(const expr of ['call(n)','n=1','n.x','n ? 0 :', '('.repeat(66)+'n'+')'.repeat(66),'1+'.repeat(300)+'2']){
+    book.set_plural_rules_override('nplurals=2; plural='+expr+';')
+    assert.deepEqual([0,1,2].map(at),['a','a','b'])
+  }
+})
 
 test('ambiguous regional scripts use Godot locale defaults',()=>{
   const server=new TranslationServer('zh-Hans-CN')

@@ -1,6 +1,10 @@
 {
   "id": "navigation_path",
-  "depends": ["navigation", "script_services", "rid"],
+  "depends": [
+    "navigation",
+    "script_services",
+    "rid"
+  ],
   "members": {
     "NavigationServer2D.query_path": "navigation_path",
     "NavigationServer2D.simplify_path": "navigation_path"
@@ -18,6 +22,6 @@
     }
   },
   "limits": [
-    "Built-in region graph, A* and synchronous query callbacks. Metadata covers region waypoints. Links and custom maps are not supported."
+    "Built-in region graph, A* and synchronous query callbacks on world or custom maps. Metadata distinguishes region waypoints and link entries."
   ]
 }

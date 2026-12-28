@@ -3,13 +3,14 @@ import {Signal,watchDispose} from './object.js'
 import {Resource} from './resource.js'
 import {typedArray} from './collection-tags.js'
 import type {BitMap} from './bit-map.js'
-import {hasMounted,leaving} from './tree.js'
+import {hasMounted,leaving,nativeShortcut,nodeViewport,type SceneTreeTimer} from './tree.js'
+import type {Shortcut} from './shortcut.js'
 import {Color,Vector2} from './value.js'
 import {compose} from './affine.js'
 import {alignment, fontLineHeight, hostFont, paintRun, shape, type RGBA, type TextStyle, type FontRun} from './font.js'
 import {drawBox, type FlatBox} from './ui.js'
 import {cropSprite} from './sprite-region.js'
-import type {Affine,DrawCommand,PointerEvent2D,Texture} from './ports.js'
+import type {Affine,DrawCommand,InputEvent,PointerEvent2D,Texture} from './ports.js'
 
 declare const GDMINI_GUI_FOCUS:boolean
 declare const GDMINI_NODE_DUPLICATE:boolean
@@ -48,7 +49,40 @@ export class ButtonGroup extends Resource {
   }
 }
 
-export abstract class BaseButton extends Control {
+declare const GDMINI_BUTTON_SHORTCUT:boolean
+const shortcutFlash=/* @__PURE__ */ Symbol('shortcutFlash')
+abstract class ShortcutButton extends Control {
+  abstract press():void
+  [shortcutFlash]:SceneTreeTimer|null=null
+  #shortcut:Shortcut|null=null
+  shortcut_feedback=true
+  get shortcut(){return this.#shortcut}
+  set shortcut(value:Shortcut|null){
+    if(value===this.#shortcut)return
+    this.#shortcut=value
+    this.set_process_shortcut_input(value!==null)
+  }
+  get_shortcut(){return this.shortcut}
+  set_shortcut(value:Shortcut|null){this.shortcut=value}
+  is_shortcut_feedback(){return this.shortcut_feedback}
+  set_shortcut_feedback(value:boolean){this.shortcut_feedback=value}
+  [nativeShortcut](event:InputEvent){
+    if(!event.is_pressed()||!this.is_visible_in_tree()||event.is_echo()||!this.shortcut?.matches_event(event))return
+    const viewport=nodeViewport(this)
+    this.press()
+    viewport?.set_input_as_handled()
+    if(this.shortcut_feedback&&this.is_inside_tree()){
+      const timer=this[shortcutFlash]
+      if(timer)timer.time_left=0.2
+      else{
+        const feedback=this[shortcutFlash]=this.get_tree().create_timer(0.2,false,false,true)
+        feedback.timeout.connect(()=>{this[shortcutFlash]=null})
+      }
+    }
+  }
+}
+const ButtonBase=(typeof GDMINI_BUTTON_SHORTCUT==='undefined'||GDMINI_BUTTON_SHORTCUT?ShortcutButton:Control) as typeof ShortcutButton
+export abstract class BaseButton extends ButtonBase {
   constructor(){
     super()
     if(typeof GDMINI_GUI_FOCUS==='undefined'||GDMINI_GUI_FOCUS){
@@ -131,6 +165,7 @@ export abstract class BaseButton extends Control {
   get_action_mode(){return this.action_mode}
   get_draw_mode(){
     if(this.disabled)return 3
+    if((typeof GDMINI_BUTTON_SHORTCUT==='undefined'||GDMINI_BUTTON_SHORTCUT)&&this[shortcutFlash])return 4
     if(this.#touch===null&&this[guiHovered])return this.#on?4:2
     return this.#on!==(this.#touch!==null&&(this.#inside||this.keep_pressed_outside))?1:0
   }

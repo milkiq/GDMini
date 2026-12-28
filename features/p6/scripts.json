@@ -3,7 +3,7 @@
   "depends":["resources"],
   "types":{
     "RefCounted":{"abstract":true},
-    "Script":{"abstract":true,"methods":"get_global_name get_instance_base_type get_base_script can_instantiate is_tool is_abstract has_script_method has_script_signal instance_has"},
+    "Script":{"abstract":true,"methods":"get_global_name get_rpc_config get_instance_base_type get_base_script can_instantiate is_tool is_abstract has_script_method has_script_signal instance_has"},
     "GDScript":{"abstract":true,"methods":"new"}
   },
   "members":{

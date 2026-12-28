@@ -2,5 +2,5 @@
   "id":"image_hit",
   "depends":["sprite_sheet","image_texture"],
   "types":{},
-  "limits":["Non-repeating sprite sheets and in-bounds regions, including flipped sprites."]
+  "limits":["Sprite sheets, flipped sprites and repeated or mirrored regions of full images."]
 }

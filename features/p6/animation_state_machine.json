@@ -1,0 +1,25 @@
+{
+  "id": "animation_state_machine",
+  "depends": ["animation_tree"],
+  "types": {
+    "AnimationNodeStateMachine": {
+      "constructible": true,
+      "properties": "state_machine_type allow_transition_to_self reset_ends",
+      "methods": "add_node replace_node remove_node rename_node remove_transition remove_transition_by_index get_graph_offset set_graph_offset get_node get_node_list has_node get_node_name get_node_position set_node_position add_transition has_transition get_transition get_transition_from get_transition_to get_transition_count get_state_machine_type set_state_machine_type is_allow_transition_to_self set_allow_transition_to_self are_ends_reset set_reset_ends"
+    },
+    "AnimationNodeStateMachineTransition": {
+      "constructible": true,
+      "signals": "advance_condition_changed",
+      "properties": "advance_mode advance_condition switch_mode reset break_loop_at_end priority xfade_time xfade_curve",
+      "methods": "set_xfade_curve get_xfade_curve set_advance_mode get_advance_mode set_advance_condition get_advance_condition set_switch_mode get_switch_mode set_priority get_priority set_xfade_time get_xfade_time set_reset is_reset set_break_loop_at_end is_loop_broken_at_end"
+    },
+    "AnimationNodeStateMachinePlayback": {
+      "abstract": true,
+      "methods": "start travel next stop is_playing get_current_node get_current_play_position get_current_length get_fading_from_node get_fading_from_play_position get_fading_from_length get_fading_position get_fading_length get_travel_path",
+      "signals": "state_started state_finished"
+    }
+  },
+  "limits": [
+    "Root and nested state machines use per-instance playback and conditions. Live state and edge edits rebind their parameters. No grouped machines, expressions or cross-group paths."
+  ]
+}

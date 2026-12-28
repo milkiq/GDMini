@@ -22,15 +22,48 @@ from toolchain import verify_file
 # Explicit scope keeps unsupported desktop-only services, tools and editor
 # plugins out of the queue. The raw JSON still lists every registered name.
 GROUPS = {
-    '资源、场景与节点': 'Object RefCounted Resource Node Node2D CanvasItem SceneTree SceneTreeTimer Timer PackedScene ResourceLoader ResourceSaver Viewport SubViewport SubViewportContainer Window',
-    '输入与交互': 'Input InputMap InputEvent InputEventKey InputEventAction InputEventMouse InputEventMouseButton InputEventMouseMotion InputEventScreenTouch InputEventScreenDrag InputEventWithModifiers InputEventJoypadMotion InputEventJoypadButton TouchScreenButton',
-    '存档与网络': 'FileAccess DirAccess ConfigFile JSON Marshalls ZIPReader ZIPPacker HTTPClient HTTPRequest TLSOptions PacketPeer WebSocketPeer WebSocketMultiplayerPeer MultiplayerAPI MultiplayerPeer SceneMultiplayer WebRTCPeerConnection WebRTCDataChannel WebRTCMultiplayerPeer',
-    '宿主与语言': 'Engine OS Time ProjectSettings DisplayServer TranslationServer Translation RandomNumberGenerator RegEx RegExMatch',
-    '二维渲染': 'Camera2D Sprite2D AnimatedSprite2D SpriteFrames CanvasLayer Line2D Polygon2D Image ImageTexture Texture2D AtlasTexture Gradient GradientTexture1D GradientTexture2D Material Shader ShaderMaterial GPUParticles2D CPUParticles2D PointLight2D DirectionalLight2D LightOccluder2D',
-    '地图与运动': 'Geometry2D TileMap TileMapLayer TileSet TileSetAtlasSource TileMapPattern TileData Curve2D Path2D PathFollow2D NavigationAgent2D NavigationRegion2D NavigationServer2D AStar2D AStarGrid2D',
-    '二维物理': 'World2D CollisionObject2D CollisionShape2D Area2D CharacterBody2D RigidBody2D StaticBody2D AnimatableBody2D RayCast2D ShapeCast2D Shape2D PhysicsServer2D PhysicsDirectSpaceState2D',
-    '动画与音频': 'Tween Tweener Animation AnimationPlayer AnimationLibrary AnimationTree AnimationMixer AudioStream AudioStreamPlayer AudioStreamPlayer2D AudioServer AudioBusLayout AudioStreamGenerator AudioStreamGeneratorPlayback',
-    '界面与文本': 'Control Container GridContainer ScrollContainer TabContainer TabBar BoxContainer FlowContainer CenterContainer MarginContainer Range Slider ScrollBar ProgressBar TextureProgressBar BaseButton Button CheckBox CheckButton OptionButton LineEdit TextEdit RichTextLabel Label TextureRect NinePatchRect ColorRect Panel ColorPicker PopupMenu ItemList Tree Theme Font',
+    '资源、场景与节点': ('Object RefCounted Resource Node Node2D CanvasItem SceneTree SceneTreeTimer Timer PackedScene '
+                  'ResourceLoader ResourceSaver Viewport SubViewport SubViewportContainer Window SceneState ResourceUID '
+                  'ResourcePreloader ResourceFormatLoader Script GDScript ClassDB'),
+    '输入与交互': ('Input InputMap Shortcut InputEvent InputEventFromWindow InputEventShortcut InputEventKey '
+                  'InputEventAction InputEventMouse InputEventMouseButton InputEventMouseMotion InputEventScreenTouch '
+                  'InputEventScreenDrag InputEventWithModifiers InputEventJoypadMotion InputEventJoypadButton '
+                  'TouchScreenButton InputEventGesture InputEventPanGesture InputEventMagnifyGesture InputEventMIDI'),
+    '存档与网络': 'FileAccess DirAccess ConfigFile JSON Marshalls ZIPReader ZIPPacker HTTPClient HTTPRequest TLSOptions PacketPeer WebSocketPeer WebSocketMultiplayerPeer MultiplayerAPI MultiplayerPeer SceneMultiplayer MultiplayerSynchronizer MultiplayerSpawner SceneReplicationConfig WebRTCPeerConnection WebRTCDataChannel WebRTCMultiplayerPeer',
+    '宿主与语言': ('Engine OS Time ProjectSettings DisplayServer TranslationServer Translation RandomNumberGenerator '
+                  'RegEx RegExMatch JavaScriptBridge JavaScriptObject Performance TranslationDomain'),
+    '二维渲染': ('Camera2D RemoteTransform2D Parallax2D VisibleOnScreenNotifier2D VisibleOnScreenEnabler2D Sprite2D '
+                  'AnimatedSprite2D SpriteFrames CanvasLayer Line2D Polygon2D Image ImageTexture Texture2D AtlasTexture '
+                  'Gradient GradientTexture1D GradientTexture2D Material Shader ShaderMaterial GPUParticles2D '
+                  'CPUParticles2D PointLight2D DirectionalLight2D LightOccluder2D FastNoiseLite Noise NoiseTexture2D '
+                  'CanvasTexture Curve AnimatedTexture PlaceholderTexture2D PortableCompressedTexture2D CanvasGroup '
+                  'CanvasModulate BackBufferCopy ParallaxLayer ParallaxBackground MeshInstance2D MultiMeshInstance2D '
+                  'MultiMesh Skeleton2D Bone2D Light2D OccluderPolygon2D ParticleProcessMaterial'),
+    '地图与运动': ('Geometry2D TileMap TileMapLayer TileSet TileSetAtlasSource TileMapPattern TileData Curve2D Path2D '
+                  'PathFollow2D NavigationAgent2D NavigationObstacle2D NavigationPolygon NavigationPathQueryParameters2D '
+                  'NavigationPathQueryResult2D NavigationRegion2D NavigationServer2D AStar2D AStarGrid2D TileSetSource '
+                  'TileSetScenesCollectionSource NavigationLink2D NavigationMeshSourceGeometryData2D'),
+    '二维物理': ('World2D CollisionObject2D CollisionShape2D Area2D CharacterBody2D RigidBody2D StaticBody2D '
+                  'AnimatableBody2D RayCast2D ShapeCast2D Shape2D PhysicsServer2D PhysicsDirectSpaceState2D '
+                  'CollisionPolygon2D Joint2D PinJoint2D GrooveJoint2D DampedSpringJoint2D PhysicsBody2D CircleShape2D '
+                  'SegmentShape2D SeparationRayShape2D RectangleShape2D WorldBoundaryShape2D CapsuleShape2D '
+                  'ConcavePolygonShape2D ConvexPolygonShape2D'),
+    '动画图': 'AnimationNode AnimationRootNode AnimationNodeSync AnimationNodeAnimation AnimationNodeAdd2 AnimationNodeAdd3 AnimationNodeBlend2 AnimationNodeBlend3 AnimationNodeBlendSpace1D AnimationNodeBlendSpace2D AnimationNodeBlendTree AnimationNodeOneShot AnimationNodeStateMachine AnimationNodeStateMachinePlayback AnimationNodeStateMachineTransition AnimationNodeSub2 AnimationNodeTimeScale AnimationNodeTimeSeek AnimationNodeTransition',
+    '动画与音频': ('Tween Tweener Animation AnimationPlayer AnimationLibrary AnimationTree AnimationMixer AudioStream '
+                  'AudioStreamPlayer AudioStreamPlayer2D AudioServer AudioBusLayout AudioStreamGenerator '
+                  'AudioStreamGeneratorPlayback AudioStreamWAV AudioStreamMP3 AudioStreamOggVorbis AudioEffect '
+                  'AudioEffectReverb AudioStreamRandomizer AudioStreamInteractive AudioStreamPlaylist '
+                  'AudioStreamSynchronized AudioStreamPolyphonic AudioStreamPlaybackPolyphonic AudioListener2D '
+                  'VideoStreamPlayer VideoStreamTheora AudioEffectCapture AudioEffectSpectrumAnalyzer'),
+    '界面与文本': ('Control Container GridContainer ScrollContainer TabContainer TabBar BoxContainer FlowContainer '
+                  'CenterContainer MarginContainer Range Slider ScrollBar ProgressBar TextureProgressBar BaseButton '
+                  'Button CheckBox CheckButton MenuButton OptionButton LineEdit TextEdit RichTextLabel Label TextureRect '
+                  'NinePatchRect ColorRect Panel ColorPicker ColorPickerButton Popup PopupMenu PopupPanel ItemList Tree '
+                  'TreeItem Theme Font TextServer FontFile FontVariation SystemFont StyleBox StyleBoxFlat StyleBoxEmpty '
+                  'StyleBoxLine StyleBoxTexture LabelSettings ButtonGroup Separator HSeparator VSeparator TextureButton '
+                  'LinkButton SpinBox AspectRatioContainer HBoxContainer VBoxContainer HFlowContainer VFlowContainer '
+                  'SplitContainer VSplitContainer HSplitContainer PanelContainer FoldableContainer ReferenceRect '
+                  'GraphEdit AcceptDialog ConfirmationDialog FileDialog HSlider VSlider HScrollBar VScrollBar'),
 }
 BUILTINS = ['Vector2', 'Vector2i', 'Vector3', 'Vector3i', 'Vector4', 'Vector4i', 'Rect2', 'Rect2i',
             'Transform2D', 'Transform3D', 'Basis', 'Plane', 'AABB', 'Projection', 'Quaternion',
@@ -64,7 +97,19 @@ def original(revision):
                      re.fullmatch(r'features/(?:p[56]/)?[^/]+\.json', item.name))
 
 
-def inventory(revision=None):
+def declared(registry, current, owner):
+    """Count only the names introduced here, without inherited aliases."""
+    item = {'registered': owner in registry.classes}
+    spec = registry.native[owner]
+    for kind in CATEGORIES[:3]:
+        available = {owner + '.' + m['name'] for m in spec.get(kind, ())
+                     if not m['name'].startswith('_') or m.get('is_virtual')}
+        item[kind] = dict(total=len(available), linked=len(available & current[kind]),
+                          missing=sorted(available - current[kind]))
+    return item
+
+
+def inventory(revision=None, inspect=()):
     verify_file(source.API, source.PIN['api_sha256'], 'API_VERSION')
     api = source.read(source.API)
     registry = Registry(())
@@ -89,16 +134,15 @@ def inventory(revision=None):
                                      added=sorted(v - previous[k]), removed=sorted(previous[k] - v))
                              for k, v in current.items()}
     for label, group in GROUPS.items():
-        classes = report['selected_2d'][label] = {}
-        for owner in group.split():
-            spec = registry.native[owner]
-            item = classes[owner] = {'registered': owner in registry.classes}
-            for kind in ('methods', 'properties', 'signals'):
-                # Only members declared by this class, without inherited aliases.
-                available = {owner + '.' + m['name'] for m in spec.get(kind, ())
-                             if not m['name'].startswith('_') or m.get('is_virtual')}
-                item[kind] = dict(total=len(available), linked=len(available & current[kind]),
-                                  missing=sorted(available - current[kind]))
+        report['selected_2d'][label] = {owner: declared(registry, current, owner) for owner in group.split()}
+    if inspect:
+        result = report['details_2d'] = {}
+        for owner in inspect:
+            if owner not in registry.native:
+                raise ValueError('Unknown Godot class: ' + owner)
+            while owner and owner not in result:
+                result[owner] = declared(registry, current, owner)
+                owner = registry.native[owner].get('inherits')
     for cls in api['builtin_classes']:
         owner = cls['name']
         if owner not in BUILTINS and not owner.startswith('Packed'):
@@ -132,6 +176,14 @@ def markdown(report):
         for kind in CATEGORIES[:3]:
             stats.append(f"{sum(s[kind]['linked'] for s in group.values())} / {sum(s[kind]['total'] for s in group.values())}")
         rows.append('| ' + label + ' | ' + ' | '.join(stats) + ' |')
+    rows += ['', '### 抽查范围内尚未登记的类', '',
+             '下面只列出整类缺失的条目。部分能力依赖浏览器或桌面平台，不能直接移植到小游戏。'
+             '查看已登记类还缺哪些接口，可运行 `python scripts/web_coverage.py --class Node --class AnimationTree`，'
+             '输出会依次列出指定类及其基类中缺少的方法、属性和信号。', '']
+    for label, group in report['selected_2d'].items():
+        missing = ['`' + name + '`' for name, spec in group.items() if not spec['registered']]
+        if missing:
+            rows.append('- **' + label + '**　' + '、'.join(sorted(missing)))
     rows += ['', '## 内建类型', '', '| 类型 | 已注册 / 全部 | 仍缺少的方法示例 |', '| --- | ---: | --- |']
     for name, item in report['builtins'].items():
         missing = '、'.join('`'+key.split('.')[1]+'`' for key in item['missing'][:4]) or '—'
@@ -148,8 +200,13 @@ def main():
     parser.add_argument('--baseline', help='Optional local Git commit SHA for before/after counts')
     parser.add_argument('--out', type=Path, default=ROOT / '.work/web-api.json')
     parser.add_argument('--markdown', type=Path)
+    parser.add_argument('--class', dest='classes', action='append', default=[], metavar='NAME',
+                        help='List unregistered 2D members on a native class and its ancestors. Repeatable.')
     args = parser.parse_args()
-    report = inventory(args.baseline)
+    try:
+        report = inventory(args.baseline, args.classes)
+    except ValueError as exc:
+        parser.error(str(exc))
     for path, text in [(args.out, json.dumps(report, ensure_ascii=False, indent=2)+'\n'),
                        (args.markdown, markdown(report))]:
         if path:
@@ -157,6 +214,12 @@ def main():
             path.write_text(text, encoding='utf8', newline='\n')
     for kind, members in report['registered'].items():
         print(kind, len(members))
+    for owner, detail in report.get('details_2d', {}).items():
+        print(owner, 'registered' if detail['registered'] else 'not registered')
+        for kind in CATEGORIES[:3]:
+            row = detail[kind]
+            print(' ', kind, str(row['linked']) + '/' + str(row['total']), 'missing',
+                  ', '.join(name.partition('.')[2] for name in row['missing']) or '-')
 
 
 if __name__ == '__main__':

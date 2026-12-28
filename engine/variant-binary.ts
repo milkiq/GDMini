@@ -105,7 +105,7 @@ export function var_to_bytes(value:unknown,kind=''){
   return out
 }
 
-function readPacket(input:ArrayLike<number>,start:number,wrap:DictionaryFactory=map=>map){
+export function readPacket(input:ArrayLike<number>,start:number,wrap:DictionaryFactory=map=>map){
   if(!Number.isSafeInteger(start)||start<0||start>input.length-4)return
   let pos=start
   function take(bytes:number){

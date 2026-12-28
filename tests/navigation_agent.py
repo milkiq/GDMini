@@ -73,7 +73,7 @@ def main():
         assert not {'physics', 'space_queries'} & features, features
         invalid = deepcopy(raw)
         agent = next(n for n in invalid['scenes']['res://main.tscn']['nodes'] if n['type'] == 'NavigationAgent2D')
-        agent['props'].append(['avoidance_enabled', True])
+        agent['props'].append(['avoidance_priority', 1.5])
         try:
             _, _, rejected = link(PROJECT, invalid, trace)
         except source.Unsupported as error:
@@ -85,6 +85,7 @@ def main():
             build_payload(output, target, ir, files)
             modules = source.read(output / 'report/modules.json')
             assert 'dist/navigation-agent.js' in modules
+            assert 'dist/navigation-link.js' not in modules
             assert not any(k.startswith(('dist/physics-', 'node_modules/planck/')) for k in modules), modules
             if target == 'module':
                 count = compare(replay(output), expected)
@@ -93,7 +94,8 @@ def main():
         older = project_build(TESTS / 'p6_space', folder / 'regions', 'wechat')
         assert older['status'] == 'built', older['issues']
         assert 'dist/navigation.js' in older['modules']
-        assert not any(k in older['modules'] for k in ('dist/navigation-agent.js','dist/navigation-path.js'))
+        assert not any(k in older['modules'] for k in ('dist/navigation-agent.js','dist/navigation-path.js',
+                                                      'dist/navigation-avoidance.js','dist/navigation-velocity.js'))
         print('PASS map-only mini-game excludes the agent and extended query modules')
 
 

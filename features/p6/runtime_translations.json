@@ -1,0 +1,21 @@
+{
+  "id": "runtime_translations",
+  "depends": [
+    "translation",
+    "local_messages"
+  ],
+  "types": {},
+  "members": {
+    "TranslationServer.add_translation": "runtime_translations",
+    "TranslationServer.remove_translation": "runtime_translations",
+    "TranslationServer.has_translation": "runtime_translations",
+    "TranslationServer.clear": "runtime_translations",
+    "TranslationServer.get_translation_object": "runtime_translations",
+    "TranslationServer.get_translations": "runtime_translations",
+    "TranslationServer.find_translations": "runtime_translations",
+    "TranslationServer.get_plural_rules": "runtime_translations"
+  },
+  "limits": [
+    "In-memory translations and imported project catalogs. Locale selection and plural lookup follow the game locale and fallback. No host file access."
+  ]
+}

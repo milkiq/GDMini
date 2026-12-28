@@ -20,6 +20,8 @@ declare const GDMINI_SPATIAL_ENVIRONMENT:boolean
 export type {GL} from './graphics-port.js'
 export const white=new Color(1,1,1,1)
 const uv=[0,0,1,1]
+const canvasFilters=[[],['filter_nearest'],[],['filter_nearest_mipmap'],['filter_linear_mipmap'],
+  ['filter_nearest_mipmap_anisotropic'],['filter_linear_mipmap_anisotropic']]
 const identity=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1])
 const channels=[[0,3,0],[1,3,1],[4,2,2],[5,2,3],[3,4,4],[2,4,11]] as const
 const noFog=Array(12).fill(0)
@@ -66,6 +68,8 @@ export interface Draw {
   texture?:Texture|null
   tint?:Color
   rect?:number[]
+  filter?:number
+  clip?:boolean
   bounds?:number[]
   opacity?:number
   lights?:number[]
@@ -314,6 +318,13 @@ export class Device {
     if(u._gdModel)gl.uniformMatrix4fv(u._gdModel,false,cmd.model)
     if(u._gdTint)gl.uniform4f(u._gdTint,paint.r,paint.g,paint.b,paint.a)
     if(u._gdUVRect)gl.uniform4fv(u._gdUVRect,cmd.rect??uv)
+    if(u._gdUVClip){
+      if(cmd.clip&&target&&cmd.rect){
+        const [x,y,w,h]=cmd.rect
+        const dx=Math.min(Math.abs(w),1/target.get_width())*.5,dy=Math.min(Math.abs(h),1/target.get_height())*.5
+        gl.uniform4f(u._gdUVClip,Math.min(x,x+w)+dx,Math.min(y,y+h)+dy,Math.max(x,x+w)-dx,Math.max(y,y+h)-dy)
+      }else gl.uniform4f(u._gdUVClip,1,1,0,0)
+    }
     if(u._gdRect)gl.uniform4fv(u._gdRect,cmd.bounds??uv)
     if(u._gdOpacity)gl.uniform1f(u._gdOpacity,cmd.opacity??1)
     if(u._gdInstanced)gl.uniform1i(u._gdInstanced,multi?1:0)
@@ -326,7 +337,7 @@ export class Device {
       gl.uniform1i(u._gdSkyMap,unit++)
     }
     if(u.TEXTURE){
-      this.texture(unit,target,!shader.canvas,[])
+      this.texture(unit,target,!shader.canvas,canvasFilters[cmd.filter??0]??canvasFilters[0])
       gl.uniform1i(u.TEXTURE,unit++)
     }
     for(const spec of shader.uniforms.values()){

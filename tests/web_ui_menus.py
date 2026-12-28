@@ -3,6 +3,7 @@ from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import argparse
+import json
 import subprocess
 from p5_shared import HOME, TESTS, build_payload, compare, compile_case, link, oracle, replay
 from source import Unsupported
@@ -251,6 +252,9 @@ def run(work,chrome):
     write(project)
     module,ir,raw,events=compile_case(project,work/'out')
     assert {'ui_tabs','ui_scroll','ui_option'} <= {f['id'] for f in ir['features']}
+    modules=json.loads((work/'out/report/modules.json').read_text('utf8'))
+    assert 'dist/ui-popup-list.js' in modules
+    assert not {'dist/ui-popup-menu.js','dist/ui-menu.js','dist/ui-tree.js','dist/ui-tree-item.js'} & modules.keys()
     expected=oracle(project,NATIVE)
     actual=replay(module,JS)
     compare(actual,expected,tolerance=1e-5)

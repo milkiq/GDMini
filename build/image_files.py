@@ -56,7 +56,7 @@ def jpeg_size(data):
 
 
 def texture(project,res,meta):
-    check(meta.get('repeat',0) in (0,1,2),'TEXTURE',res,'unsupported repeat mode')
+    check(meta.get('repeat',0) in (0,1,2,3),'TEXTURE',res,'unsupported repeat mode')
     generated=meta.get('generated')
     if generated is not None:
         check(isinstance(generated,dict) and generated.get('kind') in ('svg','webp','gradient','diffuse','noise','canvas'),

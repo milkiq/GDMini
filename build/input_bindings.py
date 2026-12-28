@@ -1,5 +1,21 @@
 """Godot 4.8 action bindings shared by the 2D and spatial profiles."""
-from source import check
+from source import check, settings
+
+SENSORS = ('accelerometer', 'gravity', 'gyroscope', 'magnetometer', 'device_orientation')
+SENSOR_METHODS = {access + name for access in ('get_', 'set_') for name in SENSORS}
+
+
+def sensor_usage(project, bindings, ir):
+    # Script setters work without hardware. Only a getter can need a live feed.
+    calls = {key.partition('@')[0] for key in bindings}
+    if not any('Input.' + method in calls for method in SENSOR_METHODS):
+        return False
+    devices = settings(project).get('input_devices', {})
+    feeds = [name for name in SENSORS if 'Input.get_' + name in calls
+             and devices.get('sensors/enable_' + name) != 'false']
+    if feeds:
+        ir['sensorFeeds'] = feeds
+    return True
 
 GAMEPAD_CALLS = {'get_joy_axis', 'get_joy_name', 'get_connected_joypads', 'is_joy_button_pressed', 'is_joy_known'}
 ACTION_READS = {'is_action_pressed', 'is_action_just_pressed', 'is_action_just_released',
@@ -103,6 +119,8 @@ def validate_touch_button(props, reg, where):
 
 
 def action_usage(reg, owner, method, args, where, extra):
+    if owner == 'Input' and method in SENSOR_METHODS:
+        return
     if owner == 'Input' and method == 'set_mouse_mode':
         return display_usage(method, args, where)
     if owner == 'Input' and method in ('is_physical_key_pressed', 'is_key_pressed', 'is_key_label_pressed', 'is_mouse_button_pressed'):
@@ -143,6 +161,25 @@ def action_usage(reg, owner, method, args, where, extra):
         reg.actions_used.add(key['value'])
 
 
+def validate_input_event(event, where):
+    kind = event.get('kind')
+    check(kind in ('key', 'mouse', 'pad', 'axis'), 'INPUT_EVENT', where, event.get('unsupported', 'unknown'))
+    if kind in ('axis', 'pad'):
+        check(event['device'] >= -1, 'INPUT_DEVICE', where, kind)
+        if kind == 'axis':
+            check(event['direction'] in (-1, 1) and 0 <= event['axis'] <= 5, 'INPUT_AXIS', where, str(event))
+        else:
+            check(0 <= event['button'] <= 16, 'INPUT_BUTTON', where, str(event))
+    elif kind == 'mouse':
+        check(1 <= event['button'] <= 9, 'INPUT_BUTTON', where, str(event['button']))
+    else:
+        code = event['physical'] or event['logical'] or event.get('label', 0)
+        check(event.get('location', 0) in (0, 1, 2) and
+              (32 <= code <= 126 or 4194305 <= code <= 4194366 or 4194433 <= code <= 4194447 or code == 4194370
+               or code == event.get('label') and 160 <= code <= 0x10ffff and not 0xd800 <= code <= 0xdfff),
+              'INPUT_KEY', where, str(code))
+
+
 def action_table(raw, selected):
     result = {}
     for name in raw.get('actionOrder', raw['actions']):
@@ -152,21 +189,6 @@ def action_table(raw, selected):
         where = 'project.godot/input/' + name
         check(0 <= spec['deadzone'] <= 1, 'INPUT_DEVICE', where, 'deadzone')
         for event in spec['events']:
-            kind = event.get('kind')
-            check(kind in ('key', 'mouse', 'pad', 'axis'), 'INPUT_EVENT', where, event.get('unsupported', 'unknown'))
-            if kind in ('axis', 'pad'):
-                check(event['device'] >= -1, 'INPUT_DEVICE', where, kind)
-                if kind == 'axis':
-                    check(event['direction'] in (-1, 1) and 0 <= event['axis'] <= 5, 'INPUT_AXIS', where, str(event))
-                else:
-                    check(0 <= event['button'] <= 16, 'INPUT_BUTTON', where, str(event))
-            elif kind == 'mouse':
-                check(1 <= event['button'] <= 9, 'INPUT_BUTTON', where, str(event['button']))
-            else:
-                code = event['physical'] or event['logical'] or event.get('label', 0)
-                check(event.get('location', 0) in (0, 1, 2) and
-                      (32 <= code <= 126 or 4194305 <= code <= 4194366 or 4194433 <= code <= 4194447 or code == 4194370
-                       or code == event.get('label') and 160 <= code <= 0x10ffff and not 0xd800 <= code <= 0xdfff),
-                      'INPUT_KEY', where, str(code))
+            validate_input_event(event, where)
         result[name] = spec
     return result

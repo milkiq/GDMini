@@ -310,11 +310,12 @@ export class CanvasEffects {
     }
     return this.#copy!
   }
-  #sample(unit:number,img:Image,filter:number,repeat:boolean,mips:boolean){
+  #sample(unit:number,img:Image,filter:number,repeat:boolean|'mirror',mips:boolean){
     const g=this.g
+    const mode=repeat==='mirror'?g.MIRRORED_REPEAT??0x8370:g.REPEAT
     if(!this.#gl2){
       const pot=isPot(img.w,img.h)
-      const wrap=repeat&&pot?g.REPEAT:g.CLAMP_TO_EDGE
+      const wrap=repeat&&pot?mode:g.CLAMP_TO_EDGE
       const useMips=mips&&pot
       g.activeTexture(g.TEXTURE0+unit)
       g.bindTexture(g.TEXTURE_2D,img.id)
@@ -325,8 +326,8 @@ export class CanvasEffects {
       g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_T,wrap)
       return
     }
-    const wrap=repeat?g.REPEAT:g.CLAMP_TO_EDGE
-    const key=filter*4+Number(repeat)*2+Number(mips)
+    const wrap=repeat?mode:g.CLAMP_TO_EDGE
+    const key=filter*8+(repeat==='mirror'?4:repeat?2:0)+Number(mips)
     let sampler=this.#samplers.get(key)
     if(!sampler){
       sampler=need(g.createSampler!())
@@ -378,7 +379,7 @@ export class CanvasEffects {
   }
   draw(e:CanvasEffect,w:number,h:number,m:Affine,dst:Box,src:Box,tint:Box,tex:Image,filter:number,
        snap:boolean,flip:boolean,load:(asset:Texture)=>Image,white:Image,flipped:(asset:Texture)=>boolean,view:Box,
-       geometry?:EffectGeometry,repeat=false){
+       geometry?:EffectGeometry,repeat:boolean|'mirror'=false){
     const g=this.g
     const cache=geometry?this.#meshPrograms:this.#cache
     let linked=cache.get(e.program)
@@ -408,7 +409,7 @@ export class CanvasEffects {
           const asset=value&&typeof value==='object'&&'asset' in value?value:null
           if(!s.screen)integer('gmOriginOf'+s.name,asset&&flipped(asset)?1:0)
           const img=s.screen?(e.groupScreen?tex:this.#screen(view,h,mips)):asset?load(asset):white
-          this.#sample(unit,img,s.filter?.startsWith('nearest')?g.NEAREST:g.LINEAR,!!s.repeat,mips)
+          this.#sample(unit,img,s.filter?.startsWith('nearest')?g.NEAREST:g.LINEAR,s.repeat??false,mips)
           g.uniform1i(l,unit)
         }else this.#set(l,s,value)
       }
@@ -417,6 +418,11 @@ export class CanvasEffects {
       g.drawArrays(g.TRIANGLES,0,geometry?.mesh.indices.length??6)
     }finally{
       if(this.#gl2)for(let i=0;i<=unit;i++)g.bindSampler!(i,null)
+      else if(repeat||unit)for(let i=0;i<=unit;i++){
+        g.activeTexture(g.TEXTURE0+i)
+        g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_S,g.CLAMP_TO_EDGE)
+        g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE)
+      }
       g.activeTexture(g.TEXTURE0)
     }
   }

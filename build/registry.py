@@ -8,6 +8,7 @@ DANGEROUS.update(('nativeGuiInput','managedRect','staticRectangles','gdmini_ui',
 DANGEROUS.update(('gdmini_panel_texture','gdmini_mask','gdmini_styleboxes'))
 DANGEROUS.add('gdmini_items')
 DANGEROUS.add('gdmini_playback')
+DANGEROUS.add('gdmini_tilemap')
 DANGEROUS.update(('_getAnimationParameter','_setAnimationParameter','_playAnimationCue','gdmini_tree'))
 def symbol(name,loc):
     check(isinstance(name,str) and name.isidentifier() and name not in DANGEROUS and not name.startswith('__'),'SYMBOL',loc,str(name))
@@ -101,7 +102,7 @@ class Registry:
                 native=builtin_api.get(name)
                 check(name not in self.builtins and native and native['hash']==signature and
                       native['is_static']==(name in static) and (not native['is_vararg'] or name in
-                        ('Callable.bind','Callable.call','Callable.call_deferred','Signal.emit')),'MANIFEST',mid,name)
+                        ('Callable.bind','Callable.call','Callable.call_deferred','Callable.rpc','Callable.rpc_id','Signal.emit')),'MANIFEST',mid,name)
                 self.builtins[name]=(mid,native)
             for name,signature in m.get('utilities',{}).items():
                 native=utilities.get(name)
@@ -127,7 +128,7 @@ class Registry:
                         sig=methods.get(name)
                         check(sig and sig['is_virtual']==(kind=='virtuals') and not sig['is_static'] and
                               (not sig['is_vararg'] or (owner,name) in (('Object','call_deferred'),('Object','emit_signal'),('GDScript','new'),
-                                  ('SceneTree','call_group'),('SceneTree','call_group_flags'))),
+                                  ('SceneTree','call_group'),('SceneTree','call_group_flags'),('Node','rpc'),('Node','rpc_id'))),
                               'MANIFEST',mid,owner+'.'+name)
                         self.methods[owner,name]=sig
                 for name in (c.get('properties','')+' '+c.get('readonly','')).split():
@@ -140,6 +141,8 @@ class Registry:
     def bind_project(self,raw,events):
         from p6_script_resources import validated_settings,verified_wrappers,resource_scope
         self.closed_program='scriptProfile' in raw
+        from member_info import queries
+        _,self.method_queries,self.user_signal_names=queries(events)
         self.default_properties=raw.get('nativeProperties',{})
         self.missing_settings=set(raw.get('missingResourceSettings',()))
         self.resource_settings=validated_settings(raw)
@@ -185,6 +188,13 @@ class Registry:
         self.node_types.update(e['target']['t'] for row in events for e in row['events']
             if e['op']=='write_call' and e.get('function_name')=='new'
             and e.get('base',{}).get('t')=='GDScriptNativeClass' and 't' in e.get('target',{}))
+        # A legacy type probe is not a source of TileMaps. Keep the old
+        # closed-scene proofs and dynamic method candidates unchanged unless
+        # this program can actually supply one, including via TileMap.new().
+        if 'TileMap' not in self.node_types and not any(
+                n.get('type')=='TileMap' for scene in raw.get('scenes',{}).values() for n in scene['nodes']):
+            if legacy:=self.classes.pop('TileMap',None):
+                for name in legacy[1]['methods'].split():self.methods.pop(('TileMap',name))
         # SceneTree owns the root Window; it is not a serialized scene node.
         # Its inherited Viewport API can be returned with a less specific type.
         if any(e.get('type') in ('Viewport','Window') or
@@ -325,6 +335,11 @@ class Registry:
     def member(self,owner,name,where):
         feature=self.member_modules.get(owner+'.'+name)
         if feature:self.feature(feature,where)
+    def check_popup_receiver(self,owner,name,receiver,where):
+        # ClassDB declares popup visibility and geometry on Window. Only
+        # embedded popups have a writable surface in the browser profile.
+        if owner=='Window' and self.member_modules.get('Window.'+name)=='ui_popup_menu':
+            check('Popup' in self.lineage(receiver),'RECEIVER',where,receiver+'.'+name,'embedded popup only')
     def receivers(self,owner,name,where,argc=None):
         """Prove the member against actual reachable scripts, never a JS prototype."""
         symbol(name,where)
@@ -433,11 +448,15 @@ class Registry:
             return self.global_names.get(ty,ty or 'Variant')
         for t in self.lineage(owner):
             if name in self.attributes[t]:
+                self.check_popup_receiver(t,name,owner,where)
                 self.use(t,where)
                 self.member(t,name,where)
                 if write:self.member(t,name+'=',where)
                 if t=='CanvasItem' and name in ('modulate','self_modulate'):self.feature('tint',where)
-                check(not write or name not in self.classes[t][1].get('readonly','').split(),'READ_ONLY',where,t+'.'+name)
+                if write and t=='Window' and name=='size' and 'Popup' in self.lineage(owner):
+                    self.feature('ui_popup_menu',where)
+                else:
+                    check(not write or name not in self.classes[t][1].get('readonly','').split(),'READ_ONLY',where,t+'.'+name)
                 spec=next(p for p in self.native[t]['properties'] if p['name']==name)
                 declared=spec['type']
                 getter=self.methods.get((t,spec.get('getter')))
@@ -458,6 +477,7 @@ class Registry:
             return script['signal_arity'][name]
         for t in self.lineage(owner):
             if name in self.signals[t]:
+                self.check_popup_receiver(t,name,owner,where)
                 self.use(t,where)
                 self.member(t,name,where)
                 if (t,name)==('Control','gui_input'):self.feature('touch',where)
@@ -527,6 +547,8 @@ class Registry:
             if name=='_notification':
                 check(self.accepts(path,name,1),'ARGC',path,name)
                 self.feature('notifications',path)
+                if 'CanvasItem' in self.lineage(info['base']):
+                    self.feature('canvas_notifications',path)
             prop=accessor(info,name,path)
             if prop:
                 check(self.signatures(path).get(name)==(1 if prop['mode']=='set' else 0),

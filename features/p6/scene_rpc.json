@@ -1,0 +1,15 @@
+{
+  "id":"scene_rpc",
+  "depends":["scene_multiplayer","variant_binary","viewports"],
+  "members":{
+    "Node.rpc":"scene_rpc",
+    "Node.rpc_id":"scene_rpc",
+    "Node.rpc_config":"scene_rpc",
+    "Node.get_node_rpc_config":"scene_rpc",
+    "Script.get_rpc_config":"scene_rpc",
+    "MultiplayerAPI.rpc":"scene_rpc"
+  },
+  "limits":[
+    "Only linked @rpc script methods and literal self.rpc_config declarations. A peer supplies numeric method IDs and data Variants only. Calls require an admitted peer, the same API subtree and matching method list."
+  ]
+}

@@ -6,14 +6,14 @@
       "abstract":true,
       "statics":"create_default_interface get_default_interface",
       "properties":"multiplayer_peer",
-      "methods":"has_multiplayer_peer get_multiplayer_peer set_multiplayer_peer get_unique_id is_server get_remote_sender_id poll get_peers object_configuration_add object_configuration_remove",
+      "methods":"has_multiplayer_peer get_multiplayer_peer set_multiplayer_peer get_unique_id is_server get_remote_sender_id poll get_peers object_configuration_add object_configuration_remove rpc",
       "signals":"peer_connected peer_disconnected connected_to_server connection_failed server_disconnected"
     },
     "SceneMultiplayer":{
       "constructible":true,
-      "properties":"root_path auth_callback auth_timeout refuse_new_connections server_relay",
+      "properties":"root_path auth_callback auth_timeout refuse_new_connections server_relay max_sync_packet_size max_delta_packet_size",
       "readonly":"allow_object_decoding",
-      "methods":"set_root_path get_root_path clear disconnect_peer get_authenticating_peers send_auth complete_auth set_auth_callback get_auth_callback set_auth_timeout get_auth_timeout set_refuse_new_connections is_refusing_new_connections is_object_decoding_allowed set_server_relay_enabled is_server_relay_enabled send_bytes",
+      "methods":"set_root_path get_root_path clear disconnect_peer get_authenticating_peers send_auth complete_auth set_auth_callback get_auth_callback set_auth_timeout get_auth_timeout set_refuse_new_connections is_refusing_new_connections is_object_decoding_allowed set_server_relay_enabled is_server_relay_enabled send_bytes set_max_sync_packet_size get_max_sync_packet_size set_max_delta_packet_size get_max_delta_packet_size",
       "signals":"peer_authenticating peer_authentication_failed peer_packet"
     }
   },
@@ -29,5 +29,5 @@
     "SceneTree.set_multiplayer_poll_enabled":"scene_multiplayer",
     "SceneTree.is_multiplayer_poll_enabled":"scene_multiplayer"
   },
-  "limits":["Offline peer, authentication, raw data and relay protocol only. Object decoding, arbitrary RPC dispatch and node replication are unavailable."]
+  "limits":["Offline peer, authentication, raw data and relay. Linked RPC and path-based property synchronization are separate features. Object decoding is always disabled."]
 }

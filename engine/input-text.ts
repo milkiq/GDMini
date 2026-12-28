@@ -1,3 +1,5 @@
+import {formatReal} from './number-text.js'
+
 // Names are Godot key identifiers. They describe the binding independent
 // of the DOM key string or the active input method's composed text.
 type KeyNames={byCode:Map<number,string>;byName:Map<string,number>}
@@ -63,6 +65,7 @@ export function mouseName(index:number){
   return ['Left Mouse Button','Right Mouse Button','Middle Mouse Button','Mouse Wheel Up','Mouse Wheel Down',
     'Mouse Wheel Left','Mouse Wheel Right','Mouse Thumb Button 1','Mouse Thumb Button 2'][index-1]??'Button #'+index
 }
+export function numberText(value:number){return Object.is(value,-0)?'-0.0':formatReal(value)}
 export function pointText(p:{x:number,y:number}){
   const n=(v:number)=>Number.isInteger(v)?v+'.0':String(+v.toPrecision(7))
   return '('+n(p.x)+', '+n(p.y)+')'

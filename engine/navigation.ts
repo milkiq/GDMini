@@ -1,26 +1,32 @@
 import {Vector2,Rect2,markPacked} from './value.js'
-import {objectRID,ridOwner} from './variants.js'
-import {Signal,alive} from './object.js'
+import {objectRID} from './variants.js'
+import {Signal,alive,watchDispose} from './object.js'
 import {Resource} from './resource.js'
-import {Node2D} from './canvas.js'
-import {entered,leaving,physicsSystems,type Node,type PhysicsSystem,SceneTree} from './tree.js'
+import {Node2D,observeTransform} from './canvas.js'
+import {entered,leaving,type Node,type SceneTree} from './tree.js'
 import {compose,inverse,transformPoint} from './affine.js'
 import type {Affine} from './ports.js'
-import {buildMap,closest,closestOwner,queryPath,type NavigationCells,type RegionGeometry} from './navigation-query.js'
+import {MapServer,NavRegion,bounds,cost,nodeMap,resolveMap,resolveRegion,runtime,type Handle,type Mesh,type MapDefaults} from './navigation-map.js'
+import {AvoidanceServer} from './navigation-avoidance.js'
+import {LinkServer} from './navigation-link.js'
+import {convexParts} from './polygon-partition.js'
 import {executePath,simplifyPath,type NavigationPathQueryParameters2D,type NavigationPathQueryResult2D} from './navigation-path.js'
 
 declare const GDMINI_NAVIGATION_PATH:boolean
+declare const GDMINI_NAVIGATION_AVOIDANCE:boolean
+declare const GDMINI_NAVIGATION_LINK:boolean
+declare const GDMINI_NAVIGATION_OUTLINES:boolean
+declare const GDMINI_TILEMAP:boolean
 
 type Pair=[number,number]
-type Mesh={vertices:Pair[];faces:number[][]}
 type Source=['circle'|'capsule'|'box'|'mesh'|'polygon',number|Pair|Pair[],Affine]
 type Bake={mesh:Mesh;sources:Source[];mask:number;geometry:number}
-type Data={mesh:Mesh;outlines:Pair[][];raster:number;margin:number;connect:boolean;bake?:Bake}
+type Data=MapDefaults&{mesh:Mesh;outlines:Pair[][];bake?:Bake;radius?:number;border?:number;polygonCell?:number}
 type Native=Record<string,new()=>Node>
-type Handle=object|null
-const geometry=Symbol('geometry'),revision=Symbol('revision'),baking=Symbol('baking')
-const rebake=Symbol('rebake'),notify=Symbol('navigation_polygon_changed')
+const submit=Symbol('submit'),baking=Symbol('baking'),rebake=Symbol('rebake')
 const vec=([x,y]:Pair)=>new Vector2(x,y)
+const pair=(p:Vector2):Pair=>[p.x,p.y]
+const copyMesh=(mesh:Mesh)=>({vertices:mesh.vertices.slice(),faces:mesh.faces.slice()})
 
 function validateSources(region:NavigationRegion2D,bake:Bake,types:Native){
   // Inspect only classes present in this game's native factory table.
@@ -47,7 +53,7 @@ function validateSources(region:NavigationRegion2D,bake:Bake,types:Native){
   function visit(n:Node){
     if(n instanceof Node2D){
       if(bake.geometry!==1&&native(n,'Polygon2D'))verify(n,'mesh',(n as Node2D&{polygon:Vector2[]}).polygon)
-      if(native(n,'TileMapLayer')){
+      if(native(n,'TileMapLayer')||((typeof GDMINI_TILEMAP==='undefined'||GDMINI_TILEMAP)&&native(n,'TileMap'))){
         const tiles=(n as Node2D&{tile_set?:{get_physics_layers_count():number}}).tile_set
         if(tiles?.get_physics_layers_count())throw mismatch()
       }
@@ -74,34 +80,106 @@ function validateSources(region:NavigationRegion2D,bake:Bake,types:Native){
 
 export class NavigationPolygon extends Resource {
   #mesh:Mesh
-  #data:Data
+  #outlines:Pair[][]
+  #data?:Data
   #types:Native
-  [revision]=0;
+  #edited=false
+  #cell=1
+  #border=0
+  #radius=10;
   [baking]=false;
-  constructor(data:Data={mesh:{vertices:[],faces:[]},outlines:[],raster:1,margin:1,connect:true},path='',types:Native={}){
+  constructor(data?:Data,path='',types:Native={}){
     super(path)
-    this.#data=data;this.#mesh=data.mesh;this.#types=types
+    this.#data=data;this.#types=types
+    this.#mesh=data?copyMesh(data.mesh):{vertices:[],faces:[]}
+    this.#outlines=data?.outlines.slice()??[]
+    this.#cell=data?.polygonCell??1;this.#border=data?.border??0;this.#radius=data?.radius??10
   }
+  override duplicate(_deep=false){
+    const copy=new NavigationPolygon(this.#data,'',this.#types)
+    copy.#mesh=copyMesh(this.#mesh);copy.#outlines=this.#outlines.slice();copy.#edited=this.#edited
+    copy.#cell=this.#cell;copy.#border=this.#border;copy.#radius=this.#radius
+    return copy
+  }
+  get cell_size(){return this.#cell}
+  set cell_size(value:number){this.#cell=Math.fround(value);this.#edited=true}
+  set_cell_size(value:number){this.cell_size=value}
+  get_cell_size(){return this.cell_size}
+  get agent_radius(){return this.#radius}
+  set agent_radius(value:number){if(value>=0){this.#radius=Math.fround(value);this.#edited=true}}
+  set_agent_radius(value:number){this.agent_radius=value}
+  get_agent_radius(){return this.agent_radius}
+  get border_size(){return this.#border}
+  set border_size(value:number){if(value>=0){this.#border=Math.fround(value);this.#edited=true}}
+  set_border_size(value:number){this.border_size=value}
+  get_border_size(){return this.border_size}
   get vertices(){return this.get_vertices()}
+  set vertices(points:Vector2[]){this.set_vertices(points)}
+  set_vertices(points:Vector2[]){this.#mesh.vertices=points.map(pair)}
   get_vertices(){return markPacked(this.#mesh.vertices.map(vec),35)}
+  get polygons(){return this.#mesh.faces.map(face=>markPacked(face.slice(),30))}
+  set polygons(faces:number[][]){this.#mesh.faces=faces.map(face=>face.slice())}
+  add_polygon(face:number[]){this.#mesh.faces.push(face.slice())}
   get_polygon_count(){return this.#mesh.faces.length}
-  get_polygon(i:number){
-    if(!this.#mesh.faces[i])throw RangeError('Navigation polygon index')
-    return markPacked(this.#mesh.faces[i].slice(),30)
+  get_polygon(i:number){return markPacked(this.#mesh.faces[i]?.slice()??[],30)}
+  clear_polygons(){this.#mesh.faces=[]}
+  clear(){this.#mesh={vertices:[],faces:[]}}
+  get outlines(){return this.#outlines.map(p=>markPacked(p.map(vec),35))}
+  set outlines(points:Vector2[][]){this.#outlines=points.map(o=>o.map(pair));this.#edited=true}
+  add_outline(points:Vector2[]){this.add_outline_at_index(points,this.#outlines.length)}
+  add_outline_at_index(points:Vector2[],index:number){
+    if(index<0||index>this.#outlines.length)throw RangeError('Navigation outline index')
+    this.#outlines.splice(index,0,points.map(pair));this.#edited=true
   }
-  get_outline_count(){return this.#data.outlines.length}
-  get_outline(i:number){
-    if(!this.#data.outlines[i])throw RangeError('Navigation outline index')
-    return markPacked(this.#data.outlines[i].map(vec),35)
+  get_outline_count(){return this.#outlines.length}
+  set_outline(index:number,points:Vector2[]){
+    if(!this.#outlines[index])throw RangeError('Navigation outline index')
+    this.#outlines[index]=points.map(pair);this.#edited=true
   }
-  [geometry](region:NavigationRegion2D,transform:Affine):RegionGeometry{
-    return {vertices:this.#mesh.vertices.map(p=>transformPoint(transform,vec(p))),rid:region.get_rid(),
-      faces:this.#mesh.faces,layers:region.enabled?region.navigation_layers:0,raster:this.#data.raster,
-      margin:this.#data.margin,connect:this.#data.connect&&region.use_edge_connections}
+  get_outline(i:number){return markPacked(this.#outlines[i]?.map(vec)??[],35)}
+  remove_outline(index:number){
+    if(!this.#outlines[index])throw RangeError('Navigation outline index')
+    this.#outlines.splice(index,1);this.#edited=true
+  }
+  clear_outlines(){this.#outlines=[];this.#edited=true}
+  make_polygons_from_outlines(){
+    if(typeof GDMINI_NAVIGATION_OUTLINES!=='undefined'&&!GDMINI_NAVIGATION_OUTLINES)
+      throw Error('Navigation outline partitioning not linked')
+    const points:Pair[]=[],faces:number[][]=[],indices=new Map<string,number>()
+    const input=this.#outlines.filter(o=>o.length>=3)
+    // A nested contour must not silently turn a non-walkable hole into a walkable face.
+    for(const contour of input){
+      const [x,y]=contour[0]
+      for(const other of input){
+        if(other===contour)continue
+        let inside=false
+        for(let i=0,j=other.length-1;i<other.length;j=i++){
+          const [a,b]=other[i],[c,d]=other[j]
+          if((b>y)!==(d>y)&&x<(c-a)*(y-b)/(d-b)+a)inside=!inside
+        }
+        if(inside)throw Error('Nested navigation outlines require a baked polygon')
+      }
+      const parts=convexParts(contour.map(vec))
+      if(!parts.length)throw Error('Invalid navigation outline')
+      for(const part of parts)faces.push(part.map(p=>{
+        const key=p.x+','+p.y
+        if(!indices.has(key)){indices.set(key,points.length);points.push(pair(p))}
+        return indices.get(key)!
+      }))
+    }
+    this.#mesh={vertices:points,faces}
+    this.emit_changed()
+  }
+  [submit](r:NavRegion){
+    // Server-assigned resources are read on the next region iteration. A
+    // later edit by itself does not invalidate an already synchronized mesh.
+    r.source=()=>this.#mesh
+    r.defaults=this.#data
+    r.dirty=true
   }
   [rebake](region:NavigationRegion2D,threaded:boolean){
-    const bake=this.#data.bake
-    if(!bake)throw Error('NavigationPolygon has no offline bake for this scene')
+    const bake=this.#data?.bake
+    if(!bake||this.#edited)throw Error('NavigationPolygon has no offline bake for this scene')
     if(this[baking])throw Error('NavigationPolygon bake already in progress')
     if(!region.is_inside_tree())throw Error('Cannot bake a detached region')
     validateSources(region,bake,this.#types)
@@ -110,83 +188,32 @@ export class NavigationPolygon extends Resource {
     const finish=()=>{
       this[baking]=false
       if(!region[alive]||!region.is_inside_tree()||tree!==region.get_tree()||region.navigation_polygon!==this)return
-      this.#mesh=bake.mesh;this[revision]++
+      this.#mesh=copyMesh(bake.mesh)
       // Godot's bake callback precedes the resource's changed notification.
       region.bake_finished.emit()
-      for(const peer of world(tree).regions)if(peer.navigation_polygon===this)peer[notify]()
+      this.emit_changed()
     }
     if(threaded)tree.defer(finish)
     else finish()
   }
 }
 
-type Snapshot={polygon:NavigationPolygon|null;revision:number;transform:Affine;enabled:boolean;layers:number;connect:boolean}
-const maps=new WeakMap<object,World>(),worlds=new WeakMap<SceneTree,World>()
-class World implements PhysicsSystem {
-  readonly whilePaused=true
-  readonly handle:object
-  readonly regions=new Set<NavigationRegion2D>()
-  readonly agents=new Set<object>()
-  iteration=0
-  cells:NavigationCells=[]
-  #snapshot=new Map<NavigationRegion2D,Snapshot>()
-  constructor(readonly tree:SceneTree){
-    this.handle=objectRID(tree)
-    maps.set(this.handle,this)
+const ServerBase=(typeof GDMINI_NAVIGATION_AVOIDANCE==='undefined'||GDMINI_NAVIGATION_AVOIDANCE?
+  AvoidanceServer:typeof GDMINI_NAVIGATION_LINK==='undefined'||GDMINI_NAVIGATION_LINK?
+    LinkServer:MapServer) as typeof AvoidanceServer
+export class NavigationServer2D extends ServerBase {
+  static forTree(tree:SceneTree):typeof NavigationServer2D{
+    const server=runtime(tree)
+    return class extends NavigationServer2D {static override get scope(){return server}}
   }
-  flushQueries(){}
-  step(){
-    let dirty=this.#snapshot.size!==this.regions.size
-    for(const region of this.regions){
-      const old=this.#snapshot.get(region),transform=region.globalMatrix(),polygon=region.navigation_polygon
-      if(!old||old.enabled!==region.enabled||old.polygon!==polygon||old.revision!==(polygon?.[revision]??0)||
-          old.layers!==region.navigation_layers||old.connect!==region.use_edge_connections||
-          !transform.every((v,i)=>v===old.transform[i])){dirty=true;break}
-    }
-    if(!dirty)return
-    const geometryList:RegionGeometry[]=[]
-    const next=new Map<NavigationRegion2D,Snapshot>()
-    for(const region of this.regions){
-      const transform=region.globalMatrix(),polygon=region.navigation_polygon
-      next.set(region,{polygon,transform,revision:polygon?.[revision]??0,enabled:region.enabled,
-        layers:region.navigation_layers,connect:region.use_edge_connections})
-      // 4.8 filters disabled owners during path search. The unfiltered
-      // map_get_closest_point still inspects their synchronized geometry.
-      if(polygon)geometryList.push(polygon[geometry](region,transform))
-    }
-    this.cells=buildMap(geometryList)
-    this.#snapshot=next
-    this.iteration=this.iteration===0xffffffff?1:this.iteration+1
-    if(!this.regions.size)this.tree[physicsSystems].delete(this)
-  }
-}
-function world(tree:SceneTree){
-  let map=worlds.get(tree)
-  if(!map){map=new World(tree);worlds.set(tree,map)}
-  return map
-}
-export function navigationAgents(tree:SceneTree){return world(tree).agents}
-function resolve(id:Handle,requireSync=true){
-  const owner=id&&ridOwner(id)
-  const map=id&&(maps.get(id)??(owner instanceof SceneTree?world(owner):null))
-  if(!map)throw TypeError('Invalid navigation RID')
-  if(requireSync&&!map.iteration)throw Error('Navigation map queried before first synchronization')
-  return map
-}
-
-export class NavigationServer2D {
-  private constructor(){}
-  static map_get_iteration_id(map:Handle){return resolve(map,false).iteration}
-  static map_get_closest_point(map:Handle,point:Vector2){return closest(resolve(map).cells,point)}
-  static map_get_closest_point_owner(map:Handle,point:Vector2){return closestOwner(resolve(map).cells,point)}
-  static map_get_regions(map:Handle){return Array.from(resolve(map,false).regions,r=>r.get_rid())}
-  static map_get_agents(map:Handle){return Array.from(resolve(map,false).agents)}
-  static map_get_path(map:Handle,origin:Vector2,destination:Vector2,optimize:boolean,layers=1){
-    return markPacked(queryPath(resolve(map).cells,origin,destination,optimize,layers),35)
+  static region_set_navigation_polygon(id:Handle,polygon:NavigationPolygon|null){
+    const r=resolveRegion(id)
+    if(polygon)polygon[submit](r)
+    else{r.source=undefined;r.defaults=undefined;r.dirty=true}
   }
   static query_path(q:NavigationPathQueryParameters2D,out:NavigationPathQueryResult2D,callback?:()=>void){
     if(typeof GDMINI_NAVIGATION_PATH==='undefined'||GDMINI_NAVIGATION_PATH){
-      executePath(resolve(q.map,false).cells,q,out)
+      executePath(resolveMap(q.map).cells,q,out)
       callback?.()
     }
   }
@@ -202,53 +229,91 @@ function bit(index:number){
 }
 
 export class NavigationRegion2D extends Node2D {
+  readonly #region=new NavRegion(objectRID(this))
   #polygon:NavigationPolygon|null=null
+  #override:Handle=null
   #layers=1
+  #enabled=true
+  #connect=true
+  #enter=0
+  #travel=1
   readonly navigation_polygon_changed=new Signal(this)
   readonly bake_finished=new Signal(this)
-  enabled=true
-  use_edge_connections=true;
-  [entered](){
-    const tree=this.get_tree(),map=world(tree)
-    map.regions.add(this)
-    tree[physicsSystems].add(map)
+  constructor(){
+    super()
+    observeTransform(this)
+    this.#region.options.ownerId=this.get_instance_id?.()??0
+    watchDispose(this,()=>{
+      this.#polygon?.changed.disconnect(this.#resubmit)
+      this.#region.queue(()=>this.#region.dispose())
+    })
   }
-  [leaving](){world(this.get_tree()).regions.delete(this)}
-  [notify](){this.navigation_polygon_changed.emit()}
-  get_rid(){return objectRID(this)}
+  override [entered](){
+    super[entered]()
+    const tree=this.get_tree(),map=nodeMap(tree,this.#override),r=this.#region
+    r.server=map.server
+    r.readTransform=()=>this.globalMatrix()
+    r.observe(true)
+    r.options.enabled=this.enabled
+    r.queue(()=>r.setMap(map))
+  }
+  override [leaving](){
+    this.#region.queue(()=>this.#region.setMap(null))
+    this.#region.readTransform=undefined
+    super[leaving]()
+  }
+  get_rid(){return this.#region.rid}
   get_region_rid(){return this.get_rid()}
   get_bounds(){
-    const vertices=this.#polygon?.get_vertices()
-    if(!vertices?.length)return new Rect2()
     const m=this.globalMatrix()
-    let x=Infinity,y=Infinity,right=-Infinity,bottom=-Infinity
-    for(const v of vertices){
-      const p=transformPoint(m,v)
-      x=Math.min(x,p.x);y=Math.min(y,p.y);right=Math.max(right,p.x);bottom=Math.max(bottom,p.y)
-    }
-    return new Rect2(new Vector2(x,y),new Vector2(right-x,bottom-y))
+    return bounds(this.#polygon?.get_vertices().map(p=>transformPoint(m,p))??[])
   }
-  get_navigation_map():Handle{return this.is_inside_tree()?world(this.get_tree()).handle:null}
+  get_navigation_map():Handle{return this.#override??(this.is_inside_tree()?objectRID(this.get_tree()):null)}
+  set_navigation_map(map:Handle){
+    if(this.#override===map)return
+    const dest=map?(this.is_inside_tree()?nodeMap(this.get_tree(),map):resolveMap(map)):null
+    this.#override=map
+    if(dest)this.#region.server=dest.server
+    this.#region.queue(()=>this.#region.setMap(dest))
+  }
+  #resubmit=()=>{
+    NavigationServer2D.region_set_navigation_polygon(this.get_rid(),this.#polygon)
+    this.navigation_polygon_changed.emit()
+  }
   get navigation_polygon(){return this.#polygon}
   set navigation_polygon(value:NavigationPolygon|null){
     if(value!==null&&!(value instanceof NavigationPolygon))throw TypeError('Expected NavigationPolygon')
+    this.#polygon?.changed.disconnect(this.#resubmit)
     this.#polygon=value
-    this[notify]()
+    value?.changed.connect(this.#resubmit)
+    this.#resubmit()
   }
   get_navigation_polygon(){return this.navigation_polygon}
   set_navigation_polygon(value:NavigationPolygon|null){this.navigation_polygon=value}
   get navigation_layers(){return this.#layers}
-  set navigation_layers(value:number){this.#layers=value>>>0}
+  set navigation_layers(value:number){this.#layers=value>>>0;this.#region.set('layers',this.#layers)}
   set_navigation_layers(v:number){this.navigation_layers=v}
   get_navigation_layers(){return this.navigation_layers}
   get_navigation_layer_value(layer:number){return !!(this.navigation_layers&bit(layer))}
   set_navigation_layer_value(layer:number,on:boolean){
     this.navigation_layers=on?this.navigation_layers|bit(layer):this.navigation_layers&~bit(layer)
   }
+  get enabled(){return this.#enabled}
+  set enabled(v:boolean){this.#enabled=v;this.#region.set('enabled',v)}
   set_enabled(v:boolean){this.enabled=v}
   is_enabled(){return this.enabled}
+  get use_edge_connections(){return this.#connect}
+  set use_edge_connections(v:boolean){this.#connect=v;this.#region.set('connect',v)}
   set_use_edge_connections(v:boolean){this.use_edge_connections=v}
   get_use_edge_connections(){return this.use_edge_connections}
+  get enter_cost(){return this.#enter}
+  set enter_cost(v:number){this.#enter=cost(v);this.#region.set('enterCost',this.#enter)}
+  set_enter_cost(v:number){this.enter_cost=v}
+  get_enter_cost(){return this.enter_cost}
+  get travel_cost(){return this.#travel}
+  set travel_cost(v:number){this.#travel=cost(v);this.#region.set('travelCost',this.#travel)}
+  set_travel_cost(v:number){this.travel_cost=v}
+  get_travel_cost(){return this.travel_cost}
   is_baking(){return !!this.#polygon?.[baking]}
   bake_navigation_polygon(onThread=true){
     if(!this.#polygon)throw Error('NavigationPolygon required for baking')

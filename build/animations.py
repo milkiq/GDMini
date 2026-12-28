@@ -136,7 +136,7 @@ def validate(path,spec,raw,reg):
     check(spec['dependencies']==sorted(deps),'ANIMATION_RESOURCE',path,'dependency list')
 
 
-def property_type(reg,owner,key,where,node=None):
+def property_type(reg,owner,key,where,node=None,catalog=None):
     parts=key.split(':')
     check(parts[0] and all(parts),'ANIMATION_PATH',where,key)
     if key.startswith('parameters/'):
@@ -145,11 +145,20 @@ def property_type(reg,owner,key,where,node=None):
             reg.feature('interactive_music',where)
             return 'StringName'
         field=key.split('/')
-        check('AnimationTree' in lineage and len(field)>=3 and all(field) and
-              field[-1] in ('add_amount','blend_amount','blend_position','scale') and
+        condition=len(field)>=3 and field[-2]=='conditions'
+        check('AnimationTree' in lineage and len(field)>=(2 if field[-1]=='blend_position' else 3) and all(field) and
+              (condition or field[-1] in ('add_amount','sub_amount','blend_amount','blend_position','scale','seek_request')) and
               all(p not in ('..','.','constructor','prototype') and not p.startswith('__') for p in field),
               'ANIMATION_PROPERTY',where,key)
-        return 'float'
+        if node and catalog:
+            from blend_tree import ROOTS,parameters
+            ref=dict(node['props']).get('tree_root')
+            if (isinstance(ref,dict) and ref.get('k') in ROOTS and isinstance(ref.get('path'),str) and
+                    catalog.get(ref['path'],{}).get('kind')==ref['k']):
+                ty=parameters(ref['path'],catalog).get(key)
+                check(ty in ('bool','float','Vector2'),'ANIMATION_PROPERTY',where,key)
+                return ty
+        return 'bool' if condition else 'float'
     ty=owner
     for i,part in enumerate(parts):
         if part.startswith('shader_parameter/'):
@@ -224,7 +233,7 @@ def bind(player,by_path,raw,reg):
                     owner='script:'+node['script'] if node.get('script') else node['type']
                     mode=track.get('kind','value')
                     if mode in ('value','bezier'):
-                        expected=property_type(reg,owner,channel,loc,node)
+                        expected=property_type(reg,owner,channel,loc,node,raw['catalog'])
                         check(all(_compatible(expected,t,reg) for t in track['kinds']),'ANIMATION_TYPE',loc,address,expected)
                     else:
                         check(':' not in address,'ANIMATION_PATH',loc,address)

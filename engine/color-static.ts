@@ -181,7 +181,7 @@ function cusp(a:number,b:number,k:Triple){
 
 // Intersect a constant-lightness ray with the sRGB gamut, then interpolate
 // smoothly between its neutral, intermediate and maximum chroma.
-function chroma(L:number,a:number,b:number,s:number){
+function chromaRange(L:number,a:number,b:number):Triple{
   const k:Triple=[add(mul(.3963377774,a),mul(.2158037573,b)),
     add(mul(-.1055613458,a),mul(-.0638541728,b)),add(mul(-.0894841775,a),mul(-1.291485548,b))]
   const tip=cusp(a,b,k)
@@ -205,6 +205,11 @@ function chroma(L:number,a:number,b:number,s:number){
   const mid=mul(mul(.9,scale),Math.sqrt(f(Math.sqrt(div(1,add(div(1,fourth(x)),div(1,fourth(y))))))))
   const p=mul(L,.4),q=mul(add(1,-L),.8)
   const base=f(Math.sqrt(div(1,add(div(1,mul(p,p)),div(1,mul(q,q))))))
+  return [base,mid,max]
+}
+
+function chroma(L:number,a:number,b:number,s:number){
+  const [base,mid,max]=chromaRange(L,a,b)
   const low=s<f(.8),width=add(1,-.8)
   const t=low?mul(1.25,s):div(add(s,-.8),width)
   const slope=low?mul(.8,base):div(mul(mul(mul(mul(width,mid),mid),1.25),1.25),base)
@@ -221,4 +226,25 @@ export function color_from_ok_hsl(h:number,s:number,l:number,alpha=1):Color{
   const C=chroma(L,a,b,s)
   const rgb=linear(L,mul(C,a),mul(C,b))
   return new Color(transfer(rgb[0]),transfer(rgb[1]),transfer(rgb[2]),alpha)
+}
+
+// Inverse used by the color picker. Each segment of the chroma curve above
+// has C - offset = t * slope / (1 - bend * t), so it can be inverted directly.
+export function linearToOkHsl({r,g,b}:Color){
+  const l=Math.cbrt(.4122214708*r+.5363325363*g+.0514459929*b)
+  const m=Math.cbrt(.2119034982*r+.6806995451*g+.1073969566*b)
+  const z=Math.cbrt(.0883024619*r+.2817188376*g+.6299787005*b)
+  const L=clip(.2104542553*l+.793617785*m-.0040720468*z)
+  const x=1.9779984951*l-2.428592205*m+.4505937099*z
+  const y=.0259040371*l+.7827717662*m-.808675766*z
+  const C=Math.hypot(x,y),t=1.206/1.03*L-.206
+  const light=clip((t+Math.sqrt(t*t+4*.03*1.206/1.03*L))/2)
+  if(C<1e-7||L<=0||L>=1)return {h:0,s:0,l:light}
+  const axisA=x/C,axisB=y/C
+  const [base,mid,max]=chromaRange(L,axisA,axisB)
+  const low=C<mid,delta=low?C:C-mid
+  const slope=low?.8*base:.2*mid*mid*1.25*1.25/base
+  const bend=1-slope/(low?mid:max-mid)
+  const s=delta/(slope+bend*delta)
+  return {h:(Math.atan2(axisB,axisA)/(2*Math.PI)+1)%1,s:clip(low?.8*s:.8+.2*s),l:light}
 }

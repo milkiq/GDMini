@@ -1,7 +1,7 @@
 import {GDObject} from './object.js'
 import {Resource} from './resource.js'
 import type {Texture} from './ports.js'
-import {Vector2i, Rect2i, Color} from './value.js'
+import {Vector2, Vector2i, Rect2i, Color} from './value.js'
 import {TileAnimation,type AnimationSpec} from './tile-animation.js'
 import {TileDetails,type CustomLayer,type TileMetadata,type TileTerrain} from './tile-details.js'
 import type {TileMapPattern} from './tile-pattern.js'
@@ -13,6 +13,13 @@ declare const GDMINI_TILE_METADATA:boolean
 export const H=4096,V=8192,T=16384
 export const none=new Vector2i(-1,-1)
 export function key(p:Vector2i){return p.x+','+p.y}
+// Both map APIs use the TileSet's grid, even a TileMap with zero layers.
+const f=Math.fround
+const grid=(value:number,pitch:number)=>Math.floor(f(f(value/pitch)+f(.00005)))
+export function cellAt(p:Vector2,s:Vector2i){return new Vector2i(grid(p.x,s.x),grid(p.y,s.y))}
+export function centre(p:Vector2i,s:Vector2i){
+  return new Vector2(f(f(p.x)+.5)*s.x,f(f(p.y)+.5)*s.y)
+}
 type Pair=readonly [number,number]
 type Rect=readonly [number,number,number,number,number] // x,y,w,h,physics layer index
 type Alternative=TileMetadata&{

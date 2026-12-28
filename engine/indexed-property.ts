@@ -1,3 +1,5 @@
+import {colorField,colorUpdate} from './color-math.js'
+import {collectionTag,typeNames} from './collection-tags.js'
 import {Color,Quaternion,Rect2,Rect2i,Vector2,Vector2i,Vector3,Vector3i,Vector4,Vector4i} from './value.js'
 
 // Only native game properties and fields recorded by the compiler participate.
@@ -13,7 +15,7 @@ function linked(owner:object,key:string){
 const native=/* @__PURE__ */ new Set([
   'name','process_mode','process_priority','process_physics_priority','visible','position','global_position',
   'rotation','rotation_degrees','global_rotation','scale','skew','transform','global_transform',
-  'modulate','self_modulate','z_index','visibility_layer','z_as_relative','light_mask','texture_filter',
+  'modulate','self_modulate','z_index','visibility_layer','z_as_relative','light_mask','texture_filter','texture_repeat','canvas_item_default_texture_repeat',
   'material','texture','texture_normal','texture_pressed','texture_hover','texture_disabled','texture_focused',
   'region_rect','region_enabled','flip_h','flip_v','offset','centered','hframes','vframes','frame','frame_coords',
   'sprite_frames','animation','speed_scale','autoplay','shape','size','radius','height','width','points','polygon',
@@ -50,7 +52,12 @@ function dictionary(v:unknown){
   if(v instanceof Map)return v
   if(v&&typeof v==='object'&&'entries' in v&&v.entries instanceof Map)return v.entries
 }
+function colorChannel(key:string):key is Parameters<typeof colorField>[1]{
+  return key==='h'||key==='s'||key==='v'||key==='r8'||key==='g8'||key==='b8'||key==='a8'
+}
 function read(owner:unknown,key:string,object:ObjectTest):unknown{
+  if(!key)return missingField
+  if(owner instanceof Color&&colorChannel(key))return colorField(owner,key)
   if(object(owner))return readField(owner,key)
   if(owner instanceof Rect2||owner instanceof Rect2i){
     if(key==='position'||key==='size'||key==='end')return owner[key]
@@ -59,7 +66,10 @@ function read(owner:unknown,key:string,object:ObjectTest):unknown{
   const entries=dictionary(owner)
   return entries?.has(key)?entries.get(key):missingField
 }
-function names(path:string){return (path.startsWith(':')?path.slice(1):path).split(':')}
+function names(path:string){
+  if(!path||path.includes('::'))return ['']
+  return path.slice(path.startsWith(':')?1:0,path.endsWith(':')?-1:undefined).split(':')
+}
 export function getIndexed(owner:object,path:string,object:ObjectTest){
   let current:unknown=owner
   for(const key of names(path)){
@@ -87,7 +97,18 @@ export function setIndexed(target:object,path:string,value:unknown,object:Object
     const key=parts[i]
     if(object(owner)&&(key==='resource_path'||key==='script'))return missingField
     const old=read(owner,key,object)
-    if(old===missingField)return missingField
+    if(old===missingField){
+      // set_named inserts the final StringName into a dictionary. It never
+      // synthesizes an intermediate object or bypasses a typed key contract.
+      if(!key||i+1!==parts.length||object(owner))return missingField
+      const map=dictionary(owner)
+      if(!map)return missingField
+      const [keyType,valueType]=typeNames(collectionTag(owner as object))
+      if(keyType&&keyType!=='Variant'&&keyType!=='String'&&keyType!=='StringName')return missingField
+      if(valueType&&valueType!=='Variant')return missingField
+      map.set(key,value)
+      return owner
+    }
     const next=i+1===parts.length?value:replace(old,i+1)
     if(next===missingField)return missingField
     if(object(owner)){
@@ -106,6 +127,7 @@ export function setIndexed(target:object,path:string,value:unknown,object:Object
       const size=key==='end'?new Vector2i(next.x-owner.position.x,next.y-owner.position.y):next
       return new Rect2i(owner.position,size)
     }
+    if(owner instanceof Color&&colorChannel(key)&&typeof next==='number')return colorUpdate(owner,key,next)
     if(components(owner)&&typeof next==='number')return component(owner as Value,key,next)
     return missingField
   }

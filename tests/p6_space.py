@@ -62,7 +62,7 @@ def rejected(raw, events):
         elif label == 'masked':
             props.append(['navigation_layers', -1])
         elif label == 'costs':
-            props.append(['travel_cost', 2])
+            props.append(['travel_cost', -1])
         elif label == 'dynamic-bake':
             garden['bakeError'] = 'group-based navigation source'
         elif label == 'unverified-crossing':

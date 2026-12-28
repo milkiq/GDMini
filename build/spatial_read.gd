@@ -92,7 +92,7 @@ func read_scene(packed):
                 if shapes.has(parent):
                     problem(loc,"CSG operands must be authored together in one scene")
                 for prop in item.props:
-                    if prop[0] in CSG_FIELDS or prop[0]=="use_collision":
+                    if prop[0] in CSG_FIELDS:
                         problem(loc,"instance override of baked CSG property "+prop[0])
             continue
         # Build only known native geometry. Never instantiate the PackedScene
@@ -105,7 +105,6 @@ func read_scene(packed):
             if key in CSG_FIELDS or key in CSG_POSE or key=="visible":
                 shape.set(key,prop)
                 authored[key]=true
-            if key=="use_collision" and prop:problem(loc,"static CSG collision requires an explicit physics shape")
         for key in CSG_FIELDS:
             if not authored.has(key) and key in shape:
                 item.props.append([key,value(shape.get(key),loc+"."+key)])
@@ -117,6 +116,11 @@ func read_scene(packed):
         else:
             roots.append(i)
         shapes[item.path]=shape
+    # An invalid path can reach native tessellation during _update_shape or
+    # get_aabb. Release the temporary trees before asking Godot for any mesh.
+    if not problems.is_empty():
+        for i in roots:shapes[nodes[i].path].free()
+        return
     for i in roots:
         var item=nodes[i]
         var shape=shapes[item.path]
@@ -126,7 +130,10 @@ func read_scene(packed):
         if mesh and mesh.get_surface_count()>0:
             ref=encode(self,mesh,path+"#"+item.path,path+"::@gdmini_csg_"+str(i))
         item.props.append(["gdmini_csg",ref])
-        shape.free()
+    for item in nodes:
+        if item.type in CSG_TYPES and shapes.has(item.path) and not shapes[item.path].is_root_shape():
+            item.props.append(["gdmini_csg_bounds",value(shapes[item.path].get_aabb(),path+"#"+item.path)])
+    for i in roots:shapes[nodes[i].path].free()
 
 func resource_codec(v):
     if v is MeshLibrary or v is Curve3D:
@@ -142,10 +149,8 @@ func resource_codec(v):
     return super.resource_codec(v)
 
 func custom_property(item,key,v,loc):
-    if key in ["data", "bake_navigation"] and effective_node_type(item,loc)=="GridMap":
-        if key=="bake_navigation":
-            if v:problem(loc,"GridMap navigation baking is not supported")
-        elif v is Dictionary and v.has("cells"):
+    if key=="data" and effective_node_type(item,loc)=="GridMap":
+        if v is Dictionary and v.has("cells"):
             var cells=PackedInt32Array(v.cells)
             if cells.size()%3:
                 problem(loc,"invalid GridMap cell data")
@@ -286,6 +291,8 @@ func encode(_reader, v, loc, generated_path=""):
             var row=[id,v.get_item_name(id),str(v.get_item_category(id)),v.get_item_mesh(id),
                 v.get_item_mesh_transform(id),v.get_item_mesh_cast_shadow(id),v.get_item_shapes(id),
                 v.get_item_preview(id),v.get_item_navigation_mesh_transform(id),v.get_item_navigation_layers(id)]
+            var navigation=v.get_item_navigation_mesh(id)
+            if navigation:row.append(navigation)
             spec.props.append(["gdmini_item",value(row,path+"#item/"+str(id))])
         return ref
     if v is Sky or v is ProceduralSkyMaterial or v is PanoramaSkyMaterial:
@@ -380,7 +387,8 @@ func encode(_reader, v, loc, generated_path=""):
             "PhysicsMaterial":["friction","rough","bounce","absorbent"],
             "BoxShape3D":["size"], "SphereShape3D":["radius"],
             "CapsuleShape3D":["radius","height"], "CylinderShape3D":["radius","height"],
-            "WorldBoundaryShape3D":["plane"], "ConvexPolygonShape3D":["points"]}
+            "WorldBoundaryShape3D":["plane"], "ConvexPolygonShape3D":["points"],
+            "ConcavePolygonShape3D":["data","backface_collision"]}
         if not fields.has(kind):
             problem(path,"unsupported spatial collision resource " + kind)
             return ref

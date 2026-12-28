@@ -27,7 +27,7 @@ const uniform=(v:Quad)=>v.every(n=>n===v[0])
 const side=(i:number)=>{if(!Number.isInteger(i)||i<0||i>3)throw RangeError('Expected a side or corner from 0 to 3');return i}
 const content=/* @__PURE__ */Symbol('style content')
 const margin=/* @__PURE__ */Symbol('default margin')
-const paint=/* @__PURE__ */Symbol('style paint')
+export const paint=/* @__PURE__ */Symbol('style paint')
 
 export abstract class StyleBox extends Resource {
   readonly [content]:Values
@@ -162,10 +162,10 @@ function builtin(kind:string,name:string):StyleBox|undefined{
   const gray=(v:number,a:number):Quad=>[v,v,v,a]
   const flat=(fill:Quad,content:Quad=all(4),radius=3,detail=5,extra:StyleSpec={})=>
     new StyleBoxFlat('',{fill,content,corners:all(radius),detail,...extra})
-  const focus=name==='focus'&&['Button','CheckBox','CheckButton','OptionButton','LineEdit','TextEdit','Label',
+  const focus=name==='focus'&&['Button','ColorPickerButton','CheckBox','CheckButton','OptionButton','MenuButton','Tree','LineEdit','TextEdit','Label',
     'RichTextLabel','ItemList','ScrollContainer'].includes(kind)
     ||name==='scroll_focus'&&(kind==='HScrollBar'||kind==='VScrollBar')
-    ||kind==='ItemList'&&(name==='cursor'||name==='cursor_unfocused')
+    ||(kind==='ItemList'||kind==='Tree')&&(name==='cursor'||name==='cursor_unfocused')
   if(focus){
     const scroll=kind==='ScrollContainer'
     return flat(gray(1,.75),all(4),3,5,{center:false,widths:all(2),expand:all(scroll?4:2),edge:scroll?gray(1,.75):undefined})
@@ -174,15 +174,16 @@ function builtin(kind:string,name:string):StyleBox|undefined{
     if(kind==='Panel'||kind==='PanelContainer'||kind==='TabContainer')return flat(gray(.1,.6),all(0))
     if(kind==='ScrollContainer')return new StyleBoxEmpty()
     if(kind==='ItemList')return flat(gray(.1,.6))
+    if(kind==='Tree')return flat(gray(.1,.6),[4,4,4,5])
   }
   if(name==='normal'&&(kind==='Label'||kind==='RichTextLabel'))
     return new StyleBoxEmpty('',{content:all(kind==='Label'?-1:0)})
   if(['normal','disabled','hover','pressed','hover_pressed'].includes(name)){
     if(kind==='CheckBox'||kind==='CheckButton')
       return new StyleBoxEmpty('',{content:kind==='CheckBox'?all(4):[6,4,6,4]})
-    if(name!=='hover_pressed'&&(kind==='Button'||kind==='OptionButton')){
+    if(name!=='hover_pressed'&&(kind==='Button'||kind==='ColorPickerButton'||kind==='OptionButton'||kind==='MenuButton')){
       const shade=name==='hover'?.225:name==='pressed'?0:.1
-      return flat(gray(shade,name==='disabled'?.3:.6),kind==='Button'?all(4):[8,4,8,4])
+      return flat(gray(shade,name==='disabled'?.3:.6),kind==='OptionButton'?[8,4,8,4]:all(4))
     }
   }
   if((kind==='LineEdit'||kind==='TextEdit')&&(name==='normal'||name==='read_only')){

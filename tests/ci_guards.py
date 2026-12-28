@@ -13,11 +13,63 @@ from zipfile import ZipFile
 import ci_plugin
 import ci_recorder
 import verify
+import web_suite
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'compat'))
 import p5_inputs
 import p6_ci
 from source import HOME, PIN, Unsupported, read, save, sha
+
+
+class WebSuiteGuards(unittest.TestCase):
+    def test_windows_do_not_overlap_or_block_other_work(self):
+        selected = {'a': ('a',), 'b': ('b',), 'w': ('w', '--native-window'), 'v': ('v', '--native-window')}
+        batches = []
+
+        def submit(_run, _out, name, _cmd, _suffix):
+            from concurrent.futures import Future
+            f = Future()
+            f.set_result(name)
+            return f
+
+        def finish(running, return_when):
+            batch = [f.result() for f in running]
+            self.assertLessEqual(len(batch), 2)
+            self.assertLessEqual(len(set(batch) & {'w', 'v'}), 1)
+            batches.append(batch)
+            return {next(iter(running))}, set()
+
+        with patch.object(web_suite.ThreadPoolExecutor, 'submit', side_effect=submit), \
+                patch.object(web_suite, 'wait', side_effect=finish), redirect_stdout(StringIO()):
+            self.assertEqual(sorted(web_suite.execute(selected, 2, self.root)), sorted(selected))
+            self.assertEqual(batches[0], ['w', 'a'])
+            self.assertEqual(list(web_suite.execute(selected, 1, self.root)), list(selected))
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+
+    def test_retry_keeps_passes_and_preserves_the_original_report(self):
+        argv = ['web_suite.py', '--only', 'inventory', '--only', 'web_input', '--out', str(self.root)]
+        calls = []
+
+        def run(_out, name, command, suffix):
+            calls.append(name)
+            status = 'fail' if name == 'web_input' and not suffix else 'pass'
+            return dict(name=name, status=status, seconds=1, log=name+suffix+'.log', skips=[]), []
+
+        with patch.object(web_suite, 'run_case', side_effect=run), redirect_stdout(StringIO()):
+            with patch.object(sys, 'argv', argv):
+                self.assertEqual(web_suite.main(), 1)
+            original = (self.root / 'summary.json').read_bytes()
+            with patch.object(sys, 'argv', [*argv, '--retry-failed']):
+                self.assertEqual(web_suite.main(), 0)
+                self.assertEqual(web_suite.main(), 0)
+        self.assertEqual(calls, ['inventory', 'web_input', 'web_input'])
+        report = read(self.root / 'summary.json')
+        self.assertEqual((report['passed'], report['failed'], report['retried']), (2, 0, ['web_input']))
+        self.assertEqual((self.root / report['previous']).read_bytes(), original)
 
 
 class CompatibilityGuards(unittest.TestCase):

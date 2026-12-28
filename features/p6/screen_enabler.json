@@ -1,0 +1,9 @@
+{
+  "id":"screen_enabler",
+  "depends":["screen_notifier","scene_timers"],
+  "types":{"VisibleOnScreenEnabler2D":{
+    "constructible":true,
+    "properties":"enable_mode enable_node_path",
+    "methods":"get_enable_mode set_enable_mode get_enable_node_path set_enable_node_path"
+  }}
+}

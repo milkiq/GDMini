@@ -170,7 +170,7 @@ def validate_node(node, raw, parent, reg):
                 if isinstance(scale, dict) and scale.get('k') == 'Vector2':
                     x, y = map(abs, scale['v'])
                     check(x > 0 and abs(x - y) <= 1e-5 * x, 'SHAPE_SCALE', loc, 'uniform circle or capsule scale required')
-    elif kind == 'TileMapLayer':
+    elif kind in ('TileMapLayer', 'TileMap'):
         tiles = props.get('tile_set')
         if isinstance(tiles, dict) and raw.get('catalog', {}).get(tiles.get('path'), {}).get('physics'):
             reg.feature('physics', loc)

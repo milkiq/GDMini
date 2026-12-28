@@ -1,5 +1,9 @@
 import {GDObject, Signal, alive, dispose, callableValid, methodCallable, trackCallable, callableReceiver,signalConnections,nameCallable,signalOwner} from '../object.js'
 import {gdStart,recordBound} from '../async.js'
+import {registerMemberInfo} from '../member-info.js'
+declare const GDMINI_DECLARED_SIGNALS:boolean
+declare const GDMINI_METHOD_COUNTS:boolean
+declare const GDMINI_SIGNAL_LIST:boolean
 import {Node,childrenOf} from '../tree.js'
 import {Timer} from '../timer.js'
 import {Engine} from '../engine-state.js'
@@ -8,10 +12,18 @@ import {SceneChangeTree} from '../scene-change.js'
 import {Tween,Tweener,TweenSystem} from '../tween.js'
 import {RandomStream} from '../random.js'
 import {TranslationServer} from '../translation.js'
+import {Translation} from '../translation-data.js'
 import {HTTPClient,HTTPRequest,WebSocketPeer} from '../network.js'
 import {WebSocketMultiplayerPeer} from '../websocket-multiplayer.js'
 import {OfflineMultiplayerPeer} from '../multiplayer-peer.js'
 import {SceneMultiplayer,MultiplayerAPI} from '../scene-multiplayer.js'
+import {MultiplayerSpawner} from '../multiplayer-spawner.js'
+import {ResourcePreloader} from '../resource-preloader.js'
+import {MultiplayerSynchronizer,SceneReplicationConfig} from '../multiplayer-synchronizer.js'
+declare const GDMINI_SCENE_RPC:boolean
+declare const GDMINI_SCENE_REPLICATION:boolean
+declare const GDMINI_SCENE_SPAWN:boolean
+declare const GDMINI_RESOURCE_PRELOADER:boolean
 import {WebRTCPeerConnection} from '../webrtc.js'
 import {WebRTCMultiplayerPeer} from '../webrtc-multiplayer.js'
 import {PackageRequests} from '../packages.js'
@@ -22,11 +34,29 @@ import {transformPoint,inverse} from '../affine.js'
 import {Viewport2D,ViewportMapping} from '../viewport.js'
 import {InputEvent,InputEventScreenDrag,InputEventScreenTouch,InputEventMouseButton,InputEventMouseMotion,
   InputEventWithModifiers,InputEventKey,InputEventJoypadMotion,InputEventJoypadButton,InputEventAction,
-  InputEventMouse,InputEventFromWindow,
+  InputEventMouse,InputEventFromWindow,InputEventShortcut,InputEventGesture,InputEventPanGesture,InputEventMagnifyGesture,
   type GameInputEvent,type PointerEvent2D} from '../ports.js'
 import {ActionState,InputMap} from '../actions.js'
+import {Shortcut} from '../shortcut.js'
+declare const GDMINI_SHORTCUT:boolean
+declare const GDMINI_GESTURE_INPUT:boolean
 import type {World,SpatialHost,ProjectData,Program,ScriptInfo} from './contracts.js'
 import {CanvasNode,layout} from './canvas.js'
+import {AtlasTexture} from './atlas.js'
+import {Sprite2D,Sprite3D} from './sprite-sheets.js'
+import {AnimatedSprite2D,AnimatedSprite3D,SpatialSpriteFrames,loadFrames} from './sprite-animation.js'
+import {RemoteTransform3D} from './remote-3d.js'
+import {SpatialRemoteTransform2D} from './remote-2d.js'
+import {VisibleOnScreenNotifier3D,finishSpatialVisibility} from './screen-notifier.js'
+import {VisibleOnScreenEnabler3D} from './screen-enabler.js'
+declare const GDMINI_SPATIAL_SCREEN:boolean
+declare const GDMINI_SPATIAL_SCREEN_ENABLER:boolean
+declare const GDMINI_SPATIAL_REMOTE_3D:boolean
+declare const GDMINI_SPATIAL_REMOTE_2D:boolean
+declare const GDMINI_INTERPOLATION:boolean
+declare const GDMINI_SPATIAL_SHEETS:boolean
+declare const GDMINI_SPATIAL_FRAMES:boolean
+declare const GDMINI_SPATIAL_ATLAS:boolean
 import {registerGroupMembers} from '../group-actions.js'
 import {beforeDelete} from '../tree.js'
 import {duplicateRoot} from '../deep-copy.js'
@@ -69,8 +99,11 @@ import {makeRig} from './skeleton.js'
 import {ShapeMesh,morphInstance} from './morph.js'
 import {makeParticles} from './particles.js'
 import {makeGrid} from './grid-map.js'
+import {NavigationMesh} from './navigation-mesh.js'
+import {NavigationServer3D,makeNavigation} from './navigation.js'
 import {makePath,correctPosture} from './path.js'
 import {BakedCSG} from './csg.js'
+import {CollisionCSG} from './csg-collision.js'
 import {makeRamp} from './ramps.js'
 import {makeSky} from './sky.js'
 import {HDRTexture} from './hdr.js'
@@ -86,13 +119,18 @@ declare const GDMINI_SPATIAL_ASTAR_3D:boolean
 declare const GDMINI_SPATIAL_ASTAR_2D:boolean
 declare const GDMINI_SPATIAL_ASTAR_GRID:boolean
 declare const GDMINI_TRANSLATION:boolean
+declare const GDMINI_TRANSLATION_DATA:boolean
 declare const GDMINI_SPATIAL_ANIMATION:boolean
 declare const GDMINI_SPATIAL_SKIN:boolean
 declare const GDMINI_SPATIAL_MORPH:boolean
 declare const GDMINI_SPATIAL_PARTICLES:boolean
 declare const GDMINI_SPATIAL_GRID:boolean
+declare const GDMINI_SPATIAL_NAV_MESH:boolean
+declare const GDMINI_SPATIAL_NAVIGATION:boolean
 declare const GDMINI_SPATIAL_PATH:boolean
 declare const GDMINI_SPATIAL_CSG:boolean
+declare const GDMINI_SPATIAL_CSG_RUNTIME:boolean
+declare const GDMINI_SPATIAL_CSG_COLLISION:boolean
 declare const GDMINI_SPATIAL_RAMPS:boolean
 declare const GDMINI_SPATIAL_SKY:boolean
 declare const GDMINI_SPATIAL_ENVIRONMENT:boolean
@@ -139,6 +177,7 @@ class Script extends ResourceParent {
   get resource_path(){return this.$meta.path}
   get_global_name(){return this.$meta.name??''}
   get_instance_base_type(){return this.$meta.base}
+  get_rpc_config(){return new Dictionary()}
   get_base_script():Script|null{return this.$meta.parent===undefined?null:this.$runtime.scripts[this.$meta.parent]}
   is_tool(){return this.$meta.tool??false}
   is_abstract(){return this.$meta.abstract??false}
@@ -185,12 +224,14 @@ export class SpatialGame implements World {
   readonly viewport:Viewport2D
   readonly scripts:Script[]
   readonly globals:Record<string,any>
-  callableMethods?:Record<string,(fn:any)=>any>
+  callableMethods?:Record<string,(fn:any,...args:any[])=>any>
+  sceneHooks?:Map<Script,(proto:object,wrap:(entries:Map<unknown,unknown>)=>Dictionary)=>void>
   signalMethods?:Record<string,(signal:any)=>any>
   textMethods?:Record<string,(s:string,...args:any[])=>any>
   collectionMethods?:Record<string,(v:object,...args:any[])=>any>
   readonly services:Services
   readonly physics?:PhysicsWorld
+  declare readonly navigation?:NavigationServer3D
   readonly random:RandomStream
   readonly root:SpatialWindow
   readonly methods:Function[]
@@ -230,6 +271,7 @@ export class SpatialGame implements World {
     if(typeof GDMINI_AUDIO==='undefined'||GDMINI_AUDIO||typeof GDMINI_SPATIAL_AUDIO_SERVER==='undefined'||GDMINI_SPATIAL_AUDIO_SERVER)
       audioTypes()
     this.tree=new GameTree(cfg.fps,{viewport:this.viewport,audio,
+      physicsInterpolation:(typeof GDMINI_INTERPOLATION==='undefined'||GDMINI_INTERPOLATION)&&!!cfg.physics_interpolation,
       audioServer:typeof GDMINI_SPATIAL_AUDIO_SERVER==='undefined'||GDMINI_SPATIAL_AUDIO_SERVER?
         new AudioServer(cfg.audio_buses,audio):undefined,
       tweens:typeof GDMINI_TWEEN==='undefined'||GDMINI_TWEEN?new TweenSystem():undefined,
@@ -240,6 +282,7 @@ export class SpatialGame implements World {
       input:typeof GDMINI_ACTIONS==='undefined'||GDMINI_ACTIONS?new ActionState(new InputMap(project.actions,host.platformFeatures)):undefined,
       emulateMouseFromTouch:cfg.emulate_mouse_from_touch!==false,emulateTouchFromMouse:!!cfg.emulate_touch_from_mouse})
     this.viewport.guiInput=event=>this.gui(event)
+    if(typeof GDMINI_GESTURE_INPUT==='undefined'||GDMINI_GESTURE_INPUT)this.viewport.guiGesture=event=>this.gui(event)
     if((typeof GDMINI_ACTIONS==='undefined'||GDMINI_ACTIONS)&&cfg.ignore_joypad_on_unfocused_application)
       (this.tree.input as ActionState).ignore_joypad_on_unfocused_application=true
     this.tree.input.vibration=ms=>host.vibrate?.(ms)
@@ -249,6 +292,8 @@ export class SpatialGame implements World {
     this.services=new Services(this)
     this.globals=this.services.globals
     if(typeof GDMINI_SPATIAL_PHYSICS==='undefined'||GDMINI_SPATIAL_PHYSICS)this.physics=new PhysicsWorld(this)
+    if(typeof GDMINI_SPATIAL_NAVIGATION==='undefined'||GDMINI_SPATIAL_NAVIGATION)
+      this.globals.NavigationServer3D=this.navigation=new NavigationServer3D(this,this.random)
     const loader=this.globals.ResourceLoader
     loader.get_cached_ref=(path:string)=>loader.has_cached(path)?this.cache.get(project.aliases[path]??path)??null:null
     loader.has_cached=(path:string)=>this.cache.has(project.aliases[path]??path)&&(!this.requests||this.requests.ready(path))
@@ -327,6 +372,7 @@ export class SpatialGame implements World {
     this.globals.RenderingServer.frame_pre_draw.emit()
     draw?.(this)
     if(draw)this.tree.services.timing?.recordDraw?.()
+    if(typeof GDMINI_SPATIAL_SCREEN==='undefined'||GDMINI_SPATIAL_SCREEN)finishSpatialVisibility(this.tree)
     this.globals.RenderingServer.frame_post_draw.emit()
     if(typeof GDMINI_PACKAGES==='undefined'||GDMINI_PACKAGES)
       this.host.packages?.endFrame(draw?this.project.prefetch:undefined)
@@ -336,6 +382,25 @@ export class SpatialGame implements World {
   tr(key:string,context=''){return this.translation?.translate(key,context)??key}
   private derives(kind:string,type:string){return kind===type||!!this.project.lineage[kind]?.includes(type)}
   makeNative(type:string):Instance{
+    if((typeof GDMINI_SPATIAL_REMOTE_3D==='undefined'||GDMINI_SPATIAL_REMOTE_3D)&&type==='RemoteTransform3D')
+      return new RemoteTransform3D(this,type)
+    if((typeof GDMINI_SPATIAL_REMOTE_2D==='undefined'||GDMINI_SPATIAL_REMOTE_2D)&&type==='RemoteTransform2D')
+      return new SpatialRemoteTransform2D(this,type)
+    if((typeof GDMINI_SPATIAL_SCREEN==='undefined'||GDMINI_SPATIAL_SCREEN)&&type==='VisibleOnScreenNotifier3D')
+      return new VisibleOnScreenNotifier3D(this,type)
+    if((typeof GDMINI_SPATIAL_SCREEN_ENABLER==='undefined'||GDMINI_SPATIAL_SCREEN_ENABLER)&&type==='VisibleOnScreenEnabler3D')
+      return new VisibleOnScreenEnabler3D(this,type)
+    if((typeof GDMINI_SPATIAL_ATLAS==='undefined'||GDMINI_SPATIAL_ATLAS)&&type==='AtlasTexture')
+      return new AtlasTexture(this)
+    if(typeof GDMINI_SPATIAL_SHEETS==='undefined'||GDMINI_SPATIAL_SHEETS){
+      if(type==='Sprite3D')return new Sprite3D(this,type)
+      if(type==='Sprite2D')return new Sprite2D(this,type)
+    }
+    if(typeof GDMINI_SPATIAL_FRAMES==='undefined'||GDMINI_SPATIAL_FRAMES){
+      if(type==='AnimatedSprite3D')return new AnimatedSprite3D(this,type)
+      if(type==='AnimatedSprite2D')return new AnimatedSprite2D(this,type)
+      if(type==='SpriteFrames')return new SpatialSpriteFrames(this)
+    }
     if(typeof GDMINI_SPATIAL_AUDIO_3D==='undefined'||GDMINI_SPATIAL_AUDIO_3D){
       if(type==='AudioStreamPlayer3D')return new AudioStreamPlayer3D(this,type)
       if(type==='AudioListener3D')return new AudioListener3D(this,type)
@@ -355,17 +420,27 @@ export class SpatialGame implements World {
       return new SpatialGrid()
     if(typeof GDMINI_ACTIONS==='undefined'||GDMINI_ACTIONS){
       const map=(this.tree.input as ActionState).map
+      if(typeof GDMINI_SHORTCUT==='undefined'||GDMINI_SHORTCUT){
+        if(type==='Shortcut')return new Shortcut()
+        if(type==='InputEventShortcut')return map.attach(new InputEventShortcut())
+      }
       if(type==='InputEventKey')return map.attach(new InputEventKey())
       if(type==='InputEventMouseButton')return map.attach(new InputEventMouseButton())
       if(type==='InputEventMouseMotion')return map.attach(new InputEventMouseMotion())
       if(type==='InputEventScreenTouch')return map.attach(new InputEventScreenTouch())
       if(type==='InputEventScreenDrag')return map.attach(new InputEventScreenDrag())
+      if(typeof GDMINI_GESTURE_INPUT==='undefined'||GDMINI_GESTURE_INPUT){
+        if(type==='InputEventPanGesture')return map.attach(new InputEventPanGesture())
+        if(type==='InputEventMagnifyGesture')return map.attach(new InputEventMagnifyGesture())
+      }
       if(type==='InputEventAction')return map.attach(new InputEventAction())
       if(type==='InputEventJoypadMotion')return map.attach(new InputEventJoypadMotion())
       if(type==='InputEventJoypadButton')return map.attach(new InputEventJoypadButton())
     }
     if((typeof GDMINI_SPATIAL_TIMER==='undefined'||GDMINI_SPATIAL_TIMER)&&type==='Timer')
       return Object.assign(new Timer(),{$kind:type})
+    if((typeof GDMINI_TRANSLATION_DATA==='undefined'||GDMINI_TRANSLATION_DATA)&&type==='Translation')
+      return new Translation()
     if((typeof GDMINI_CONFIG_FILE==='undefined'||GDMINI_CONFIG_FILE)&&type==='ConfigFile')
       return new ConfigFile(this.services.userFiles,map=>new Dictionary([...map].flat()))
     if((typeof GDMINI_ZIP_READER==='undefined'||GDMINI_ZIP_READER)&&type==='ZIPReader')
@@ -384,6 +459,15 @@ export class SpatialGame implements World {
       return new OfflineMultiplayerPeer()
     if((typeof GDMINI_SCENE_MULTIPLAYER==='undefined'||GDMINI_SCENE_MULTIPLAYER)&&type==='SceneMultiplayer')
       return new SceneMultiplayer()
+    if((typeof GDMINI_RESOURCE_PRELOADER==='undefined'||GDMINI_RESOURCE_PRELOADER)&&type==='ResourcePreloader')
+      return new ResourcePreloader()
+    if((typeof GDMINI_SCENE_SPAWN==='undefined'||GDMINI_SCENE_SPAWN)&&type==='MultiplayerSpawner')
+      return new MultiplayerSpawner(path=>this.globals.ResourceLoader.exists(path,'PackedScene')?
+        this.load(path).instantiate():null,map=>new Dictionary([...map].flat()))
+    if(typeof GDMINI_SCENE_REPLICATION==='undefined'||GDMINI_SCENE_REPLICATION){
+      if(type==='SceneReplicationConfig')return new SceneReplicationConfig()
+      if(type==='MultiplayerSynchronizer')return new MultiplayerSynchronizer(map=>new Dictionary([...map].flat()))
+    }
     if((typeof GDMINI_WEBRTC==='undefined'||GDMINI_WEBRTC)&&type==='WebRTCPeerConnection')
       return new WebRTCPeerConnection(this.host.network,map=>new Dictionary([...map].flat()))
     if((typeof GDMINI_WEBRTC_MULTIPLAYER==='undefined'||GDMINI_WEBRTC_MULTIPLAYER)&&type==='WebRTCMultiplayerPeer')
@@ -406,7 +490,7 @@ export class SpatialGame implements World {
       case 'Camera3D':return new Camera3D(this,type)
       case 'DirectionalLight3D':case 'OmniLight3D':case 'SpotLight3D':return new Light3D(this,type)
       case 'Node3D':case 'Marker3D':return new Node3D(this,type)
-      case 'MeshInstance3D':case 'MultiMeshInstance3D':case 'Sprite3D':case 'Label3D':case 'Trail3D':
+      case 'MeshInstance3D':case 'MultiMeshInstance3D':case 'Label3D':case 'Trail3D':
         return new Geometry3D(this,type)
       case 'Node':case 'WorldEnvironment':case 'CanvasLayer':{
         const n=new SpatialNode(this,type)
@@ -426,7 +510,7 @@ export class SpatialGame implements World {
       case 'StyleBoxTexture':case 'StyleBoxFlat':case 'StyleBoxEmpty':return new Style(this,type)
       case 'Theme':return new Theme(this,type)
       case 'FontFile':return new Font(this,type)
-      case 'AtlasTexture':case 'Texture2D':case 'ViewportTexture':case 'ImageTexture':return new Texture(this,type)
+      case 'Texture2D':case 'ViewportTexture':case 'ImageTexture':return new Texture(this,type)
       case 'RandomNumberGenerator':return new RandomGenerator(this,type)
       case 'JSON':
         if(typeof GDMINI_JSON==='undefined'||GDMINI_JSON)
@@ -440,8 +524,11 @@ export class SpatialGame implements World {
           return new SurfaceTool(this,type)
         if((typeof GDMINI_SPATIAL_INSTANCING==='undefined'||GDMINI_SPATIAL_INSTANCING)&&type==='MultiMesh')
           return new MultiMesh(this,type)
-        if((typeof GDMINI_SPATIAL_CSG==='undefined'||GDMINI_SPATIAL_CSG)&&type.startsWith('CSG'))
+        if((typeof GDMINI_SPATIAL_CSG==='undefined'||GDMINI_SPATIAL_CSG)&&type.startsWith('CSG')){
+          if(typeof GDMINI_SPATIAL_CSG_COLLISION==='undefined'||GDMINI_SPATIAL_CSG_COLLISION)
+            return new CollisionCSG(this,type)
           return new BakedCSG(this,type)
+        }
         if(typeof GDMINI_SPATIAL_PATH==='undefined'||GDMINI_SPATIAL_PATH){
           const path=makePath(this,type)
           if(path)return path
@@ -449,6 +536,12 @@ export class SpatialGame implements World {
         if(typeof GDMINI_SPATIAL_GRID==='undefined'||GDMINI_SPATIAL_GRID){
           const grid=makeGrid(this,type)
           if(grid)return grid
+        }
+        if((typeof GDMINI_SPATIAL_NAV_MESH==='undefined'||GDMINI_SPATIAL_NAV_MESH)&&type==='NavigationMesh')
+          return new NavigationMesh(this)
+        if(typeof GDMINI_SPATIAL_NAVIGATION==='undefined'||GDMINI_SPATIAL_NAVIGATION){
+          const nav=makeNavigation(this,type)
+          if(nav)return nav
         }
         if(typeof GDMINI_SPATIAL_PARTICLES==='undefined'||GDMINI_SPATIAL_PARTICLES){
           const particles=makeParticles(this,type)
@@ -499,6 +592,8 @@ export class SpatialGame implements World {
       if(typeof GDMINI_GROUP_ACTIONS==='undefined'||GDMINI_GROUP_ACTIONS)
         registerGroupMembers(p,script.$chain.flatMap(row=>Object.keys(row.methods)),script.$chain.flatMap(row=>row.fields))
       p.get_script=()=>script
+      if(typeof GDMINI_SCENE_RPC==='undefined'||GDMINI_SCENE_RPC)
+        this.sceneHooks?.get(script)?.(p,map=>new Dictionary([...map].flat()))
       proto=p;table.set(native,p)
     }
     Object.setPrototypeOf(target,proto!)
@@ -558,6 +653,11 @@ export class SpatialGame implements World {
     }
     const spec=this.project.catalog[key]
     if(!spec)return null
+    if((typeof GDMINI_SPATIAL_FRAMES==='undefined'||GDMINI_SPATIAL_FRAMES)&&spec.kind==='SpriteFrames'){
+      const frames=loadFrames(this,key,spec.animations)
+      this.cache.set(key,frames)
+      return frames
+    }
     if((typeof GDMINI_AUDIO==='undefined'||GDMINI_AUDIO||typeof GDMINI_SPATIAL_AUDIO_SERVER==='undefined'||GDMINI_SPATIAL_AUDIO_SERVER)
         &&spec.kind.startsWith('Audio')){
       const stream=soundResource(this,spec.kind,this.random,key,spec)
@@ -565,7 +665,8 @@ export class SpatialGame implements World {
       this.cache.set(key,stream)
       return stream
     }
-    const obj=spec.script?this.load(spec.script).new():this.makeNative(spec.kind)
+    const obj=(typeof GDMINI_SCENE_REPLICATION==='undefined'||GDMINI_SCENE_REPLICATION)&&spec.kind==='SceneReplicationConfig'?
+      new SceneReplicationConfig(key,spec.replication):spec.script?this.load(spec.script).new():this.makeNative(spec.kind)
     this.cache.set(key,obj)
     try{
       obj.resource_path=key
@@ -612,6 +713,8 @@ export class SpatialGame implements World {
         if(item.owner)node.owner=nodes.get(item.owner)
       }
     }
+    if(typeof GDMINI_SPATIAL_CSG_RUNTIME==='undefined'||GDMINI_SPATIAL_CSG_RUNTIME)
+      for(const node of nodes.values())node.$csg?.seal()
     for(const edge of spec.connections)nodes.get(edge.from)![edge.signal].connect(
       methodCallable(nodes.get(edge.to)!,edge.method),(edge.flags??0)&15)
     const root=nodes.get('.')! as SpatialNode
@@ -639,6 +742,15 @@ export class SpatialGame implements World {
     if(typeof GDMINI_ACTIONS==='undefined'||GDMINI_ACTIONS){
       if(type==='InputEventAction')return v instanceof InputEventAction
       if(type==='InputEventWithModifiers')return v instanceof InputEventWithModifiers
+      if(typeof GDMINI_GESTURE_INPUT==='undefined'||GDMINI_GESTURE_INPUT){
+        if(type==='InputEventGesture')return v instanceof InputEventGesture
+        if(type==='InputEventPanGesture')return v instanceof InputEventPanGesture
+        if(type==='InputEventMagnifyGesture')return v instanceof InputEventMagnifyGesture
+      }
+      if(typeof GDMINI_SHORTCUT==='undefined'||GDMINI_SHORTCUT){
+        if(type==='Shortcut')return v instanceof Shortcut
+        if(type==='InputEventShortcut')return v instanceof InputEventShortcut
+      }
       if(type==='InputEventKey')return v instanceof InputEventKey
       if(type==='InputEventJoypadButton')return v instanceof InputEventJoypadButton
       if(type==='InputEventJoypadMotion')return v instanceof InputEventJoypadMotion
@@ -767,7 +879,7 @@ export class SpatialGame implements World {
       typeof obj==='function'?this.callableMethods?.[name]:
       obj==null?this.callableMethods?.[name]??this.signalMethods?.[name]:undefined
     if(inspect){
-      const value=inspect(obj)
+      const value=name==='rpc'||name==='rpc_id'?inspect(obj,...args):inspect(obj)
       if(name==='get_object_id'&&value){
         const target=obj instanceof Signal?obj[signalOwner]():callableReceiver(obj)
         if(target?.[alive])this.globals.$ids.set(value,target)
@@ -820,8 +932,15 @@ export class SpatialGame implements World {
       if(name==='get_signal_connection_list'||name==='get_incoming_connections')
         return (name==='get_incoming_connections'?obj.get_incoming_connections():obj.get_signal_connection_list(args[0]))
           .map(row=>new Dictionary([...row].flat()))
-      if(name==='get_signal_list')return Object.keys(obj).filter(k=>(obj as any)[k] instanceof Signal)
-        .map(key=>new Dictionary(['name',key]))
+      if((typeof GDMINI_DECLARED_SIGNALS==='undefined'||GDMINI_DECLARED_SIGNALS||
+          typeof GDMINI_METHOD_COUNTS==='undefined'||GDMINI_METHOD_COUNTS)&&this.project.memberInfo&&
+          (name==='get_signal_list'||name==='has_signal'||name==='add_user_signal'||name==='get_method_argument_count')){
+        const key=this.scriptOf.get(obj)?.resource_path??obj.get_class()
+        const fields=this.project.memberInfo[key]
+        if(fields)registerMemberInfo(obj,fields)
+      }
+      if((typeof GDMINI_SIGNAL_LIST==='undefined'||GDMINI_SIGNAL_LIST)&&name==='get_signal_list')
+        return obj.get_signal_list(entries=>new Dictionary([...entries].flat()))
       if((typeof GDMINI_DEEP_COPY==='undefined'||GDMINI_DEEP_COPY)&&obj instanceof DataObject&&
           (name==='duplicate_deep'||name==='duplicate'&&args[0]&&this.scriptOf.has(obj)))
         return duplicateRoot(obj,name==='duplicate'?1:args[0])
@@ -841,12 +960,13 @@ export class SpatialGame implements World {
   inputLocal(node:SpatialNode,p:Vector2){
     return node instanceof CanvasNode?transformPoint(inverse(node.get_global_transform().affine),p):p
   }
-  private gui(e:PointerEvent2D){
+  private gui(e:PointerEvent2D|InputEventGesture){
+    const gesture=(typeof GDMINI_GESTURE_INPUT==='undefined'||GDMINI_GESTURE_INPUT)&&e instanceof InputEventGesture
     const down=e instanceof InputEventMouseButton||e instanceof InputEventScreenTouch
-    const id=e.index
-    let hit=this.capture.get(id)
+    const id='index' in e?e.index:0
+    let hit=gesture?undefined:this.capture.get(id)
     if(hit&&!hit.is_inside_tree()){this.capture.delete(id);hit=undefined}
-    if(down&&e.pressed){
+    if(gesture||down&&e.pressed){
       const found:{node:CanvasNode,layer:number,z:number}[]=[]
       const visit=(n:Node,layer:number,z:number)=>{
         if(n instanceof SpatialNode&&!n.visible)return
@@ -860,13 +980,21 @@ export class SpatialGame implements World {
       }
       visit(this.root,0,0)
       hit=found.sort((a,b)=>a.layer-b.layer||a.z-b.z).pop()?.node
-      if(hit)this.capture.set(id,hit)
+      if(hit&&!gesture)this.capture.set(id,hit)
     }
     if(!hit)return false
     if(down&&!e.pressed)this.capture.delete(id)
     for(let n:CanvasNode|null=hit;n;n=n.get_parent_control()){
       if(n.mouse_filter===2)continue
       const local=n.make_input_local(e)
+      if((typeof GDMINI_GESTURE_INPUT==='undefined'||GDMINI_GESTURE_INPUT)&&gesture){
+        n.gui_input.emit(local)
+        if(!n.is_inside_tree()||this.viewport.is_input_handled())return true
+        n._gui_input?.(local)
+        if(!n.is_inside_tree()||this.viewport.is_input_handled())return true
+        if(n.top_level)break
+        continue
+      }
       n._gui_input?.(local);n.gui_input.emit(local)
       if(n.button_down&&e instanceof InputEventMouseButton&&e.button_index===1&&!n.disabled){
         if(e.pressed){n.$pressed=true;n.button_down.emit()}

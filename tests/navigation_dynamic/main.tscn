@@ -1,0 +1,18 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="script"]
+
+[node name="Root" type="Node2D"]
+script = ExtResource("script")
+
+[node name="Runner" type="Node2D" parent="."]
+position = Vector2(5, 10)
+
+[node name="Agent" type="NavigationAgent2D" parent="Runner"]
+path_desired_distance = 1.0
+target_desired_distance = 1.0
+avoidance_enabled = true
+
+[node name="Obstacle" type="NavigationObstacle2D" parent="."]
+position = Vector2(45, 10)
+radius = 10.0

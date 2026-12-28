@@ -258,7 +258,8 @@ export class Theme extends Resource {
 }
 
 const bases:Record<string,string>={
-  CheckButton:'Button',CheckBox:'Button',OptionButton:'Button',Button:'BaseButton',TextureButton:'BaseButton',
+  ColorPicker:'VBoxContainer',ColorPickerButton:'Button',
+  CheckButton:'Button',CheckBox:'Button',OptionButton:'Button',MenuButton:'Button',Button:'BaseButton',TextureButton:'BaseButton',
   HBoxContainer:'BoxContainer',VBoxContainer:'BoxContainer',HFlowContainer:'FlowContainer',VFlowContainer:'FlowContainer',
   HSlider:'Slider',VSlider:'Slider',HScrollBar:'ScrollBar',VScrollBar:'ScrollBar',HSeparator:'Separator',VSeparator:'Separator',
   ProgressBar:'Range',TextureProgressBar:'Range',Slider:'Range',ScrollBar:'Range'

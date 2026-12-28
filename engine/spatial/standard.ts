@@ -66,9 +66,10 @@ export function standard(m:Material|null,sprite:boolean,shaded:boolean){
     vert+=`mat4 face=MAIN_CAM_INV_VIEW_MATRIX;
       face[3]=MODEL_MATRIX[3];
       ${m.billboard_mode===2?`
-        face[1]=vec4(0.0,1.0,0.0,0.0);
-        face[2]=vec4(normalize(vec3(face[2].x,0.0,face[2].z)),0.0);
-        face[0]=vec4(cross(face[1].xyz,face[2].xyz),0.0);`:''}
+        vec3 up_axis=vec3(0.0,1.0,0.0);
+        face[0]=vec4(normalize(cross(up_axis,MAIN_CAM_INV_VIEW_MATRIX[2].xyz)),0.0);
+        face[1]=vec4(up_axis,0.0);
+        face[2]=vec4(normalize(cross(MAIN_CAM_INV_VIEW_MATRIX[0].xyz,up_axis)),0.0);`:''}
       ${particles?`float c=cos(INSTANCE_CUSTOM.x),s=sin(INSTANCE_CUSTOM.x);
         vec4 x=face[0],y=face[1];face[0]=c*x+s*y;face[1]=c*y-s*x;`:''}
       ${m.billboard_keep_scale||particles?'for(int i=0;i<3;i++)face[i]*=length(MODEL_MATRIX[i].xyz);':''}

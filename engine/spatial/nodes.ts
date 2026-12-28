@@ -1,12 +1,21 @@
-import {Node,beforeReady,entered,leaving,reparentPose} from '../tree.js'
+import {Node,beforeReady,entered,leaving,reparentPose,viewportInput} from '../tree.js'
 import {Signal,translator,matchesClass} from '../object.js'
 import {Color,Quaternion,Rect2,Vector2,Vector2i,Vector3} from '../value.js'
 import type {GameInputEvent} from '../ports.js'
 import {AABB,Basis,one,rad,times,Transform3D,CameraProjection,minus,up,normalized} from './math.js'
 import {accessors} from './accessors.js'
+import {spatialNotifying,spatialPoseChanged,type SpatialNotifications} from './remote-events.js'
 import type {World} from './contracts.js'
 declare const GDMINI_TRANSLATION:boolean
 declare const GDMINI_WINDOW_INPUT:boolean
+declare const GDMINI_SPATIAL_NAVIGATION:boolean
+declare const GDMINI_SPATIAL_REMOTE_3D:boolean
+
+function world3d(world:World){
+  if(typeof GDMINI_SPATIAL_NAVIGATION==='undefined'||GDMINI_SPATIAL_NAVIGATION)
+    return world.physics??world.navigation?.$world3d??null
+  return world.physics??null
+}
 
 export class SpatialNode extends Node {
   [key:string]:any
@@ -56,7 +65,7 @@ export class SpatialWindow extends SpatialNode {
   #canvasMask=0xffffffff
   get canvas_cull_mask(){return this.#canvasMask}
   set canvas_cull_mask(value:number){this.#canvasMask=value>>>0}
-  find_world_3d(){return this.$world.physics??null}
+  find_world_3d(){return world3d(this.$world)}
   readonly size_changed=new Signal(this)
   readonly focus_entered=new Signal(this)
   readonly focus_exited=new Signal(this)
@@ -95,6 +104,12 @@ export class SpatialWindow extends SpatialNode {
   has_focus(){return this.$world.viewport.display?.windowState?.focused??true}
   can_draw(){return this.$world.viewport.display?.windowState?.visible??true}
   get_mouse_position(){return this.$world.viewport.mousePosition}
+  push_input(event:GameInputEvent,in_local_coords=false){
+    if((typeof GDMINI_WINDOW_INPUT==='undefined'||GDMINI_WINDOW_INPUT)&&this.is_inside_tree()){
+      const view=this.$world.viewport
+      this.get_tree()[viewportInput](in_local_coords?event:view.localInput(event),view)
+    }
+  }
   get size(){return this.$size??this.$world.viewport.size}
   set size(v:Vector2){this.$size=v;this.size_changed.emit()}
   get_visible_rect(){return new Rect2(new Vector2(),this.size)}
@@ -113,14 +128,17 @@ export class SpatialWindow extends SpatialNode {
   }
 }
 
-export class Node3D extends SpatialNode {
-  get_world_3d(){return this.is_inside_tree()?this.$world.physics??null:null}
+class PlainPose3D extends SpatialNode {top_level=false}
+const Pose3DBase=(typeof GDMINI_SPATIAL_REMOTE_3D==='undefined'||GDMINI_SPATIAL_REMOTE_3D?
+  /* @__PURE__ */spatialNotifying(SpatialNode,44,n=>(n as Node3D).get_parent_node_3d()):PlainPose3D
+) as typeof SpatialNode & (new(...args:any[])=>SpatialNotifications)
+export class Node3D extends Pose3DBase {
+  get_world_3d(){return this.is_inside_tree()?world3d(this.$world):null}
   private $pose=new Transform3D()
   private $rotation=new Vector3()
   private $orientation=new Basis()
   private $order=2
   private $scale=one
-  top_level=false
   get rotation_order(){return this.$order}
   set rotation_order(order:number){
     this.$rotation=this.$orientation.get_euler(order)
@@ -131,16 +149,22 @@ export class Node3D extends SpatialNode {
     return n instanceof Node3D?n:null
   }
   get position(){return this.$pose.origin}
-  set position(value:Vector3){this.$pose=new Transform3D(this.basis,value)}
+  set position(value:Vector3){
+    this.$pose=new Transform3D(this.basis,value)
+    if(typeof GDMINI_SPATIAL_REMOTE_3D==='undefined'||GDMINI_SPATIAL_REMOTE_3D)spatialPoseChanged(this,44)
+  }
   get basis(){return this.$pose.basis}
-  set basis(value:Basis){
-    this.$pose=new Transform3D(value,this.position)
+  set basis(value:Basis){this.transform=new Transform3D(value,this.position)}
+  get transform(){return this.$pose}
+  set transform(pose:Transform3D){
+    // Publish the origin and basis together. A local observer may read both.
+    this.$pose=pose
+    const value=pose.basis
     this.$scale=value.get_scale()
     this.$rotation=value.get_euler(this.rotation_order)
     this.$orientation=Basis.from_euler(this.$rotation,this.rotation_order)
+    if(typeof GDMINI_SPATIAL_REMOTE_3D==='undefined'||GDMINI_SPATIAL_REMOTE_3D)spatialPoseChanged(this,44)
   }
-  get transform(){return this.$pose}
-  set transform(value:Transform3D){this.position=value.origin;this.basis=value.basis}
   get rotation(){return this.$rotation}
   set rotation(v:Vector3){
     this.$rotation=v
@@ -160,6 +184,7 @@ export class Node3D extends SpatialNode {
   private $recompose(){
     const b=this.$orientation.compose(Basis.from_scale(this.scale))
     this.$pose=new Transform3D(b,this.position)
+    if(typeof GDMINI_SPATIAL_REMOTE_3D==='undefined'||GDMINI_SPATIAL_REMOTE_3D)spatialPoseChanged(this,44)
   }
   get global_transform():Transform3D{
     const parent=this.top_level?null:this.get_parent_node_3d()
@@ -293,7 +318,7 @@ export class Camera3D extends Node3D {
 
 accessors(Camera3D,'fov size near far projection frustum_offset h_offset v_offset doppler_tracking keep_aspect:get_keep_aspect_mode:set_keep_aspect_mode')
 
-class Visual3D extends Node3D {
+export class Visual3D extends Node3D {
   layers=1
   sorting_offset=0
   set_layer_mask(mask:number){this.layers=mask}
@@ -314,7 +339,8 @@ export class Geometry3D extends Visual3D {
   visibility_range_begin=0
   visibility_range_end=0
   pixel_size=.01
-  texture:any=null
+  get texture(){return this.$texture??null}
+  set texture(value:any){this.$texture=value}
   modulate=new Color(1,1,1)
   offset=new Vector2()
   centered=true

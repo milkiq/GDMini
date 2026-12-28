@@ -1,23 +1,63 @@
-import {Node2D} from './canvas.js'
-import {entered,leaving,nodeViewport,internalActive,internalStep,interpolation,samplePose} from './tree.js'
+import {Node2D,observeTransform} from './canvas.js'
+import {canvasViewport,entered,leaving,nodeViewport,internalActive,internalStep,interpolation,samplePose,type Node} from './tree.js'
+import {alive} from './object.js'
 import {Vector2} from './value.js'
-import type {Viewport2D} from './viewport.js'
+import {heldCamera,type Viewport2D} from './viewport.js'
 import type {Affine} from './ports.js'
 import {identity,inverse,local,transformPoint,interpolateAffine,mixAngle} from './affine.js'
+import {scrollParallax} from './parallax-scroll.js'
+import {CameraFollow,alignedTarget,dragChanged,followTarget} from './camera-follow.js'
+declare const GDMINI_PARALLAX:boolean
+declare const GDMINI_CAMERA_FOLLOW:boolean
+declare const GDMINI_CAMERA_VIEWPORT:boolean
 
 // Camera selection belongs to the viewport, including when a scene is replaced.
 const cameras=new WeakMap<Viewport2D,Set<Camera2D>>()
-function nextCamera(v:Viewport2D){
-  v.camera=null
-  for(const camera of cameras.get(v)??[]){
-    if(camera.enabled){camera.make_current();break}
-  }
-}
 function limited(origin:number,extent:number,min:number,max:number){
   return min>max-extent?(min+max-extent)/2:Math.min(Math.max(origin,min),max-extent)
 }
 
-export class Camera2D extends Node2D {
+const FollowNode=(typeof GDMINI_CAMERA_FOLLOW==='undefined'||GDMINI_CAMERA_FOLLOW?CameraFollow:Node2D) as typeof CameraFollow
+type CameraViewport=Node&{readonly [canvasViewport]:Viewport2D}
+const viewportChanged=/* @__PURE__ */Symbol('cameraViewportChanged')
+class ViewportCamera extends FollowNode {
+  #custom:CameraViewport|null=null
+  declare [viewportChanged]?:(view:Viewport2D)=>void
+  get custom_viewport():CameraViewport|null{return this.#custom}
+  set custom_viewport(node:Node|null){
+    if(!node||node===this.#custom)return
+    this.#custom=canvasViewport in node?node as CameraViewport:null
+    if(this.is_inside_tree()){
+      const view=this.#custom?.[canvasViewport]??nodeViewport(this)
+      if(view)this[viewportChanged]?.(view)
+    }
+  }
+  set_custom_viewport(node:Node|null){this.custom_viewport=node}
+  get_custom_viewport(){return this.#custom}
+}
+const CameraBase=(typeof GDMINI_CAMERA_VIEWPORT==='undefined'||GDMINI_CAMERA_VIEWPORT?ViewportCamera:FollowNode) as typeof ViewportCamera
+export class Camera2D extends CameraBase {
+  constructor(){
+    super()
+    observeTransform(this)
+    if(typeof GDMINI_CAMERA_FOLLOW==='undefined'||GDMINI_CAMERA_FOLLOW)this[dragChanged]=()=>this.#refresh()
+    if(typeof GDMINI_CAMERA_VIEWPORT==='undefined'||GDMINI_CAMERA_VIEWPORT)this[viewportChanged]=next=>{
+      const old=this.#viewport
+      if(!old||old===next)return
+      cameras.get(old)?.delete(this)
+      if(old.camera===this){
+        // Godot keeps the previous viewport's camera reference and last
+        // canvas pose until another camera takes ownership of that view.
+        const matrix=this.#view
+        old.camera={viewMatrix:()=>matrix,force_update_scroll(){},[heldCamera]:()=>this[alive]?this:null}
+      }
+      this.#register(next)
+      if(next.activeCamera===this){
+        this.#view=next.canvasTransform
+        next.camera=this
+      }
+    }
+  }
   #center=new Vector2()
   #view:Affine=identity
   #current:Affine=identity
@@ -122,26 +162,45 @@ export class Camera2D extends Node2D {
   }
   get enabled(){return this.#enabled}
   set enabled(value:boolean){
+    if(this.#enabled===value)return
     this.#enabled=value
     const vp=this.#viewport
     if(!vp)return
-    if(value&&!vp.camera)this.make_current()
-    else if(!value&&this.is_current())nextCamera(vp)
+    if(value&&!vp.activeCamera)this.make_current()
+    else if(!value&&this.is_current())this.#handoff(vp)
   }
-  [entered](){
-    const vp=this.#viewport=nodeViewport(this)
-    if(!vp)throw Error('Camera2D requires a 2D viewport')
+  #handoff(view:Viewport2D){
+    view.camera=null
+    for(const next of cameras.get(view)??[]){
+      if(!next.enabled||next===this)continue
+      // Assigning the fallback changes the active node immediately. The
+      // viewport holds its old canvas pose until that node updates scroll.
+      next.#view=this.#view
+      view.camera=next
+      break
+    }
+  }
+  #register(vp:Viewport2D){
+    this.#viewport=vp
     let group=cameras.get(vp)
     if(!group){group=new Set();cameras.set(vp,group)}
     group.add(this)
+  }
+  [entered](){
+    super[entered]()
+    const custom=(typeof GDMINI_CAMERA_VIEWPORT==='undefined'||GDMINI_CAMERA_VIEWPORT)?this.custom_viewport:null
+    const vp=custom?.[alive]?custom[canvasViewport]:nodeViewport(this)
+    if(!vp)throw Error('Camera2D requires a 2D viewport')
+    this.#register(vp)
     if(this.#interpolated())this.#resetView()
-    if(this.enabled&&!vp.camera)this.make_current()
+    if(this.enabled&&(!vp.activeCamera||vp.activeCamera===this))this.make_current()
   }
   [leaving](){
+    super[leaving]()
     const vp=this.#viewport
     if(!vp)return
     cameras.get(vp)?.delete(this)
-    if(this.is_current())nextCamera(vp)
+    if(this.is_current())this.#handoff(vp)
     this.#viewport=undefined
     this.#target=this.#smoothed=this.#last=undefined
   }
@@ -150,7 +209,10 @@ export class Camera2D extends Node2D {
     this.#viewport.camera=this
     this.force_update_scroll()
   }
-  is_current(){return this.#viewport?.camera===this}
+  is_current(){
+    if((typeof GDMINI_CAMERA_VIEWPORT==='undefined'||GDMINI_CAMERA_VIEWPORT)&&this.custom_viewport&&!this.custom_viewport[alive])return false
+    return this.#viewport?.camera===this
+  }
   #interpolated(){return interpolation&&this.is_physics_interpolated_and_enabled()}
   #resetView(){
     this.#current=this.#previous=inverse(this.#pose(this.#viewport!.size))
@@ -189,11 +251,12 @@ export class Camera2D extends Node2D {
     if(this.#interpolated()){
       this.#view=interpolateAffine(this.#previous,this.#current,this.get_tree().interpolationFraction)
       this.#center=transformPoint(inverse(this.#view),size.times(.5))
-      return
+    }else{
+      const pose=this.#pose(size)
+      this.#view=inverse(pose)
+      this.#center=transformPoint(pose,size.times(.5))
     }
-    const pose=this.#pose(size)
-    this.#view=inverse(pose)
-    this.#center=transformPoint(pose,size.times(.5))
+    if(typeof GDMINI_PARALLAX==='undefined'||GDMINI_PARALLAX)scrollParallax(this.#viewport!,this.#center)
   }
   #pose(size:Vector2):Affine{
     const m=this.#last=this.globalMatrix(),tree=this.get_tree()
@@ -201,6 +264,8 @@ export class Camera2D extends Node2D {
     const width=size.x*scale.x,height=size.y*scale.y
     const first=!this.#target
     let target=new Vector2(m[4],m[5])
+    if((typeof GDMINI_CAMERA_FOLLOW==='undefined'||GDMINI_CAMERA_FOLLOW)&&this.#anchor===1&&this.#target)
+      target=this[followTarget](this.#target,target,size,scale)
     if(!first&&this.limit_enabled&&this.limit_smoothed){
       const dx=this.#anchor===1?width/2:0,dy=this.#anchor===1?height/2:0
       target=new Vector2(limited(target.x-dx,width,this.limit_left,this.limit_right)+dx,
@@ -274,5 +339,10 @@ export class Camera2D extends Node2D {
   set_anchor_mode(v:number){this.anchor_mode=v}
   get_anchor_mode(){return this.anchor_mode}
   reset_smoothing(){this.force_update_scroll();this.#smoothed=this.#target}
-  align(){this.#target=this.global_position;this.force_update_scroll()}
+  align(){
+    this.#target=this.global_position
+    if((typeof GDMINI_CAMERA_FOLLOW==='undefined'||GDMINI_CAMERA_FOLLOW)&&this.#anchor===1&&this.#viewport)
+      this.#target=this[alignedTarget](this.#target,this.#viewport.size)
+    this.force_update_scroll()
+  }
 }

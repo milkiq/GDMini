@@ -1,0 +1,13 @@
+config_version=5
+
+[application]
+config/name="Dynamic navigation probe"
+run/main_scene="res://main.tscn"
+
+[navigation]
+world/map_use_async_iterations=false
+world/region_use_async_iterations=false
+avoidance/thread_model/avoidance_use_multiple_threads=false
+
+[rendering]
+renderer/rendering_method="gl_compatibility"

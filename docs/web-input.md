@@ -2,6 +2,8 @@
 
 这里记录 2D 的 `TouchScreenButton` 和 2D、3D 共用的事件、动作及主窗口接口。所有样例都从普通 Godot 场景导出。引擎只接收事件、数值、向量和受限的宿主回调。DOM、微信、抖音和 TapTap 的 API 调用留在宿主层。
 
+加速度、重力、陀螺仪、磁场和设备方向见[传感器接入](input-sensors.md)，其中列出许可、单位、前后台行为及无宿主数据时的处理。
+
 ## 触屏按钮
 
 `TouchScreenButton` 是 `Node2D`，可放在 `CanvasLayer` 下。为按钮配置 `texture_normal`、`texture_pressed` 和项目中已有的 `action` 即可使用。下例允许一根手指滑入冲刺按钮，同时另一根手指继续控制移动。
@@ -28,6 +30,30 @@ func on_dash() -> void:
 - `VISIBILITY_TOUCHSCREEN_ONLY` 查询当前宿主是否支持触摸。按住后切换此模式，原触点仍可释放动作。桌面鼠标需要启用项目的 `input_devices/pointing/emulate_touch_from_mouse` 或设置 `Input.emulate_touch_from_mouse` 才能用于触屏按钮。
 - 动作更新先于合成的 `InputEventAction`，随后发出按钮的 `pressed` 或 `released`。按钮内部使用所在视口派发，避免把同一次操作再记成物理输入。
 
+## 快捷键与未处理按键
+
+2D、3D 共用 `Shortcut`、`InputEventShortcut`、`_shortcut_input` 和 `_unhandled_key_input`。事件先进入 `_input`，视口的界面处理有机会消费事件。随后，尚未处理的键盘、手柄按钮和快捷键事件进入 `_shortcut_input`，键盘事件还会进入 `_unhandled_key_input`。最后才到 `_unhandled_input`。在任一阶段调用 `get_viewport().set_input_as_handled()` 可以停止后续传递。
+
+下面的 2D 场景在 `Panel` 下放置 `Button` 节点 `Save`。焦点位于该面板内时，按 Ctrl+K 即可触发按钮。
+
+```gdscript
+extends Node
+
+func _ready() -> void:
+    var key := InputEventKey.new()
+    key.keycode = KEY_K
+    key.ctrl_pressed = true
+    var binding := Shortcut.new()
+    binding.events = [key]
+    var save: Button = $Panel/Save
+    save.shortcut = binding
+    save.shortcut_context = $Panel
+```
+
+- 可直接序列化场景内的快捷键资源，或在运行时更换 `events`。按键匹配会检查修饰键，`InputEventShortcut` 按资源引用匹配。事件列表不能递归包含 `InputEventShortcut`。
+- 全局按钮可将 `shortcut_context` 设为 `null`。按钮忽略按键回声，`shortcut_feedback` 控制短暂的按下反馈。节点可用 `set_process_shortcut_input` 和 `set_process_unhandled_key_input` 分别开关回调。
+- 宿主拦截的组合键无法保证抵达游戏。为触屏设备保留可点击的按钮，并让键盘与触摸共用同一项操作。
+
 ## 输入事件与动作
 
 支持构造 `InputEventAction`、`InputEventKey`、`InputEventMouseButton`、`InputEventMouseMotion`、`InputEventScreenTouch`、`InputEventScreenDrag`、`InputEventJoypadButton` 和 `InputEventJoypadMotion`。保留设备、窗口、修饰键、动作索引、强度及具体事件类型的字段。
@@ -43,6 +69,23 @@ func on_dash() -> void:
 | 触摸 | 支持多触点、取消、主触点模拟鼠标、鼠标模拟触摸，以及可读写的 `double_tap` 和 `long_press`。宿主没有提供的触摸手势不会自动推断。触点编号来自宿主，应按标识符追踪。 |
 | 事件合并 | 引用 `use_accumulated_input`、对应 setter/getter 或 `flush_buffered_events` 的项目可控制合并。兼容的连续移动合并，跨触点、修饰键或按键状态变化分开派发。明确关闭合并后立即注入。未使用这些接口的既有脚本保留直接派发。 |
 | 手柄 | Web 使用 W3C 标准映射，支持 `joy_connection_changed`、`is_joy_known` 和 `ignore_joypad_on_unfocused_application`。失焦不会伪造断开连接。测试使用合成快照，没有验证实体手柄。 |
+
+### 平移和放大手势
+
+2D 与 3D 都支持 `InputEventGesture` 类型判断。用 `InputEventPanGesture.new()` 创建平移事件，`delta` 默认为 `Vector2.ZERO`。用 `InputEventMagnifyGesture.new()` 创建放大事件，`factor` 默认为 `1.0`。两者都支持窗口、设备、位置与修饰键。脚本决定如何用这些数据移动或缩放内容。
+
+```gdscript
+func zoom_at(center: Vector2, factor: float) -> void:
+    var gesture := InputEventMagnifyGesture.new()
+    gesture.position = center
+    gesture.factor = factor
+    get_viewport().push_input(gesture, true)
+```
+
+- `Viewport.push_input(event, true)` 把视口局部事件投递一次。省略第二个参数时按窗口坐标换算。它直接进入视口，不更新全局按键状态。3D 使用主窗口的输入视口。
+- 锁定的 Godot 4.8 在 `Input.parse_input_event()` 内对手势分别执行专用分发和通用分发，所以同一手势会送达两次。启用累积输入时，`Input.flush_buffered_events()` 可以立即送达。若脚本需要每次只处理一次，请使用上面的视口入口。
+- `xformed_by()` 和 `make_input_local()` 只变换位置，保留平移量或缩放因子。控件按手势位置命中，无需按下鼠标。手势可以越过 `MOUSE_FILTER_STOP` 向父控件传播，调用 `accept_event()` 后停止传播和未处理输入回调。
+- 原版 Web 没有自动生成这两种手势。普通滚轮继续产生鼠标按钮事件，Ctrl/Meta 加滚轮按本项目约定留给浏览器缩放。多指触摸保持独立的触点和拖动事件。小游戏宿主也不从触点距离猜测平移或捏合。
 
 ### 窗口事件与视口事件
 
@@ -68,6 +111,9 @@ node --test tests/web-input.test.mjs tests/platform-input.test.mjs tests/input-r
   tests/p2.test.mjs tests/p4.test.mjs tests/web-ui.test.mjs tests/export2d_runtime.test.mjs tests/web-locale.test.mjs tests/web-tree.test.mjs
 python -B -X utf8 tests/web_input.py --browser
 python -B -X utf8 tests/web_touch.py --browser --mini
+python -B -X utf8 tests/web_key_input.py
+node --test tests/gestures.test.mjs
+python -B -X utf8 tests/web_gestures.py
 python -B -X utf8 tests/web_platform.py
 python -B -X utf8 tests/web_browser.py
 python -B -X utf8 tests/web_locale.py

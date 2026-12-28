@@ -198,6 +198,28 @@ export class CharacterBody2D extends PhysicsBody2D {
   set floor_max_angle(v:number){this.#angle=positive(v)}
   get wall_min_slide_angle(){return this.#wallAngle}
   set wall_min_slide_angle(v:number){this.#wallAngle=positive(v)}
+  set_motion_mode(value:number){this.motion_mode=value}
+  get_motion_mode(){return this.motion_mode}
+  set_up_direction(value:Vector2){this.up_direction=value}
+  get_up_direction(){return this.up_direction}
+  set_max_slides(value:number){this.max_slides=value}
+  get_max_slides(){return this.max_slides}
+  set_safe_margin(value:number){this.safe_margin=value}
+  get_safe_margin(){return this.safe_margin}
+  set_floor_snap_length(value:number){this.floor_snap_length=value}
+  get_floor_snap_length(){return this.floor_snap_length}
+  set_floor_max_angle(value:number){this.floor_max_angle=value}
+  get_floor_max_angle(){return this.floor_max_angle}
+  set_wall_min_slide_angle(value:number){this.wall_min_slide_angle=value}
+  get_wall_min_slide_angle(){return this.wall_min_slide_angle}
+  set_floor_stop_on_slope_enabled(value:boolean){this.floor_stop_on_slope=value}
+  is_floor_stop_on_slope_enabled(){return this.floor_stop_on_slope}
+  set_floor_constant_speed_enabled(value:boolean){this.floor_constant_speed=value}
+  is_floor_constant_speed_enabled(){return this.floor_constant_speed}
+  set_floor_block_on_wall_enabled(value:boolean){this.floor_block_on_wall=value}
+  is_floor_block_on_wall_enabled(){return this.floor_block_on_wall}
+  set_slide_on_ceiling_enabled(value:boolean){this.slide_on_ceiling=value}
+  is_slide_on_ceiling_enabled(){return this.slide_on_ceiling}
   get_velocity(){return this.velocity}
   set_velocity(v:Vector2){this.velocity=v}
   get_position_delta(){return this.global_position.minus(this.#previous)}

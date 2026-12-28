@@ -1,5 +1,5 @@
 import {accessors} from './accessors.js'
-import {Node2D} from './canvas.js'
+import {Node2D,observeTransform} from './canvas.js'
 import {Resource} from './resource.js'
 import {Color,Vector2,markPacked} from './value.js'
 import type {Texture} from './ports.js'
@@ -30,6 +30,7 @@ export class Light2D extends Node2D {
   shadow_item_cull_mask=1
   constructor(){
     super()
+    observeTransform(this)
     if(registered)return
     registered=true
     accessors(Light2D,`enabled:is_enabled editor_only:is_editor_only color energy blend_mode height
@@ -66,6 +67,7 @@ export class OccluderPolygon2D extends Resource {
   }
 }
 export class LightOccluder2D extends Node2D {
+  constructor(){super();observeTransform(this)}
   occluder:OccluderPolygon2D|null=null
   sdf_collision=true
   occluder_light_mask=1

@@ -10,6 +10,7 @@ declare const GDMINI_SHADERS:boolean
 declare const GDMINI_SUBVIEWPORTS:boolean
 declare const GDMINI_LINES:boolean
 declare const GDMINI_MASKS:boolean
+declare const GDMINI_CANVAS_REPEAT:boolean
 type MaskSurface<Image>=Image&{width:number;height:number;getContext(kind:'2d'):CanvasSurface<Image>|null}
 type RegionFilter<Image>=(image:Image,source:Source)=>{image:Image;source:Source}
 
@@ -33,7 +34,95 @@ export interface CanvasSurface<Image> {
   closePath():void
   clip():void
   fill():void
+  createPattern?(image:Image,repetition:'repeat'):unknown
   drawImage(image:Image,x:number,y:number,...dimensions:number[]):void
+}
+
+type Span={start:number;length:number;source:number;extent:number;flip?:boolean}
+// The drawImage-only fallback is also used for explicitly clamped overscan.
+// Stretch the first and last texels instead of discarding the outside area.
+function textureSpans(start:number,length:number,size:number,mode:number):Span[]{
+  const end=start+length,spans:Span[]=[]
+  if(mode<2){
+    if(start<0)spans.push({start,length:Math.min(0,end)-start,source:0,extent:1})
+    const a=Math.max(0,start),b=Math.min(size,end)
+    if(a<b)spans.push({start:a,length:b-a,source:a,extent:b-a})
+    if(end>size)spans.push({start:Math.max(start,size),length:end-Math.max(start,size),source:size-1,extent:1})
+  }else{
+    const first=Math.floor(start/size),last=Math.ceil(end/size)
+    if(last-first>65536)throw RangeError('Canvas tile extent requires createPattern')
+    for(let i=first;i<last;i++){
+      const a=Math.max(start,i*size),b=Math.min(end,(i+1)*size),flip=mode===3&&!!(i&1)
+      if(b>a)spans.push({start:a,length:b-a,source:flip?(i+1)*size-b:a-i*size,extent:b-a,flip})
+    }
+  }
+  return spans
+}
+
+type PeriodImage<Image>=(image:Image,w:number,h:number,mirror:boolean)=>Image
+function drawRepeated<Image>(ctx:CanvasSurface<Image>,image:Image,item:Extract<DrawCommand,{kind:'image'}>,
+                             width:number,height:number,period?:PeriodImage<Image>){
+  const {texture,offset}=item,mode=item.repeat??texture.texture_repeat??texture.repeat??0
+  const src=texture.source
+  if(!texture.wrapSize&&(mode!==2||item.sampling==='nearest'||src&&texture.filterClip!==false))return false
+  const input=image as Image&{width?:number;height?:number}
+  const [tw,th]=texture.wrapSize??[input.width??texture.width,input.height??texture.height]
+  let [x,y,w,h]=src??[0,0,tw,th]
+  if(mode>=2){
+    const factor=mode===3?2:1
+    x%=tw*factor;y%=th*factor
+  }
+  const sx=width/w,sy=height/h
+  ctx.transform(sx,0,0,sy,offset.x-x*sx,offset.y-y*sy)
+  // Use one hardware pattern for large scrolling backgrounds. A mirrored
+  // pattern's period is twice the source on each axis.
+  if(mode>=2&&ctx.createPattern&&(mode===2||period&&tw*th<=1048576)){
+    const pattern=ctx.createPattern(mode===3?period!(image,tw,th,true):image,'repeat')
+    if(pattern){
+      ctx.fillStyle=pattern
+      ctx.fillRect(x,y,w,h)
+      return true
+    }
+  }
+  const xs=textureSpans(x,w,tw,mode),ys=textureSpans(y,h,th,mode)
+  if(xs.length*ys.length>65536)throw RangeError('Canvas tile extent requires createPattern')
+  // drawImage clamps at an image edge. Supply the opposite edge as a
+  // one-texel guard when a mini-game surface has no pattern implementation.
+  const pad=mode===2&&item.sampling!=='nearest'&&period&&tw*th<=1048576?1:0
+  if(pad)image=period!(image,tw,th,false)
+  for(const b of ys)for(const a of xs){
+    const flip=a.flip||b.flip
+    if(flip)ctx.save()
+    try{
+      if(flip)ctx.transform(a.flip?-1:1,0,0,b.flip?-1:1,a.flip?2*a.start+a.length:0,b.flip?2*b.start+b.length:0)
+      ctx.drawImage(image,a.source+pad,b.source+pad,a.extent,b.extent,a.start,b.start,a.length,b.length)
+    }finally{
+      if(flip)ctx.restore()
+    }
+  }
+  return true
+}
+function periodImage<Image>(create:()=>Image):PeriodImage<Image>{
+  let last:Image|undefined,cached:MaskSurface<Image>|undefined,mirrored=false
+  return (image,w,h,mirror)=>{
+    if(cached&&image===last&&mirror===mirrored)return cached
+    const surface=cached??=create() as MaskSurface<Image>
+    surface.width=mirror?w*2:w+2;surface.height=mirror?h*2:h+2
+    const ctx=surface.getContext('2d')
+    if(!ctx)throw Error('Tiling requires a 2D surface')
+    if(mirror){
+      for(const x of [1,-1])for(const y of [1,-1]){
+        ctx.setTransform(x,0,0,y,x<0?w*2:0,y<0?h*2:0)
+        ctx.drawImage(image,0,0)
+      }
+    }else{
+      for(const x of [1-w,1,1+w])for(const y of [1-h,1,1+h])ctx.drawImage(image,x,y)
+    }
+    mirrored=mirror
+    // ViewportTexture and generated image surfaces can change in place.
+    last=(image as Partial<MaskSurface<Image>>).getContext?undefined:image
+    return surface
+  }
 }
 
 function rgba(r:number,g:number,b:number,a:number){
@@ -44,12 +133,14 @@ export class Canvas2DRenderer<Image> {
   #lines?:LineRaster<Image>
   private createMask?:()=>Image
   private mask?:MaskSurface<Image>
+  private period?:PeriodImage<Image>
   constructor(private readonly ctx:CanvasSurface<Image>,
               private readonly image:(key:string,tint?:{r:number;g:number;b:number},pixels?:RuntimePixels)=>Image,
               clear:readonly [number,number,number,number],
               private readonly filterRegion?:RegionFilter<Image>,createSurface?:()=>Image){
     this.#background=rgba(...clear)
     if(typeof GDMINI_MASKS==='undefined'||GDMINI_MASKS)this.createMask=createSurface
+    if((typeof GDMINI_CANVAS_REPEAT==='undefined'||GDMINI_CANVAS_REPEAT)&&createSurface)this.period=periodImage(createSurface)
     if((typeof GDMINI_LINES==='undefined'||GDMINI_LINES)&&createSurface)this.#lines=new LineRaster(createSurface,image)
   }
   present(view:ViewportMapping,items:readonly DrawCommand[],transparent=false){
@@ -158,6 +249,8 @@ export class Canvas2DRenderer<Image> {
             if(item.tint)ctx.globalAlpha=Math.max(0,Math.min(1,item.tint.a))
             const image=typeof GDMINI_GRADIENT_TEXTURE==='undefined'||GDMINI_GRADIENT_TEXTURE?
               this.image(texture.asset,item.tint,texture.runtimePixels?.()):this.image(texture.asset,item.tint)
+            if((typeof GDMINI_CANVAS_REPEAT==='undefined'||GDMINI_CANVAS_REPEAT)&&
+              drawRepeated(ctx,image,item,width,height,this.period))continue
             if(texture.source){
               // Canvas drawImage can bilinearly sample pixels *outside* its
               // source rectangle. The host can supply an edge-padded region.

@@ -22,7 +22,11 @@ garden.navigation_polygon_changed.connect(()=>events.push('changed'))
 garden.bake_finished.connect(()=>events.push('baked'))
 const game=api.createGame(stage)
 assert.equal(corridor.map,garden.map)
-assert.throws(()=>corridor.route(v([0,0]),v([5,5]),true,1),/before first synchronization/)
+// Godot returns an empty path before the first map synchronization. The
+// query itself must not force an iteration or reveal pending regions.
+assert.equal(corridor.iteration(),0)
+assert.deepEqual(corridor.route(v([0,0]),v([5,5]),true,1),[])
+assert.equal(corridor.iteration(),0)
 let current
 function pending(s){
   if(s.awaitBake&&garden.baked<2)return true

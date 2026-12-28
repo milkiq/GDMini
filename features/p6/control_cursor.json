@@ -1,0 +1,15 @@
+{
+  "id": "control_cursor",
+  "depends": [
+    "control",
+    "cursor_shape",
+    "mouse_input"
+  ],
+  "types": {},
+  "members": {
+    "Control.mouse_default_cursor_shape": "control_cursor",
+    "Control.set_default_cursor_shape": "control_cursor",
+    "Control.get_default_cursor_shape": "control_cursor",
+    "Control.get_cursor_shape": "control_cursor"
+  }
+}

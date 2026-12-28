@@ -1,7 +1,8 @@
 import {Vector2,Vector2i,Rect2,Rect2i,markPacked} from './value.js'
 import {GDObject,Signal} from './object.js'
 import {identity,inverse,transformPoint} from './affine.js'
-import type {Affine,PointerEvent2D,InputEventKey,DrawCommand,WindowState,WindowEvent,GameInputEvent} from './ports.js'
+import type {Affine,PointerEvent2D,InputEventGesture,InputEventKey,DrawCommand,WindowState,WindowEvent,GameInputEvent} from './ports.js'
+type PositionedInput=PointerEvent2D|InputEventGesture
 
 export type Aspect='keep'|'ignore'|'expand'
 declare const GDMINI_WINDOW_INPUT:boolean
@@ -72,16 +73,19 @@ export class ViewportMapping {
 }
 
 export type Sampling='nearest'|'linear'
-export type ViewProjection={viewMatrix():Affine;force_update_scroll():void;flushTransforms?():void}
+export const heldCamera=/* @__PURE__ */Symbol('heldCamera')
+declare const GDMINI_CAMERA_VIEWPORT:boolean
+export type ViewProjection={viewMatrix():Affine;force_update_scroll():void;flushTransforms?():void;[heldCamera]?():ViewProjection|null}
 export class Viewport2D {
   canvasCullMask=0xffffffff
+  declare defaultTextureRepeat?:number
   windowEvent?:(event:WindowEvent)=>void
   windowInput?:(event:GameInputEvent)=>void
   // Host adapters already deliver viewport coordinates. Script injections
   // enter at the window boundary. Keep the original for window_input and
   // Input's identity-based action queries, even at an identity transform.
-  #windowSources?:WeakMap<PointerEvent2D,PointerEvent2D>
-  #transformPointer(event:PointerEvent2D,toWindow:boolean){
+  #windowSources?:WeakMap<PositionedInput,PositionedInput>
+  #transformPointer(event:PositionedInput,toWindow:boolean){
     const display=this.display,p=event.position
     const position=display?toWindow?display.toPixels(p):display.toViewport(p):p
     if(!('relative' in event))return event.withPosition(position,{globalPosition:position})
@@ -95,7 +99,7 @@ export class Viewport2D {
     ;(this.#windowSources??=new WeakMap()).set(local,event)
     return local
   }
-  windowSource(event:PointerEvent2D){
+  windowSource(event:PositionedInput){
     return windowInput?this.#windowSources?.get(event)??(this.display?this.#transformPointer(event,true):event):event
   }
   orientationChanged?:()=>void
@@ -121,6 +125,11 @@ export class Viewport2D {
   get size(){return this.#rect.size}
   get rect(){return this.#rect}
   camera:ViewProjection|null=null
+  get activeCamera(){
+    if((typeof GDMINI_CAMERA_VIEWPORT==='undefined'||GDMINI_CAMERA_VIEWPORT)&&this.camera?.[heldCamera])
+      return this.camera[heldCamera]()
+    return this.camera
+  }
   physics_object_picking=true
   physics_object_picking_sort=false
   physics_object_picking_first_only=false
@@ -130,6 +139,7 @@ export class Viewport2D {
   beginInput(){this.#handled=false}
   mousePosition=new Vector2()
   guiInput?: (event:PointerEvent2D)=>boolean|void
+  declare guiGesture?: (event:InputEventGesture)=>boolean|void
   guiPopup?:{input(event:PointerEvent2D):boolean;key?(event:InputEventKey):boolean;draw(out:DrawCommand[]):void;close():void}
   guiKey?: (event:InputEventKey)=>boolean|void
   guiOwner?:()=>object|null

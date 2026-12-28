@@ -1,6 +1,7 @@
 import {Vector3} from '../value.js'
 import {Basis,Transform3D,back,cross,dot,length,minus,normalized,one,plus,right,times,up} from './math.js'
 import {convexDistance} from './physics-convex.js'
+declare const GDMINI_SPATIAL_CONCAVE:boolean
 
 export const zero=new Vector3()
 export const epsilon=1e-6
@@ -19,13 +20,18 @@ const sign=(v:number)=>Math.abs(v)<epsilon?0:Math.sign(v)
 // world units, so rotations and scaled parent transforms work identically for
 // queries, sensors and moving bodies. AABB extents are only a broad phase.
 export interface Solid {
-  kind:'box'|'capsule'|'cylinder'|'plane'|'hull'
+  kind:'box'|'capsule'|'cylinder'|'plane'|'hull'|'mesh'
   center:Vector3
   basis:Basis
   half:Vector3
   radius:number
   extent:Vector3
   points?:Vector3[]
+  mesh?:{
+    contact:(s:Solid)=>Contact
+    sweep:(s:Solid,motion:Vector3,margin:number,initial:boolean)=>Hit|null
+    ray:(from:Vector3,to:Vector3,backfaces:boolean)=>Hit|null
+  }
 }
 export interface Description {
   $kind:string
@@ -34,6 +40,7 @@ export interface Description {
   height:number
   plane:{normal:Vector3,d:number}
   points:Vector3[]
+  $solid?:(pose:Transform3D)=>Solid|null
 }
 export interface Contact {
   // Minimum signed separation. The normal always points from B towards A.
@@ -41,11 +48,12 @@ export interface Contact {
   normal:Vector3
   point:Vector3 // witness on B
 }
-export interface Hit extends Contact {fraction:number}
+export interface Hit extends Contact {fraction:number,face?:number}
 export function point(p:Vector3):Solid{
   return {kind:'capsule',center:p,basis:new Basis(),half:zero,radius:0,extent:zero}
 }
 export function solid(shape:Description,t:Transform3D):Solid|null{
+  if((typeof GDMINI_SPATIAL_CONCAVE==='undefined'||GDMINI_SPATIAL_CONCAVE)&&shape.$solid)return shape.$solid(t)
   const scale=absolute(t.basis.get_scale())
   if(Math.min(scale.x,scale.y,scale.z)<epsilon)return null
   const basis=t.basis.orthonormalized(),center=t.origin
@@ -209,6 +217,10 @@ function sphereCylinder(a:Solid,b:Solid):Contact{
   return {gap:distance-a.radius,normal:n,point:at(a.center,n,-distance)}
 }
 export function separation(a:Solid,b:Solid):Contact{
+  if(typeof GDMINI_SPATIAL_CONCAVE==='undefined'||GDMINI_SPATIAL_CONCAVE){
+    if(b.mesh)return b.mesh.contact(a)
+    if(a.mesh)return reverse(a.mesh.contact(b))
+  }
   if(b.kind==='plane')return planeDistance(a,b)
   if(a.kind==='plane')return reverse(planeDistance(b,a))
   if(a.kind==='capsule'){
@@ -229,6 +241,10 @@ export function separation(a:Solid,b:Solid):Contact{
 // is needed, even if the collider is thinner than a single physics step.
 export function sweep(a:Solid,b:Solid,motion:Vector3,margin=0,initial=false):Hit|null{
   if(!nearby(a,b,motion,margin+epsilon))return null
+  if(typeof GDMINI_SPATIAL_CONCAVE==='undefined'||GDMINI_SPATIAL_CONCAVE){
+    if(a.mesh)throw Error('ConcavePolygonShape3D is only supported as a static collision target')
+    if(b.mesh)return b.mesh.sweep(a,motion,margin,initial)
+  }
   let t=0
   const current={...a}
   for(let i=0;i<32;i++){
@@ -261,7 +277,8 @@ function rayBox(s:Solid,from:Vector3,d:Vector3):number[]{
   }
   return start>=0&&start<=1?[start,face]:[]
 }
-export function ray(s:Solid,from:Vector3,to:Vector3,inside=false):Hit|null{
+export function ray(s:Solid,from:Vector3,to:Vector3,inside=false,backfaces=true):Hit|null{
+  if((typeof GDMINI_SPATIAL_CONCAVE==='undefined'||GDMINI_SPATIAL_CONCAVE)&&s.mesh)return s.mesh.ray(from,to,backfaces)
   const motion=minus(to,from)
   if(s.kind==='plane'){
     const n=s.basis.y,den=dot(n,motion)

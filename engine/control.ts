@@ -1,12 +1,13 @@
-import {CanvasItem,computeLocalMatrixSymbol,dynamicTransform,invalidateLocalTransform,layerOf,localVisibilityHook} from './canvas.js'
+import {CanvasItem,computeLocalMatrixSymbol,dynamicTransform,invalidateLocalTransform,layerOf,localVisibilityHook,
+  itemRectChanged} from './canvas.js'
 import {Color,Rect2,Vector2} from './value.js'
 import {Signal,signalHasConnections,alive,defer,watchDispose} from './object.js'
 import {ThemeSlots,type ThemeHost} from './ui-theme.js'
 import {ThemeBoxes,type StyleBox} from './ui-stylebox.js'
 import {Theme,themeData} from './ui-live-theme.js'
-import {childOrderChanged,childrenOf,entered,flushLayoutSort,leaving,nodeGroups,nodeViewport,queueLayoutSort,reparentPose,canvasViewport,viewportInput,type Node,type SceneTree} from './tree.js'
+import {shortcutContext,childOrderChanged,childrenOf,entered,flushLayoutSort,leaving,nodeGroups,nodeViewport,queueLayoutSort,reparentPose,canvasViewport,viewportInput,type Node,type SceneTree} from './tree.js'
 import {determinant,local,inverse,transformPoint} from './affine.js'
-import {InputEventScreenTouch,type InputEventKey,type PointerEvent2D,type Affine} from './ports.js'
+import {InputEventScreenTouch,type InputEventGesture,type InputEventKey,type PointerEvent2D,type Affine,type WindowState} from './ports.js'
 export {translationChanged} from './tree.js'
 declare const GDMINI_TRANSLATION:boolean
 export function displayText(control:Node,text:string){
@@ -16,6 +17,10 @@ export function displayText(control:Node,text:string){
 export {childOrderChanged,childrenOf,entered,flushLayoutSort,leaving,queueLayoutSort,canvasViewport,viewportInput,Signal}
 const zero=new Vector2()
 const unitScale=new Vector2(1,1)
+declare const GDMINI_CANVAS_NOTIFICATIONS:boolean
+declare const GDMINI_CANVAS_RECT:boolean
+const observeRect=typeof GDMINI_CANVAS_RECT==='undefined'||GDMINI_CANVAS_RECT||
+  typeof GDMINI_CANVAS_NOTIFICATIONS==='undefined'||GDMINI_CANVAS_NOTIFICATIONS
 export const guiHit=Symbol('guiHit')
 export const guiKey=/* @__PURE__ */Symbol('guiKey')
 export const guiFocusLost=/* @__PURE__ */Symbol('guiFocusLost')
@@ -32,6 +37,7 @@ export const containerQueueSort=Symbol('containerQueueSort')
 export const fitChildRect=Symbol('fitChildRect')
 const guiDescendants=Symbol('guiDescendants')
 declare const GDMINI_MOUSE_INPUT:boolean
+declare const GDMINI_CONTROL_CURSOR:boolean
 const mouseInput=typeof GDMINI_MOUSE_INPUT==='undefined'||GDMINI_MOUSE_INPUT
 type GuiViewport=NonNullable<ReturnType<typeof nodeViewport>>
 const routers=/* @__PURE__ */new WeakMap<GuiViewport,GuiRouter>()
@@ -136,14 +142,47 @@ abstract class HoverControl extends FocusBase {
   readonly mouse_exited=new Signal(this);
   [guiHovered]=false
 }
-const ControlBase=(typeof GDMINI_MOUSE_INPUT==='undefined'||GDMINI_MOUSE_INPUT?HoverControl:FocusBase) as typeof HoverControl
+const HoverBase=(typeof GDMINI_MOUSE_INPUT==='undefined'||GDMINI_MOUSE_INPUT?HoverControl:FocusBase) as typeof HoverControl
+// A control cursor temporarily overrides the host's default. Release it on
+// exit without resetting cursor changes made by Input while hovering.
+const cursors=/* @__PURE__ */new WeakMap<WindowState,{prior:number;shape:number}>()
+function updateCursor(tree:SceneTree,viewport:GuiViewport,target?:Control|null){
+  const state=viewport.display?.windowState??tree.services.cursorWindow
+  if(!state?.setCursor)return
+  const before=cursors.get(state)
+  const shape=target?.get_cursor_shape()??0
+  if(shape){
+    const prior=before&&before.shape===state.cursor?before.prior:state.cursor??0
+    if(shape!==state.cursor)state.setCursor(shape)
+    cursors.set(state,{prior,shape})
+  }else if(before){
+    if(state.cursor===before.shape)state.setCursor(before.prior)
+    cursors.delete(state)
+  }
+}
+abstract class CursorControl extends HoverBase {
+  #cursor=0
+  get mouse_default_cursor_shape(){return this.#cursor}
+  set mouse_default_cursor_shape(shape:number){
+    if(!Number.isInteger(shape)||shape<0||shape>16)return
+    this.#cursor=shape
+    this.refreshCursor()
+  }
+  protected refreshCursor(){
+    const viewport=this[guiHovered]&&nodeViewport(this)
+    if(viewport&&this.is_inside_tree())updateCursor(this.get_tree(),viewport,this as unknown as Control)
+  }
+  set_default_cursor_shape(shape:number){this.mouse_default_cursor_shape=shape}
+  get_default_cursor_shape(){return this.mouse_default_cursor_shape}
+  get_cursor_shape(_at=zero){return this.mouse_default_cursor_shape}
+}
+const ControlBase=(typeof GDMINI_CONTROL_CURSOR==='undefined'||GDMINI_CONTROL_CURSOR?CursorControl:HoverBase) as typeof CursorControl
 declare const GDMINI_UI_COLORS:boolean
 declare const GDMINI_UI_STYLEBOX:boolean
 declare const GDMINI_UI_THEME:boolean
-const themeSlots=/* @__PURE__ */Symbol('theme slots')
-const themeBoxes=/* @__PURE__ */Symbol('theme boxes')
-const refreshTheme=/* @__PURE__ */Symbol('refresh theme')
-const boxChanged=/* @__PURE__ */Symbol('box changed')
+// Keep the theme helpers on named protected members. A computed method
+// next to private fields makes ES2020 emit WeakMap initializers inside
+// the key expression, retaining the entire theme class in display-only games.
 abstract class ThemeControl extends ControlBase {
   readonly theme_changed=new Signal(this)
   #slots?:ThemeSlots
@@ -151,8 +190,8 @@ abstract class ThemeControl extends ControlBase {
     return this.#slots??=new ThemeSlots(this as unknown as ThemeHost,()=>this.theme_changed.emit())
   }
   begin_bulk_theme_override(){this.#theme.begin()}
-  get [themeSlots](){return this.#theme}
-  [boxChanged](){this.#theme.notify()}
+  protected get $themeSlots(){return this.#theme}
+  protected $boxChanged(){this.#theme.notify()}
   end_bulk_theme_override(){this.#theme.end()}
   get_theme_default_font_size(){return 16}
   get_theme_default_base_scale(){return 1}
@@ -183,8 +222,8 @@ abstract class ThemeControl extends ControlBase {
 }
 abstract class StyledControl extends ThemeControl {
   #boxes?:ThemeBoxes
-  get #styleboxes(){return this.#boxes??=new ThemeBoxes(this,()=>this[boxChanged]())}
-  get [themeBoxes](){return this.#styleboxes}
+  get #styleboxes(){return this.#boxes??=new ThemeBoxes(this,()=>this.$boxChanged())}
+  protected get $themeBoxes(){return this.#styleboxes}
   get gdmini_styleboxes(){return this.#boxes?.bindings??[]}
   set gdmini_styleboxes(rows:ThemeBoxes['bindings']){this.#styleboxes.bindings=rows}
   get_theme_stylebox(name:string,kind=''){return this.#styleboxes.read(name,kind)}
@@ -200,9 +239,9 @@ abstract class ThemedControl extends StyledControl {
   #listening=false
   readonly #resourceChanged=()=>{
     const current=this.#ownTheme
-    if(!this.is_inside_tree()){this[refreshTheme](false);return}
+    if(!this.is_inside_tree()){this.$refreshTheme(false);return}
     this[defer](()=>{
-      if(this[alive]&&this.#ownTheme===current)this[refreshTheme](true)
+      if(this[alive]&&this.#ownTheme===current)this.$refreshTheme(true)
     })
   }
   get theme(){return this.#ownTheme}
@@ -218,7 +257,7 @@ abstract class ThemedControl extends StyledControl {
       }
       value.changed.connect(this.#resourceChanged)
     }
-    this[refreshTheme](true)
+    this.$refreshTheme(true)
   }
   set_theme(v:Theme|null){this.theme=v}
   get_theme(){return this.theme}
@@ -234,11 +273,11 @@ abstract class ThemedControl extends StyledControl {
   set theme_type_variation(v:string){
     if(v===this.#variation)return
     this.#variation=v
-    this[refreshTheme](false)
+    this.$refreshTheme(false)
   }
   set_theme_type_variation(v:string){this.theme_type_variation=v}
   get_theme_type_variation(){return this.#variation}
-  [refreshTheme](recursive:boolean,notify=true,detaching=false){
+  protected $refreshTheme(recursive:boolean,notify=true,detaching=false){
     const parent=detaching?null:this.get_parent()
     const inherited=parent instanceof ThemedControl?parent.#chain:[]
     const chain=this.#ownTheme?[this.#ownTheme,...inherited]:inherited
@@ -248,12 +287,12 @@ abstract class ThemedControl extends StyledControl {
       if(!owner.gdmini_ui?.themeType)owner.gdmini_ui={...owner.gdmini_ui,themeType:kind}
       this.#chain=chain
       const values=themeData(chain,kind,this.#variation)
-      this[themeSlots].inherit(values,k=>themeData(chain,k))
-      this[themeBoxes].inherit(values.boxes,k=>themeData(chain,k).boxes)
-      if(notify)this[themeSlots].notify()
-    }else if(notify)this[themeSlots].notify()
+      this.$themeSlots.inherit(values,k=>themeData(chain,k))
+      this.$themeBoxes.inherit(values.boxes,k=>themeData(chain,k).boxes)
+      if(notify)this.$themeSlots.notify()
+    }else if(notify)this.$themeSlots.notify()
     if(recursive)for(const child of childrenOf(this))if(child instanceof ThemedControl)
-      child[refreshTheme](true,notify)
+      child.$refreshTheme(true,notify)
   }
 }
 const ThemeBase=(typeof GDMINI_UI_THEME==='undefined'||GDMINI_UI_THEME?ThemedControl:
@@ -261,9 +300,10 @@ const ThemeBase=(typeof GDMINI_UI_THEME==='undefined'||GDMINI_UI_THEME?ThemedCon
   typeof GDMINI_UI_COLORS==='undefined'||GDMINI_UI_COLORS?ThemeControl:ControlBase) as typeof ThemedControl
 
 declare const GDMINI_GUI_ROUTER:boolean
+declare const GDMINI_GESTURE_INPUT:boolean
 abstract class RoutedControl extends ThemeBase {
-  readonly gui_input=new Signal<[PointerEvent2D|InputEventKey]>(this)
-  _gui_input(_event:PointerEvent2D|InputEventKey):void{}
+  readonly gui_input=new Signal<[PointerEvent2D|InputEventKey|InputEventGesture]>(this)
+  _gui_input(_event:PointerEvent2D|InputEventKey|InputEventGesture):void{}
   declare [guiKey]?:(event:InputEventKey)=>void
   declare [guiFocusLost]?:()=>void
   declare [guiFocusGained]?:()=>void
@@ -296,6 +336,8 @@ abstract class RoutedControl extends ThemeBase {
       router=new GuiRouter(tree,viewport)
       routers.set(viewport,router)
       viewport.guiInput=router.handle.bind(router)
+      if(typeof GDMINI_GESTURE_INPUT==='undefined'||GDMINI_GESTURE_INPUT)
+        viewport.guiGesture=router.handleGesture.bind(router)
       if(typeof GDMINI_GUI_FOCUS==='undefined'||GDMINI_GUI_FOCUS){
         viewport.guiKey=event=>router!.handleKey(event)
         viewport.guiOwner=()=>router!.owner
@@ -317,6 +359,7 @@ abstract class RoutedControl extends ThemeBase {
     router.forget(this as unknown as Control)
     if(--router.count===0){
       viewport.guiInput=undefined
+      if(typeof GDMINI_GESTURE_INPUT==='undefined'||GDMINI_GESTURE_INPUT)viewport.guiGesture=undefined
       if(typeof GDMINI_GUI_FOCUS==='undefined'||GDMINI_GUI_FOCUS){
         viewport.guiOwner=undefined;viewport.guiRelease=undefined;viewport.guiKey=undefined
       }
@@ -490,7 +533,18 @@ abstract class GeometryControl extends RoutedBase {
 }
 const GeometryBase=(typeof GDMINI_UI_CONTROL==='undefined'||GDMINI_UI_CONTROL?GeometryControl:RoutedBase) as typeof GeometryControl
 
-export class Control extends GeometryBase {
+declare const GDMINI_KEY_INPUT:boolean
+abstract class ShortcutControl extends GeometryBase {
+  #shortcutContext:Node|null=null
+  get shortcut_context(){return this.#shortcutContext?.[alive]?this.#shortcutContext:null}
+  set shortcut_context(node:Node|null){this.#shortcutContext=node}
+  get_shortcut_context(){return this.shortcut_context}
+  set_shortcut_context(node:Node|null){this.shortcut_context=node}
+  [shortcutContext](){return this.shortcut_context}
+}
+const ShortcutBase=(typeof GDMINI_KEY_INPUT==='undefined'||GDMINI_KEY_INPUT?ShortcutControl:GeometryBase) as typeof ShortcutControl
+
+export class Control extends ShortcutBase {
   get [isContainer]():boolean{return false}
   [containerQueueSort]():void{}
   [offsetChanged]():void{}
@@ -515,7 +569,7 @@ export class Control extends GeometryBase {
   }
   override [entered](){
     super[entered]()
-    if(typeof GDMINI_UI_THEME==='undefined'||GDMINI_UI_THEME)this[refreshTheme](false,false)
+    if(typeof GDMINI_UI_THEME==='undefined'||GDMINI_UI_THEME)this.$refreshTheme(false,false)
     if(typeof GDMINI_GUI_ROUTER==='undefined'||GDMINI_GUI_ROUTER)super.connectGui()
     this.#minValid=false
     const parent=this.get_parent()
@@ -537,7 +591,7 @@ export class Control extends GeometryBase {
     }
   }
   override [leaving](){
-    if(typeof GDMINI_UI_THEME==='undefined'||GDMINI_UI_THEME)this[refreshTheme](false,false,true)
+    if(typeof GDMINI_UI_THEME==='undefined'||GDMINI_UI_THEME)this.$refreshTheme(false,false,true)
     if(this.#watchedViewport){
       this.#watchedViewport.watchResize(this.#onViewportResize,false)
       this.#watchedViewport=undefined
@@ -581,8 +635,11 @@ export class Control extends GeometryBase {
   }
   #markAnchoredDirty(defer=false){
     this.#anchoredDirty=true
-    this[invalidateLocalTransform]()
-    if(geometry&&!defer&&!this.#managed&&this.is_inside_tree()&&signalHasConnections(this.resized))this.#syncRect()
+    // Editing an anchor or invalidating a minimum is not itself a movement.
+    // Notify only after solving both the position and size of the new rect.
+    if(!defer&&!this.#managed&&this.is_inside_tree()&&(observeRect||geometry&&signalHasConnections(this.resized)))
+      this.#syncRect()
+    else this[invalidateLocalTransform](false)
   }
   // The editor properties call the C++ overload with keep_offset = true.
   // Script calls to set_anchor() bind the opposite default explicitly.
@@ -742,15 +799,22 @@ export class Control extends GeometryBase {
     return max>0?width>0?Math.min(width,max):max:width
   }
   #applyCachedRect(x:number,y:number,w:number,h:number){
-    const posChanged=x!==this.#posCache.x||y!==this.#posCache.y
+    const pos=this.#posCache
+    const posChanged=x!==pos.x||y!==pos.y
     const before=this.#sizeCache
     const sizeChanged=w!==before.x||h!==before.y
-    if(posChanged){
-      this.#posCache=new Vector2(x,y)
-      this[invalidateLocalTransform]()
-    }
+    if(!posChanged&&!sizeChanged)return
+    if(posChanged)this.#posCache=new Vector2(x,y)
+    if(sizeChanged)this.#sizeCache=new Vector2(w,h)
+    const resized=sizeChanged&&(Math.abs(w-before.x)>Math.max(1,Math.abs(w))*1e-5||
+      Math.abs(h-before.y)>Math.max(1,Math.abs(h))*1e-5)
+    const moved=posChanged&&(Math.abs(x-pos.x)>Math.max(1,Math.abs(x))*1e-5||
+      Math.abs(y-pos.y)>Math.max(1,Math.abs(y))*1e-5)
+    if(posChanged||(typeof GDMINI_CANVAS_NOTIFICATIONS==='undefined'||GDMINI_CANVAS_NOTIFICATIONS)&&resized||
+       geometry&&(this.pivot_offset_ratio.x||this.pivot_offset_ratio.y))
+      this[invalidateLocalTransform](moved||resized)
+    if((moved||resized)&&this.is_inside_tree())itemRectChanged(this,resized)
     if(sizeChanged){
-      this.#sizeCache=new Vector2(w,h)
       if(this.#managed&&before.x!==w){
         const measured=this.#minValid
         this[offsetChanged]()
@@ -761,7 +825,6 @@ export class Control extends GeometryBase {
         if(measured&&!this.#minValid&&parent instanceof Control&&parent.is_inside_tree())
           parent.get_tree()[queueLayoutSort](parent)
       }
-      if(geometry&&(this.pivot_offset_ratio.x||this.pivot_offset_ratio.y))this[invalidateLocalTransform]()
       if(this[isContainer])this[containerQueueSort]?.()
       else{
         const children=childrenOf(this)
@@ -770,9 +833,11 @@ export class Control extends GeometryBase {
           if(c instanceof Control&&!c.#managed)c.#markAnchoredDirty()
         }
       }
-      if(geometry&&this.is_inside_tree()&&(
-          Math.abs(w-before.x)>Math.max(1,Math.abs(w))*1e-5||
-          Math.abs(h-before.y)>Math.max(1,Math.abs(h))*1e-5))this.resized.emit()
+      if(resized&&this.is_inside_tree()){
+        if(geometry)this.resized.emit()
+        if((typeof GDMINI_CANVAS_NOTIFICATIONS==='undefined'||GDMINI_CANVAS_NOTIFICATIONS)&&'_notification' in this)
+          this.notification(40)
+      }
     }
   }
   [fitChildRect](x:number,y:number,w:number,h:number){
@@ -823,6 +888,7 @@ export class Control extends GeometryBase {
     }else this[changeOffsets](x-parent.x*this.anchor_left,y-parent.y*this.anchor_top,
       x+size.x-parent.x*this.anchor_right,y+size.y-parent.y*this.anchor_bottom)
     if(this.#managed)this.#applyCachedRect(x,y,size.x,size.y)
+    else if(observeRect&&!this.is_inside_tree())this.#syncRect()
   }
   get size():Vector2{this.#syncRect();return this.#sizeCache}
   set size(v:Vector2){this[changeRect](this.position,v)}
@@ -1027,6 +1093,7 @@ class HoverRouter extends KeyboardBase {
       this.hover=this.hover.filter(n=>n!==control)
       control[guiHovered]=false
       control.mouse_exited.emit()
+      if(typeof GDMINI_CONTROL_CURSOR==='undefined'||GDMINI_CONTROL_CURSOR)updateCursor(this.tree,this.viewport,this.hover[0])
     }
   }
   hoverTarget(target:Control|null){
@@ -1050,6 +1117,7 @@ class HoverRouter extends KeyboardBase {
         n.mouse_entered.emit()
       }
     }
+    if(typeof GDMINI_CONTROL_CURSOR==='undefined'||GDMINI_CONTROL_CURSOR)updateCursor(this.tree,this.viewport,this.hover[0])
   }
 }
 const PointerBase=(typeof GDMINI_MOUSE_INPUT==='undefined'||GDMINI_MOUSE_INPUT?HoverRouter:KeyboardBase) as typeof HoverRouter
@@ -1093,6 +1161,30 @@ class GuiRouter extends PointerBase {
     }
     visit(root,0,false)
     return match as Control|null
+  }
+  handleGesture(event:InputEventGesture){
+    if(typeof GDMINI_GESTURE_INPUT!=='undefined'&&!GDMINI_GESTURE_INPUT)return false
+    this.tree[flushLayoutSort]()
+    const target=this.#find(event.position)
+    if(!target?.can_process())return false
+    const saved=this.accepted
+    this.accepted=false
+    let local=event.withPosition(transformPoint(inverse(target.screenMatrix()),event.position))
+    try{
+      // Gesture hit testing honors IGNORE, but STOP alone does not consume
+      // gestures. No touch capture, focus, hover or mouse button emulation.
+      for(let n:Node|null=target;n instanceof CanvasItem;n=n.get_parent()){
+        if(n instanceof Control&&n.get_mouse_filter_with_override()!==2){
+          n.gui_input.emit(local)
+          if(!n.is_inside_tree()||this.accepted||this.viewport.is_input_handled())return true
+          n._gui_input(local)
+          if(!n.is_inside_tree()||this.accepted||this.viewport.is_input_handled())return true
+        }
+        if(n.top_level)break
+        local=local.withPosition(transformPoint(n.localMatrix(),local.position))
+      }
+      return false
+    }finally{this.accepted=saved}
   }
   handle(event:PointerEvent2D){
     // The paired touch still has its own capture and GUI callbacks. Only

@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {ActionState,InputMap,Button,ButtonGroup,CheckBox,CheckButton,Color,Control,Game,HSlider,InputEventKey,InputEventMouseButton,InputEventMouseMotion,Label,
-  InputEventScreenDrag,InputEventScreenTouch,ItemList,LineEdit,Node,OptionButton,Panel,PanelContainer,ProgressBar,Rect2,
+  InputEventScreenDrag,InputEventScreenTouch,ItemList,LineEdit,MenuButton,Node,OptionButton,Panel,PanelContainer,PopupMenu,ProgressBar,Rect2,
   LabelSettings,ScrollContainer,StyleBoxEmpty,StyleBoxFlat,TabBar,
-  TabContainer,TextEdit,Theme,Vector2,Vector2i,VBoxContainer,VScrollBar,VSlider} from '@gdmini/engine2d'
+  TabContainer,TextEdit,Theme,Tree,Vector2,Vector2i,VBoxContainer,VScrollBar,VSlider} from '@gdmini/engine2d'
 import {miniTextInput} from '../hosts/text-input.mjs'
 
 const key=(game,code,mods={},unicode=0,nativeEditing=false)=>
@@ -403,6 +403,66 @@ test('OptionButton uses a viewport popup beyond the clipped parent and respects 
   choice.show_popup()
   root.remove_child(choice)
   assert.equal(game.viewport.guiPopup,undefined)
+})
+
+test('MenuButton submenus retain keyboard and touch routing beyond the parent clip',()=>{
+  const root=new Control(),menu=new MenuButton(),child=new PopupMenu(),popup=menu.get_popup()
+  root.clip_contents=true
+  root.add_child(menu)
+  menu.size=new Vector2(140,36)
+  child.add_item('Open',12)
+  child.add_item('Close',15)
+  popup.add_submenu_node_item('File',child)
+  const game=mount(root,156,40),ids=[]
+  child.id_pressed.connect(id=>ids.push(id))
+  menu.show_popup()
+  key(game,4194321)
+  assert.equal(child.visible,true)
+  assert.equal(child.get_visible_rect().size.x,child.size.x)
+  key(game,4194322)
+  key(game,4194309)
+  assert.deepEqual(ids,[15])
+  assert.equal(popup.visible,false)
+  assert.equal(child.visible,false)
+  assert.equal(menu.button_pressed,false)
+  menu.show_popup()
+  touch(game,2,20,51,true)
+  touch(game,2,20,51,false)
+  assert.equal(child.visible,true)
+  const {x,y}=child.position
+  touch(game,3,x+10,y+9,true)
+  touch(game,3,x+10,y+9,false)
+  assert.deepEqual(ids,[15,12])
+  assert.equal(game.viewport.guiPopup,undefined)
+})
+
+test('Tree control keeps keyboard scrolling, hit testing and folded rows in sync',()=>{
+  const tree=new Tree(),root=tree.create_item(),branch=root.create_child()
+  tree.hide_root=true
+  branch.set_text(0,'Files')
+  const files=Array.from({length:60},(_,i)=>{
+    const n=branch.create_child()
+    n.set_text(0,'File '+i)
+    return n
+  })
+  const game=mount(tree,180,100)
+  tree.grab_focus()
+  branch.select(0)
+  key(game,4194318)
+  assert.equal(tree.get_selected(),files.at(-1))
+  assert.ok(tree.get_scroll().y>0)
+  const area=tree.get_item_area_rect(files.at(-1),0)
+  assert.equal(tree.get_item_at_position(area.position.plus(new Vector2(32,5))),files.at(-1))
+  branch.collapsed=true
+  game.frame(0)
+  assert.equal(tree.get_scroll().y,0)
+  assert.equal(tree.get_item_area_rect(files.at(-1),0).size.y,0)
+  branch.collapsed=false
+  const r=tree.get_item_area_rect(files[0],0)
+  const p=r.position.plus(new Vector2(60,6))
+  touch(game,4,p.x,p.y,true)
+  touch(game,4,p.x,p.y,false)
+  assert.equal(tree.get_selected(),files[0])
 })
 
 test('Control presets keep the documented axis, update child pivots and coalesce bounds changes',()=>{

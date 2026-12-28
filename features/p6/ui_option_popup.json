@@ -1,0 +1,8 @@
+{
+  "id":"ui_option_popup",
+  "depends":["ui_popup_menu","key_input"],
+  "members":{
+    "OptionButton.get_popup":"ui_option_popup",
+    "OptionButton.set_disable_shortcuts":"ui_option_popup"
+  }
+}

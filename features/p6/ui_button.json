@@ -1,8 +1,8 @@
 {
   "id":"ui_button",
   "types":{"BaseButton":{
-    "properties":"button_mask keep_pressed_outside button_group",
-    "methods":"is_hovered set_button_mask get_button_mask set_keep_pressed_outside is_keep_pressed_outside set_button_group get_button_group"},
+    "properties":"shortcut shortcut_feedback button_mask keep_pressed_outside button_group",
+    "methods":"get_shortcut set_shortcut set_shortcut_feedback is_shortcut_feedback is_hovered set_button_mask get_button_mask set_keep_pressed_outside is_keep_pressed_outside set_button_group get_button_group"},
     "Button":{"constructible":true,
     "properties":"icon icon_alignment vertical_icon_alignment expand_icon",
     "methods":"set_button_icon get_button_icon set_icon_alignment get_icon_alignment set_vertical_icon_alignment get_vertical_icon_alignment set_expand_icon is_expand_icon"}}

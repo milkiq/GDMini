@@ -11,6 +11,7 @@ import {at,epsilon,nearby,point,ray,separation,solid,sweep,zero,type Hit,type So
 const filters='collision_mask collide_with_bodies:is_collide_with_bodies_enabled collide_with_areas:is_collide_with_areas_enabled'
 const rayFlags='hit_back_faces:is_hit_back_faces_enabled hit_from_inside:is_hit_from_inside_enabled'
 interface Filter {
+  hit_back_faces?:boolean
   collision_mask:number
   collide_with_bodies:boolean
   collide_with_areas:boolean
@@ -51,7 +52,7 @@ function dictionary(hit:Match,type:'ray'|'shape'|'rest'|'cast'){
   const row=new Dictionary(['rid',hit.target.rid,'collider_id',body.get_instance_id(),'shape',index])
   if(type!=='rest')row.set('collider',body)
   if(type==='ray'){
-    row.set('position',point);row.set('normal',normal);row.set('face_index',-1)
+    row.set('position',point);row.set('normal',normal);row.set('face_index',hit.face??-1)
   }else if(type!=='shape'){
     row.set('point',point);row.set('normal',normal);row.set('linear_velocity',body.$velocityAt(point))
   }
@@ -73,7 +74,7 @@ export class QueryResult extends DataObject {
   get_collider_id(i=0){return this.$hits[i]?.target.body.get_instance_id()??0}
   get_collider_rid(i=0){return this.$hits[i]?.target.rid??emptyRID}
   get_collider_shape(i=0){return this.$hits[i]?.target.index??0}
-  get_collider_face_index(){return -1}
+  get_collider_face_index(){return this.$hits[0]?.face??-1}
   get_collider_velocity(){return this.get_collider()?.$velocityAt(this.get_position())??zero}
   get_point(){return this.get_position()}
   get_position(){return this.$hits[0]?.point??zero}
@@ -111,7 +112,7 @@ export class DirectSpace extends DataObject {
   $ray(q:Filter,from:Vector3,to:Vector3,inside:boolean){
     let result:Match|null=null
     for(const target of this.$targets(q)){
-      const hit=ray(target.solid,from,to,inside)
+      const hit=ray(target.solid,from,to,inside,q.hit_back_faces)
       if(hit&&(!result||result.fraction>hit.fraction))result={...hit,target}
     }
     return result
@@ -251,7 +252,7 @@ export class CastNode extends Node3D implements Filter {
   }
   get_collider_rid(i=0){return this.$hits[i]?.target.rid??emptyRID}
   get_collider_shape(i=0){return this.$hits[i]?.target.index??-1}
-  get_collision_face_index(){return -1}
+  get_collision_face_index(){return this.$hits[0]?.face??-1}
   get_collision_normal(i=0){return this.$hits[i]?.normal??zero}
   get_collision_point(i=0){return this.$hits[i]?.point??zero}
 }

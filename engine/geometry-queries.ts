@@ -30,7 +30,7 @@ function pointInPolygon(p:Vector2,points:Vector2[]){
 
 // Incremental Delaunay triangulation. Keep boundary edges in discovery
 // order to make co-circular inputs reproducible across JS engines.
-function delaunay(points:Vector2[]){
+export function delaunay(points:Vector2[]){
   const n=points.length
   if(n<3)return indices([])
   let lx=Infinity,ly=Infinity,hx=-Infinity,hy=-Infinity

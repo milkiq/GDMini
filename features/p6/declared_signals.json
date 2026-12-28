@@ -1,0 +1,9 @@
+{
+  "id": "declared_signals",
+  "depends": [
+    "script_services"
+  ],
+  "members": {
+    "Object.has_signal": "declared_signals"
+  }
+}

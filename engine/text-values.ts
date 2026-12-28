@@ -1,21 +1,14 @@
 import {packedType} from './value.js'
+import {formatReal} from './number-text.js'
 import {emptySignal,emptyCallable,Signal,signalObject,signalName,callableName,callableObject,type GDObject} from './object.js'
 import {vectorInfo} from './variant-text.js'
 import {collectionTag,typeNames} from './collection-tags.js'
 
+export {formatReal}
+
 declare const GDMINI_VALUE_TEXT:boolean
 declare const GDMINI_SPACE_VALUES:boolean
 declare const GDMINI_PROJECTION:boolean
-
-export function formatReal(value:number,precision=14,forcePoint=true){
-  if(Number.isNaN(value))return 'nan'
-  if(value===Infinity)return 'inf'
-  if(value===-Infinity)return '-inf'
-  if(Number.isInteger(value)&&Math.abs(value)<1e21)return String(value)+(forcePoint?'.0':'')
-  const places=precision-(Math.abs(value)>=10?Math.floor(Math.log10(Math.abs(value))):0)
-  const s=value.toFixed(Math.max(0,places)).replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'')
-  return forcePoint&&!/[.e]/.test(s)?s+'.0':s
-}
 
 // JSON numbers are parsed as floats, including 1, 2 and 3. Keep their
 // provenance off the Array/Dictionary API, including through spatial wrappers.

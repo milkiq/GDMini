@@ -7,13 +7,44 @@
 | 玩家昵称、搜索、房间号 | `LineEdit` 支持占位文本、光标、水平滚动、选择、替换、删除、长度上限、清空按钮、只读和密码显示 |
 | 聊天草稿、留言、关卡说明 | `TextEdit` 支持多行输入、跨行选择替换、撤销重做、搜索、自动折行、滚动条、当前行高亮、占位文本和只读模式 |
 | 设置界面 | `CheckBox`、`CheckButton` 沿用按钮的点击、禁用、键盘确认和切换信号。普通按钮可以设置图标、图标对齐和缩放 |
+| 帮助页、重置链接 | `LinkButton` 支持按钮信号、悬停光标、下划线、文字省略和由宿主打开链接 |
+| 数量、重量、价格 | `SpinBox` 支持输入数字或算式、箭头步进、长按、拖动、滚轮和带单位的格式化显示 |
 | 音量、灵敏度 | `HSlider`、`VSlider` 支持鼠标、单指拖动、方向键、滚轮、刻度及拖动起止信号 |
 | 生命值、加载状态 | `ProgressBar` 支持四向填充、百分比、循环指示。`Range` 支持步长、页长、取整、比例、无信号赋值、共享与解除共享 |
 | 菜单、道具格、标签 | `GridContainer`、`CenterContainer`、`AspectRatioContainer`、`FlowContainer`、`HFlowContainer`、`VFlowContainer`、`HSeparator`、`VSeparator` 支持重新排布、最小尺寸、可见性及伸缩标志 |
 | 道具列表、关卡选择 | `ScrollContainer` 支持滚轮、Shift 换轴、触摸拖动、惯性、裁剪、跟随焦点和 `ensure_control_visible`。内置及独立的 `HScrollBar`、`VScrollBar` 都可通过 `Range` 的值和信号控制 |
 | 分页菜单 | `TabContainer` 在直接子控件之间切换，`TabBar` 可独立使用。支持增删、改名、图标、隐藏、禁用、方向键和切换信号 |
 | 选项列表 | `OptionButton` 支持弹出选择、键盘和点击、禁用项、分隔线、图标、ID、元数据和 `item_selected` 信号 |
+| 操作菜单、右键菜单 | `MenuButton.get_popup()` 和 `OptionButton.get_popup()` 返回同一按钮持有的 `PopupMenu`。也能单独创建菜单、设置快捷键和子菜单，或用鼠标、键盘和触摸选择条目 |
+| 目录、技能树 | `Tree` 与 `TreeItem` 支持多列、节点增删和移动、折叠、单元格和整行选择、多选、勾选传播、图标、按钮与滚动 |
 | 背包、好友列表 | `ItemList` 支持单选、Ctrl / Shift 多选、逐项切换、键盘查找、双击激活、右键选中、滚轮和单指拖动。可按宽度分栏、自动调整尺寸、修改前景与背景色、裁剪及缩放图标 |
+
+## 链接与数字输入
+
+用 Godot 4.8 打开[包裹重量示例](../tests/web_ui_link_spin/project.godot)。在输入框键入 `2 + 3`，按 Enter 后会显示 `5.00 kg`。点击右上角的 Reset 链接会恢复为 `12.00 kg`。示例把 `LinkButton.pressed` 接到场景脚本，留空 `uri`，因此不会打开外部页面。
+
+```gdscript
+func _ready():
+    var weight: SpinBox = $Weight
+    weight.step = 0.25
+    weight.custom_arrow_step = 5
+    weight.custom_arrow_round = true
+    weight.format = "%.2f kg"
+    var reset: LinkButton = $Reset
+    reset.underline = LinkButton.UNDERLINE_MODE_ON_HOVER
+```
+
+`LinkButton` 支持始终、悬停时和从不显示下划线。默认光标为手形，禁用后 `get_cursor_shape()` 返回箭头。普通控件也能通过 `mouse_default_cursor_shape` 或 `set_default_cursor_shape()` 指定光标。单行文字沿用 `Label` 的省略规则，`ellipsis_char` 取首个码点。文字方向、语言和结构化双向文本设置可读写，动态排版仍受导出字体和现有文本布局能力限制。
+
+浏览器宿主只尝试打开 HTTP、HTTPS 和 mailto 链接，会跳过带用户名或密码的地址，并受用户激活状态和弹窗策略限制。小游戏或自定义宿主可提供 `openURI(uri)` 回调。没有回调时，按钮仍会发出 `pressed` 信号。
+
+`SpinBox` 沿用 `Range` 的上下限、步长和 `value_changed` 信号。上例允许输入四分之一公斤，箭头按五公斤对齐，从 12 向上调到 15，向下调到 10。长按箭头连续调整，右键跳到上下限，编辑期间滚轮按 `step` 调整。可以从箭头处上下拖动，拖动范围受画布可接收的指针事件限制。箭头以几何图形绘制，支持主题颜色、间距和背景，暂不加载自定义箭头图标。
+
+`get_line_edit()` 返回内部编辑框。脚本写入其 `text` 后调用 `apply()` 提交，也可启用 `update_on_text_changed` 随输入更新。未设置 `format` 时可使用 `prefix` 和 `suffix`。设置 `format` 后以单个占位符格式化，例如 `%s kg` 或 `%.2f kg`。复数格式配合 `plural_format` 和 `format_auto_translate_mode` 使用。
+
+算式支持括号、四则运算、整数取余、幂、`PI`、`TAU` 和 `sqrt`、`pow`、`clamp` 等常用数值函数。`7/2` 得到 3，`7.0/2` 得到 3.5，随后按步长取值。解析器限制输入长度为 1024 个 UTF-16 单元，递归深度为 48，不能调用游戏脚本或访问宿主对象。解析失败时保留原数值。
+
+可运行 `python tests/web_ui_link_spin.py` 对照原版和导出模块的尺寸、数值与鼠标操作。测试使用回调记录外链，不访问网络。
 
 ## 锚点、焦点与主题
 
@@ -164,7 +195,10 @@ func highlight():
 - 默认允许未烘焙字符使用宿主字体。开启严格词表后，需事先提供所有可能出现的字符。复杂文字的双向排版、按字素簇移动光标、输入法预编辑绘制和右键菜单尚未覆盖。
 - 布局使用从左到右的方向和合并最小尺寸。尚未覆盖跨容器传递最大尺寸、自定义期望尺寸或完整的字体与图标继承。勾选标记、开关和滑块手柄使用内置图形，未导入逐状态主题图标。百分比使用阿拉伯数字。
 - 滚动内容通常由一个 `VBoxContainer` 或 `GridContainer` 包裹。内容的合并最小尺寸超过可视区域后才能滚动。手指拖过死区时会取消原按钮的按下状态。脚本可通过 `get_v_scroll_bar()`、`get_h_scroll_bar()` 或 `get_tab_bar()` 取得内部控件。内部装饰节点的层次与数量可能与 Godot 不同。
-- 选项弹层在当前视口内绘制。尚未提供独立的 `PopupMenu` 窗口、自定义搜索框、悬浮提示窗口、分栏拖放或跨容器拖放。场景中不支持的选项字段会在导出时报告。
+- 菜单绘制在当前视口的最上层，可以超出父控件的裁剪区域。独立的 `PopupMenu` 加入场景树后可调用 `popup()` 或 `popup_centered()`。弹层按视口可用空间定位和滚动，尺寸、阴影与桌面原生窗口可能有差异。暂不支持系统菜单、搜索栏和提示窗口。导出器会检查场景中 `MenuButton` 的 `popup/item_N/*` 和 `PopupMenu` 的 `item_N/*` 字段。
+- 菜单项的 ID 和索引是两个值。激活时先按 `hide_on_*` 设置关闭弹层，再依次发出 `id_pressed` 和 `index_pressed`。勾选状态由脚本更新，例如在 `index_pressed` 回调里调用 `toggle_item_checked(index)`。只使用普通下拉选项时，构建不会因为 `OptionButton` 自动引入完整菜单。
+- 用 `Tree.create_item()` 创建根节点，再用 `root.create_child()` 添加子项。树项由控件管理，可直接保存在变量中，不能作为场景节点添加。需要隐藏根行时设置 `hide_root`。多选模式下调用 `item.select(column, false)` 能保留原光标和其他选区。用户编辑勾选框会发出 `item_edited`，可通过 `get_edited()` 和 `get_edited_column()` 取回单元格，再显式调用 `propagate_check(column)`。
+- 树控件采用单行文字。数值范围支持步进调整，枚举范围点击后依次切换。暂不支持原版文本与数值编辑弹窗、自定义绘制、逐项字体与双向排版、悬浮提示窗口、粘性标题和拖放。`get_drop_section_at_position()` 可查询落点区域。
 - `ItemList` 每项使用一行文字，长文本显示省略号。可用 `get_selected_items()` 读取选中项，使用 `get_item_at_position(point, true)` 精确命中。调用 `select()` 不发出交互信号，需滚动到选中项时再调用 `ensure_current_is_visible()`。提示文字可读写，暂不绘制提示窗口。未支持逐项语言、双向排版、滚动提示纹理和多行条目。
 
 ## 验证
@@ -176,6 +210,7 @@ node --test tests/web-ui.test.mjs
 python -B -X utf8 tests/web_ui_layout.py
 python -B -X utf8 tests/web_ui.py --chrome
 python -B -X utf8 tests/web_ui_menus.py --chrome
+python -B -X utf8 tests/web_ui_tree_menu.py
 python -B -X utf8 tests/web_control.py --chrome
 python -B -X utf8 tests/web_item_list.py --chrome
 python -B -X utf8 tests/web_text_edit.py --chrome

@@ -3,11 +3,15 @@ import {MultiplayerPeer,OfflineMultiplayerPeer,CONNECTED,CONNECTING,DISCONNECTED
 import {takePacket} from './packet-peer.js'
 import {markPacked} from './value.js'
 import {packedBytes} from './bytes.js'
+import {SceneRPC} from './scene-rpc.js'
+import type {SceneTree} from './tree.js'
 
-// Godot 4.8 SceneMultiplayer commands. The low three bits select the
-// subsystem. Only raw data and the system protocol are accepted here.
+// Godot 4.8 SceneMultiplayer commands. The low three bits select the subsystem.
 const RAW=3,SYS=7,AUTH=0,ADD=1,DEL=2,RELAY=3
 declare const GDMINI_WEBRTC_MULTIPLAYER:boolean
+declare const GDMINI_SCENE_RPC:boolean
+declare const GDMINI_SCENE_REPLICATION:boolean
+export const bindMultiplayerTree=/* @__PURE__ */Symbol('multiplayer tree')
 type Authentication={started:number,local:boolean,remote:boolean}
 type AuthCallback=(id:number,bytes:number[])=>void
 function command(to:number,kind=RELAY){
@@ -42,6 +46,8 @@ export abstract class MultiplayerAPI extends RefCounted {
   is_server(){return this.get_unique_id()===SERVER}
   get_peers(){return markPacked(Array.from(this.peers),30)}
   poll():number{return 0}
+  rpc(_id:number,_object:unknown,_name:string,_args:unknown[]=[]):number{return 31}
+  [bindMultiplayerTree](_tree?:SceneTree){}
   object_configuration_add(_object:unknown,_configuration:unknown):number{return 31}
   object_configuration_remove(_object:unknown,_configuration:unknown):number{return 31}
 }
@@ -58,16 +64,40 @@ export class SceneMultiplayer extends MultiplayerAPI {
   #last=DISCONNECTED
   #busy=false
   #pending=new Map<number,Authentication>()
+  #rpc?:SceneRPC
   #generation=0
   #add?:(id:number)=>void
   #del?:(id:number)=>void
   constructor(){
     super()
+    if(typeof GDMINI_SCENE_RPC==='undefined'||GDMINI_SCENE_RPC)
+      this.#rpc=new SceneRPC(this,this.peers,(to,packet,mode,channel)=>this.#sendCommand(packet,to,mode,channel),
+        (id,fn)=>this.#asSender(id,fn))
     this.set_multiplayer_peer(new OfflineMultiplayerPeer())
   }
+  [bindMultiplayerTree](tree?:SceneTree){
+    if(this.#rpc&&this.#rpc.tree!==tree){this.#rpc.clear();this.#rpc.tree=tree}
+  }
+  rpc(id:number,object:unknown,name:string,args:unknown[]=[]):number{return this.#rpc?.rpc(id,object,name,args)??31}
+  #asSender(id:number,fn:()=>void){
+    const previous=this.sender
+    this.sender=id
+    try{fn()}finally{this.sender=previous}
+  }
+  get max_sync_packet_size(){return this.#rpc?.sync?.maxSync??1350}
+  set max_sync_packet_size(size:number){if(this.#rpc?.sync&&Number.isInteger(size)&&size>=128)this.#rpc.sync.maxSync=size}
+  get max_delta_packet_size(){return this.#rpc?.sync?.maxDelta??65535}
+  set max_delta_packet_size(size:number){if(this.#rpc?.sync&&Number.isInteger(size)&&size>=128)this.#rpc.sync.maxDelta=size}
+  set_max_sync_packet_size(size:number){this.max_sync_packet_size=size}
+  get_max_sync_packet_size(){return this.max_sync_packet_size}
+  set_max_delta_packet_size(size:number){this.max_delta_packet_size=size}
+  get_max_delta_packet_size(){return this.max_delta_packet_size}
   get root_path(){return this.#root}
   set root_path(path:string){
-    if(typeof path==='string'&&(!path||path.startsWith('/')))this.#root=path
+    if(typeof path==='string'&&(!path||path.startsWith('/'))&&path!==this.#root){
+      this.#root=path
+      this.#rpc?.clear()
+    }
   }
   set_root_path(path:string){this.root_path=path}
   get_root_path(){return this.root_path}
@@ -97,6 +127,7 @@ export class SceneMultiplayer extends MultiplayerAPI {
   get allow_object_decoding(){return false}
   is_object_decoding_allowed(){return false}
   clear(){
+    this.#rpc?.clear()
     this.#last=DISCONNECTED
     this.#pending.clear()
     this.peers.clear()
@@ -145,6 +176,7 @@ export class SceneMultiplayer extends MultiplayerAPI {
     if(this.#pending.delete(id)){
       if(!silent)this.peer_authentication_failed.emit(id)
     }else if(this.peers.delete(id)){
+      this.#rpc?.remove(id)
       if(typeof GDMINI_WEBRTC_MULTIPLAYER==='undefined'||GDMINI_WEBRTC_MULTIPLAYER){
         if(this.server_relay&&this.is_server()&&this.peer?.is_server_relay_supported()){
           for(const other of this.peers)this.#sendControl(other,command(id,DEL))
@@ -184,22 +216,24 @@ export class SceneMultiplayer extends MultiplayerAPI {
   }
   send_bytes(data:number[],id=0,mode=RELIABLE,channel=0){
     if(!data.length)return 30
+    return this.#sendCommand(append([RAW],data),id,mode,channel)
+  }
+  #sendCommand(packet:number[],id:number,mode:number,channel:number){
     const peer=this.peer
     if(!peer||peer.get_connection_status()!==CONNECTED)return 3
+    if(id>SERVER&&packet[0]!==RAW&&!this.is_server()&&peer.is_server_relay_supported()&&
+       (!this.server_relay||!this.peers.has(SERVER)))return 47
     peer.set_transfer_channel(channel)
     peer.set_transfer_mode(mode)
     if(this.server_relay&&!this.is_server()&&id!==SERVER&&peer.is_server_relay_supported()){
-      const header=command(id)
-      header.push(RAW)
       peer.set_target_peer(SERVER)
-      return peer.put_packet(append(header,data))
+      return peer.put_packet(append(command(id),packet))
     }
     if(id>0){
       if(!this.peers.has(id))return 47
       peer.set_target_peer(id)
-      return peer.put_packet(append([RAW],data))
+      return peer.put_packet(packet)
     }
-    const packet=append([RAW],data)
     for(const target of this.peers){
       if(target===-id)continue
       peer.set_target_peer(target)
@@ -226,10 +260,12 @@ export class SceneMultiplayer extends MultiplayerAPI {
       const id=idAt(packet)
       if(this.is_server()){
         if(typeof GDMINI_WEBRTC_MULTIPLAYER==='undefined'||GDMINI_WEBRTC_MULTIPLAYER){
-          // Only forward a single raw command. The authenticated transport
-          // supplies its sender, irrespective of the destination in the wire data.
-          if(packet[1]!==RELAY||packet.length<8||(packet[6]&7)!==RAW)return
+          // Only one command may be relayed. Never forward a second system
+          // envelope or trust an address in the payload as the sender.
+          if(packet[1]!==RELAY||packet.length<8||id===from)return
+          const kind=packet[6]&7
           if(id>0&&!this.peers.has(id))return
+          if(kind!==RAW&&(id<=SERVER||!this.#rpc?.receive(from,packet.subarray(6),id)))return
           const forwarded=append(command(from),packet.subarray(6))
           this.peer.set_transfer_mode(mode)
           this.peer.set_transfer_channel(channel)
@@ -249,12 +285,11 @@ export class SceneMultiplayer extends MultiplayerAPI {
       }
       offset=6
     }
-    // No script names, object decoding, RPCs or replication commands pass
-    // through this boundary. A peer_packet always carries owned raw bytes.
-    if(!this.#root||packet.length<offset+2||(packet[offset]&7)!==RAW)return
-    this.sender=from
-    try{this.peer_packet.emit(from,packedBytes(packet.subarray(offset+1)))}
-    finally{this.sender=0}
+    if(!this.#root||packet.length<offset+2)return
+    this.#asSender(from,()=>{
+      if((packet[offset]&7)===RAW)this.peer_packet.emit(from,packedBytes(packet.subarray(offset+1)))
+      else this.#rpc?.receive(from,packet.subarray(offset))
+    })
   }
   #update(peer:MultiplayerPeer){
     const status=peer.get_connection_status(),previous=this.#last
@@ -292,6 +327,8 @@ export class SceneMultiplayer extends MultiplayerAPI {
           if(generation!==this.#generation||this.#update(peer)!==CONNECTED)break
         }
       }
+      if((typeof GDMINI_SCENE_REPLICATION==='undefined'||GDMINI_SCENE_REPLICATION)&&
+         generation===this.#generation&&peer.get_connection_status()===CONNECTED)this.#rpc?.sync?.poll()
       return 0
     }finally{this.#busy=false}
   }

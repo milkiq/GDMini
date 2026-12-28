@@ -78,6 +78,9 @@ def link_call(reg, path, owner, name, args, loc, extra):
               'TWEEN_PATH', loc, name, 'static property path required')
         receiver = 'script:' + path if target['kind'] == 'self' else target['type']
         expected = property_type(reg, receiver, key['value'], loc)
+        if (key['value'].removeprefix(':').startswith('parameters/') and key['value'].endswith('/blend_position')
+                and expected == 'float' and end['type'] == 'Vector2'):
+            expected = 'Vector2'  # BlendSpace2D. The instance checks its parameter type when binding.
         check(compatible(expected, end['type']), 'TWEEN_TYPE', loc, key['value'], expected)
         if expected == 'int':
             extra['integral'] = True

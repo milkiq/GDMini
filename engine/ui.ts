@@ -1,7 +1,7 @@
 import {Control,childOrderChanged,childrenOf,containerQueueSort,entered,fitChildRect,flushLayoutSort,invalidateMinSize,isContainer,leaving,queueLayoutSort,canvasViewport,viewportInput,Signal} from './control.js'
 import {Color,Rect2,Vector2,Vector2i} from './value.js'
 import {compose} from './affine.js'
-import {cropSprite} from './sprite-region.js'
+import {cropSprite,tileTexture} from './sprite-region.js'
 import type {Affine,DrawCommand,PointerEvent2D,Services,Texture} from './ports.js'
 
 import {drawBox,type FlatBox} from './ui-box.js'
@@ -92,7 +92,7 @@ export class TextureRect extends Control {
   get_expand_mode(){return this.expand_mode}
   get stretch_mode(){return this.#stretch}
   set stretch_mode(v:number){
-    if(![0,2,3,4,5,6].includes(v))throw RangeError('Unsupported TextureRect stretch mode')
+    if(!Number.isInteger(v)||v<0||v>6)throw RangeError('Unsupported TextureRect stretch mode')
     this.#stretch=v
   }
   set_stretch_mode(v:number){this.stretch_mode=v}
@@ -108,6 +108,8 @@ export class TextureRect extends Control {
     const {width:w,height:h}=texture
     let size=box,offset=new Vector2()
     switch(this.stretch_mode){
+      case 1:
+        return tileTexture(out,{kind:'image',texture,transform,size,offset,flipH:this.flip_h,flipV:this.flip_v})
       case 2:case 3:
         size=new Vector2(w,h)
         if(this.stretch_mode===3)offset=box.minus(size).times(.5)
@@ -377,7 +379,7 @@ export class NinePatchRect extends Control {
 
 // Range snaps decimal inputs relative to the minimum. Match the precision
 // used before Godot's fixed-point division so 0.15 / 0.1 lands on the tie.
-function snapRange(value:number,step:number){
+export function snapRange(value:number,step:number){
   if((Number.isSafeInteger(value)&&Number.isSafeInteger(step))||Math.abs(value)>1e18*step)
     return Math.round(value/step)*step
   const scale=10**Math.min(18,14-Math.floor(Math.log10(Math.max(Math.abs(value),step))))

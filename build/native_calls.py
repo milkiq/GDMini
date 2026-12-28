@@ -81,6 +81,8 @@ def static_call(reg,event,args,where,path,name,body=()):
     elif key=='RegEx.create_from_string':
         pattern(reg,args,where)
         check(len(args)==1 or args[1]['type']=='bool','STATIC_ARGUMENT',where,key)
+    elif key in ('DirAccess.create_temp','FileAccess.create_temp'):
+        result['temporary']=len(params)
     elif owner=='DirAccess':
         result['directory']=len(params)
         if method=='copy_absolute' and str(args[0].get('value','')).startswith('res://'):

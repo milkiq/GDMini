@@ -1,0 +1,15 @@
+{
+  "id":"scene_spawn",
+  "depends":["scene_replication"],
+  "types":{
+    "MultiplayerSpawner":{
+      "constructible":true,
+      "methods":"add_spawnable_scene get_spawnable_scene_count get_spawnable_scene clear_spawnable_scenes spawn get_spawn_path set_spawn_path get_spawn_limit set_spawn_limit get_spawn_function set_spawn_function",
+      "properties":"spawn_path spawn_limit spawn_function",
+      "signals":"spawned despawned"
+    }
+  },
+  "limits":[
+    "Direct peers only. Scene IDs index a local list of up to 255 linked PackedScenes. Custom factories are local Callables and receive data Variants. No remote resource paths or object decoding."
+  ]
+}

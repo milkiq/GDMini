@@ -1,0 +1,21 @@
+{
+  "id":"gesture_input",
+  "depends":["event_actions"],
+  "types":{
+    "InputEventGesture":{
+      "abstract":true,
+      "properties":"position",
+      "methods":"get_position set_position"
+    },
+    "InputEventPanGesture":{
+      "constructible":true,
+      "properties":"delta",
+      "methods":"get_delta set_delta"
+    },
+    "InputEventMagnifyGesture":{
+      "constructible":true,
+      "properties":"factor",
+      "methods":"get_factor set_factor"
+    }
+  }
+}

@@ -1,5 +1,6 @@
 import {Vector2,type Color} from './value.js'
-import {axisName,joyName,keyString,mouseName,pointText} from './input-text.js'
+import {axisName,joyName,keyString,mouseName,pointText,numberText} from './input-text.js'
+import {SensorInput} from './input-sensors.js'
 import {GDObject,type TranslationSource,type InstanceScope} from './object.js'
 import type {NetworkPort} from './network-port.js'
 import type {AudioBackend,AudioBusMixer} from './audio-port.js'
@@ -37,6 +38,8 @@ export type TextInputPort={
   open(state:TextInputState,listener:TextInputListener):TextInputSession|undefined
 }
 export interface Services {
+  openURI?:(uri:string)=>void
+  cursorWindow?:WindowState
   translation?:TranslationSource
   instances?:InstanceScope
   audioServer?:AudioBusMixer
@@ -54,14 +57,24 @@ export interface Services {
   motion?:MotionQuery2D;input?:InputState;viewport?:Viewport2D
   audio?:AudioBackend;tweens?:TweenScheduler
 }
-export class InputState extends GDObject {
+declare const GDMINI_INPUT_SENSORS:boolean
+declare const GDMINI_GESTURE_INPUT:boolean
+declare const GDMINI_SCRIPT_CLASSES:boolean
+const InputBase=(typeof GDMINI_INPUT_SENSORS==='undefined'||GDMINI_INPUT_SENSORS?SensorInput:GDObject) as typeof SensorInput
+export class InputState extends InputBase {
   #down=new Set<string>()
   declare pointing?:Pick<Services,'emulateMouseFromTouch'|'emulateTouchFromMouse'|'viewport'>
   actionEvent?(event:InputEventAction):void
   motion?(event:InputEventMouseMotion):void
   vibration?:(ms:number)=>void
   inject?:(event:GameInputEvent)=>void
-  parse_input_event(event:GameInputEvent){this.inject?.(event)}
+  parse_input_event(event:GameInputEvent){
+    // Godot 4.8 dispatches a parsed gesture once in its gesture branch and
+    // again at the common tail. Both deliveries localize the window event.
+    if((typeof GDMINI_GESTURE_INPUT==='undefined'||GDMINI_GESTURE_INPUT)&&event instanceof InputEventGesture)
+      this.inject?.(this.pointing?.viewport?.localInput(event)??event)
+    this.inject?.(this.pointing?.viewport?.localInput(event)??event)
+  }
   vibrate_handheld(duration=500,amplitude=-1){
     if(duration>0&&Number.isFinite(duration)&&amplitude!==0)this.vibration?.(Math.floor(duration))
   }
@@ -79,6 +92,7 @@ export type PixelReader=(asset:string)=>{width:number;height:number;data:Uint8Ar
 export type CanvasMaps={normal_texture:Texture|null;specular_texture:Texture|null;specular_color:Color;
   specular_shininess:number;texture_filter:number;texture_repeat:number}
 export type Texture={asset:string;width:number;height:number;source?:readonly [number,number,number,number];filterClip?:boolean;repeat?:number;
+  wrapSize?:readonly [number,number];
   texture_repeat?:number;canvasMaps?:CanvasMaps;runtimePixels?():RuntimePixels|undefined;opaqueAt?(x:number,y:number):boolean}
 // The active backend owns the glyph pixels, either a canvas or a GPU texture.
 // Widths use the same entry limit but have no pixel cost.
@@ -125,12 +139,12 @@ export type FrameCommands=DrawCommand[] & {passes?:readonly SurfacePass[]}
 // coordinates and may be shared by several frames of the same CanvasItem.
 export type TriangleMesh={indices:number[];uv?:Vector2[];colors?:Color[];texture?:Texture}
 export type UniformSpec={name:string;type:'bool'|'int'|'float'|'vec2'|'vec4'|'color'|'sampler2D'
-  filter?:'nearest'|'linear'|'linear_mipmap'|'nearest_mipmap';repeat?:boolean;screen?:boolean}
+  filter?:'nearest'|'linear'|'linear_mipmap'|'nearest_mipmap';repeat?:boolean|'mirror';screen?:boolean}
 export type CanvasVarying={interp?:string;type:string;name:string}
 export type CanvasProgram={vertex:string;fragment:string;common:string;additive:boolean;multiply?:boolean;lightMode?:number;uniforms:readonly UniformSpec[];varyings?:readonly CanvasVarying[]}
 export type UniformValue=number|boolean|Vector2|Color|{x:number;y:number;z:number;w:number}|Texture|null
 export type CanvasEffect={groupScreen?:boolean;groupMipmaps?:boolean;path:string;program:CanvasProgram;values:ReadonlyMap<string,UniformValue>;time:number}
-export type DrawCommand={transform:Affine;clip?:Bounds;snap?:boolean;z?:number;additive?:true;effect?:CanvasEffect;effectCanvas?:number;
+export type DrawCommand={transform:Affine;clip?:Bounds;snap?:boolean;z?:number;additive?:true;effect?:CanvasEffect;effectCanvas?:number;repeat?:number;
   mask?:{mode:1|2;items:readonly DrawCommand[]}} & (
   | {kind:'polygon';points:Vector2[];color:Color;uv?:Vector2[];mesh?:TriangleMesh;sampling?:Sampling}
   | {kind:'rect';size:Vector2;color:Color}
@@ -150,6 +164,7 @@ export type WindowState={
   cursor?:number;mouseMode?:number;setCursor?:(shape:number)=>void;setMouseMode?:(mode:number)=>void
 }
 export type DisplaySize={width:number;height:number;renderWidth?:number;renderHeight?:number;locale?:string;
+  openURI?:(uri:string)=>void;
   readPixels?:PixelReader;
   textInput?:TextInputPort;
   network?:NetworkPort;now?:()=>number;
@@ -371,7 +386,61 @@ export class InputEventAction extends InputEvent {
   set_event_index(v:number){this.event_index=v}
   get_event_index(){return this.event_index}
 }
-export type GameInputEvent=PointerEvent2D|InputEventKey|InputEventJoypadMotion|InputEventJoypadButton|InputEventAction
+interface ShortcutResource {get_as_text():string}
+export class InputEventShortcut extends InputEvent {
+  readonly pressed=true
+  readonly canceled=false
+  shortcut:ShortcutResource|null=null
+  set_shortcut(value:ShortcutResource|null){this.shortcut=value}
+  get_shortcut(){return this.shortcut}
+  override as_text(){return this.shortcut?'Input Event with Shortcut='+this.shortcut.get_as_text():'None'}
+}
+
+export abstract class InputEventGesture extends InputEventWithModifiers {
+  readonly canceled=false
+  readonly pressed=false
+  constructor(public position=new Vector2(),modifiers:KeyModifiers={}){super(modifiers)}
+  get_position(){return this.position}
+  set_position(value:Vector2){this.position=value}
+  protected copyGesture<T extends InputEventGesture>(event:T){
+    this.copyWindow(event)
+    if(typeof GDMINI_SCRIPT_CLASSES==='undefined'||GDMINI_SCRIPT_CLASSES)
+      for(const key of this.get_meta_list())event.set_meta(key,this.get_meta(key))
+    return event
+  }
+  abstract withPosition(position:Vector2):InputEventGesture
+  xformed_by(transform:Transform2D,offset=new Vector2()){
+    return this.withPosition(transform.times(this.position.plus(offset)))
+  }
+}
+export class InputEventPanGesture extends InputEventGesture {
+  constructor(position=new Vector2(),public delta=new Vector2(),modifiers:KeyModifiers={}){super(position,modifiers)}
+  get_delta(){return this.delta}
+  set_delta(value:Vector2){this.delta=value}
+  withPosition(position:Vector2){
+    return this.copyGesture(new InputEventPanGesture(position,this.delta,{...this.modifiers}))
+  }
+  override as_text(){
+    return typeof GDMINI_INPUT_TEXT==='undefined'||GDMINI_INPUT_TEXT?
+      'Pan Gesture at ('+pointText(this.position)+') with delta ('+pointText(this.delta)+')':''
+  }
+}
+export class InputEventMagnifyGesture extends InputEventGesture {
+  private magnification:number
+  constructor(position=new Vector2(),factor=1,modifiers:KeyModifiers={}){super(position,modifiers);this.magnification=Math.fround(factor)}
+  get factor(){return this.magnification}
+  set factor(value:number){this.magnification=Math.fround(value)}
+  get_factor(){return this.factor}
+  set_factor(value:number){this.factor=value}
+  withPosition(position:Vector2){
+    return this.copyGesture(new InputEventMagnifyGesture(position,this.factor,{...this.modifiers}))
+  }
+  override as_text(){
+    return typeof GDMINI_INPUT_TEXT==='undefined'||GDMINI_INPUT_TEXT?
+      'Magnify Gesture at ('+pointText(this.position)+') with factor '+numberText(this.factor):''
+  }
+}
+export type GameInputEvent=PointerEvent2D|InputEventGesture|InputEventKey|InputEventJoypadMotion|InputEventJoypadButton|InputEventAction|InputEventShortcut
 export class InputEventScreenTouch extends InputEventFromWindow {
   #pressed:boolean
   get pressed(){return this.#pressed&&!this.canceled}

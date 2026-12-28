@@ -18,8 +18,8 @@ func encode(reader,v,loc):
     var surface = v
     var meta = {"width":v.get_width(), "height":v.get_height()}
     if v is CanvasTexture:
-        if v.texture_repeat not in [0,1,2]:
-            reader.problem(loc,"CanvasTexture requires non-mirrored repeat")
+        if v.texture_repeat not in [0,1,2,3]:
+            reader.problem(loc,"invalid CanvasTexture repeat mode")
             return null
         surface = v.diffuse_texture
         if v.texture_repeat != 0:

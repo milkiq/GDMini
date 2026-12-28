@@ -207,6 +207,7 @@ text = "PLAY"
     result=project_build(project,out,'module',renderer='webgl3d')
     assert result['status']=='built',result.get('issues')
     assert 'translation' in result['features']
+    assert not {'dist/translation-data.js', 'dist/locale-rules.js'} & set(result['modules'])
     actual=replay(out/'payload/game.mjs',"""
 const game=pkg.createGame().startGame()
 const page=game.tree.current_scene
@@ -227,6 +228,7 @@ def run(work):
     write(project)
     module,ir,raw,records=compile_case(project,work/'out')
     assert 'translation' in {f['id'] for f in ir['features']}
+    assert not {'dist/translation-data.js', 'dist/locale-rules.js'} & set(read(work/'out/report/modules.json'))
     font=ir['ui']['fonts'][0]
     assert font.get('dynamic')
     for value in ('Enter name','Commencer','монеты','pièces'):

@@ -1,0 +1,31 @@
+[gd_resource type="SpriteFrames" format=3]
+
+[ext_resource type="Texture2D" path="res://sheet.png" id="1"]
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_left"]
+atlas = ExtResource("1")
+region = Rect2(0, 0, 16, 16)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_right"]
+atlas = ExtResource("1")
+region = Rect2(32, 0, 16, 16)
+margin = Rect2(2, 3, 8, 8)
+filter_clip = true
+
+[resource]
+animations = [{
+"frames": [{"duration": 1.0, "texture": SubResource("AtlasTexture_left")}, {"duration": 2.0, "texture": SubResource("AtlasTexture_right")}],
+"loop": 1,
+"name": &"walk",
+"speed": 10.0
+}, {
+"frames": [{"duration": 1.0, "texture": null}, {"duration": 1.0, "texture": SubResource("AtlasTexture_left")}],
+"loop": 0,
+"name": &"appear",
+"speed": 10.0
+}, {
+"frames": [{"duration": 1.0, "texture": SubResource("AtlasTexture_right")}, {"duration": 0.5, "texture": SubResource("AtlasTexture_left")}],
+"loop": 2,
+"name": &"ping",
+"speed": 10.0
+}]

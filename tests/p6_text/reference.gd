@@ -31,4 +31,15 @@ func run():
     file=FileAccess.open("res://.godot/choices.json",FileAccess.WRITE)
     file.store_string(JSON.stringify(choices))
     file.close()
+    # clear/append_text edit the item stack independently of the text property.
+    book.clear()
+    var edits = [[book.text, book.get_parsed_text(), book.get_total_character_count()]]
+    book.append_text("[color=#112233]A[/color]")
+    book.append_text("𠮷")
+    edits.append([book.text, book.get_parsed_text(), book.get_total_character_count()])
+    book.bbcode_enabled = false
+    edits.append([book.text, book.get_parsed_text(), book.get_total_character_count()])
+    file = FileAccess.open("res://.godot/edits.json", FileAccess.WRITE)
+    file.store_string(JSON.stringify(edits))
+    file.close()
     quit()

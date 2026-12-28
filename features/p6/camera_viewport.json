@@ -1,0 +1,13 @@
+{
+  "id": "camera_viewport",
+  "depends": [
+    "camera",
+    "viewports"
+  ],
+  "types": {},
+  "members": {
+    "Camera2D.custom_viewport": "camera_viewport",
+    "Camera2D.set_custom_viewport": "camera_viewport",
+    "Camera2D.get_custom_viewport": "camera_viewport"
+  }
+}

@@ -1,7 +1,7 @@
 {
   "id":"translation",
   "depends":["script_services"],
-  "types":{"TranslationServer":{"abstract":true,"methods":"get_locale set_locale get_tool_locale get_loaded_locales translate translate_plural compare_locales standardize_locale has_translation_for_locale"}},
+  "types":{"TranslationServer":{"abstract":true,"methods":"get_locale set_locale get_tool_locale get_loaded_locales translate translate_plural compare_locales standardize_locale has_translation_for_locale add_translation remove_translation has_translation clear get_translation_object get_translations find_translations get_plural_rules"}},
   "members":{
     "Object.tr":"translation","Object.tr_n":"translation",
     "Object.set_message_translation":"translation","Object.can_translate_messages":"translation",

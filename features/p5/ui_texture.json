@@ -10,6 +10,6 @@
     }
   },
   "limits": [
-    "Keep-size or ignore-size expansion. No tiling. PNG and atlas sources only."
+    "Tile, scale, keep and aspect stretch modes. Tile mode crops the last row and column."
   ]
 }

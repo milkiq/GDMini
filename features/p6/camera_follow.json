@@ -1,0 +1,27 @@
+{
+  "id": "camera_follow",
+  "depends": [
+    "camera"
+  ],
+  "types": {},
+  "members": {
+    "Camera2D.drag_horizontal_enabled": "camera_follow",
+    "Camera2D.drag_vertical_enabled": "camera_follow",
+    "Camera2D.drag_horizontal_offset": "camera_follow",
+    "Camera2D.drag_vertical_offset": "camera_follow",
+    "Camera2D.drag_left_margin": "camera_follow",
+    "Camera2D.drag_top_margin": "camera_follow",
+    "Camera2D.drag_right_margin": "camera_follow",
+    "Camera2D.drag_bottom_margin": "camera_follow",
+    "Camera2D.set_drag_horizontal_enabled": "camera_follow",
+    "Camera2D.is_drag_horizontal_enabled": "camera_follow",
+    "Camera2D.set_drag_vertical_enabled": "camera_follow",
+    "Camera2D.is_drag_vertical_enabled": "camera_follow",
+    "Camera2D.set_drag_horizontal_offset": "camera_follow",
+    "Camera2D.get_drag_horizontal_offset": "camera_follow",
+    "Camera2D.set_drag_vertical_offset": "camera_follow",
+    "Camera2D.get_drag_vertical_offset": "camera_follow",
+    "Camera2D.set_drag_margin": "camera_follow",
+    "Camera2D.get_drag_margin": "camera_follow"
+  }
+}

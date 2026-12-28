@@ -1,0 +1,6 @@
+{
+  "id":"canvas_rect",
+  "depends":["canvas"],
+  "members":{"CanvasItem.item_rect_changed":"canvas_rect"},
+  "limits":["Rectangle changes from Control layout, Sprite2D sheet and image edits, and AnimatedSprite2D centering or offset."]
+}

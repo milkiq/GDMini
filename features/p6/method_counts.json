@@ -1,0 +1,9 @@
+{
+  "id": "method_counts",
+  "depends": [
+    "script_services"
+  ],
+  "members": {
+    "Object.get_method_argument_count": "method_counts"
+  }
+}

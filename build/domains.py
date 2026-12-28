@@ -26,7 +26,7 @@ def verify_phases(scripts,scenes,reg,errors):
     # itself. It inherits the union of every reachable call site, including
     # callers on other nodes, autoloads, wrappers and separately loaded scenes.
     roots={'@implicit_new','@implicit_ready','@static_initializer','_init','_ready','_enter_tree',
-           '_exit_tree','_physics_process','_process','_input','_gui_input','_unhandled_input',
+           '_exit_tree','_physics_process','_process','_input','_gui_input','_shortcut_input','_unhandled_key_input','_unhandled_input',
            '_input_event','_draw','_mouse_enter','_mouse_exit','_mouse_shape_enter','_mouse_shape_exit'}
     children=defaultdict(set)
     chains={}

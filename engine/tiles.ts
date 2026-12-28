@@ -1,9 +1,9 @@
-import {Node2D} from './canvas.js'
+import {Node2D,observeTransform} from './canvas.js'
 import {entered} from './tree.js'
 import {Signal} from './object.js'
 import type {Affine, DrawCommand} from './ports.js'
 import {Vector2,Vector2i,Rect2i,markPacked,type Color} from './value.js'
-import {TileSet,TileData,H,V,T,none,key} from './tile-atlas.js'
+import {TileSet,TileData,H,V,T,none,key,cellAt,centre} from './tile-atlas.js'
 import {TileMapPattern,neighborCell} from './tile-pattern.js'
 import {tileClock} from './tile-animation.js'
 import {issueRID} from './variants.js'
@@ -31,11 +31,6 @@ type Runs={runs:readonly number[]}
 const f=Math.fround
 const invalid=(p:Vector2i)=>p.x===-1&&p.y===-1
 const index=(n:number)=>Number.isInteger(n)&&n>=0&&n<=32767
-const grid=(value:number,pitch:number)=>Math.floor(f(f(value/pitch)+f(.00005)))
-
-function centre(p:Vector2i,s:Vector2i){
-  return new Vector2(f(f(p.x)+.5)*s.x,f(f(p.y)+.5)*s.y)
-}
 
 // TileData orientation is applied first, the texture origin is subtracted,
 // then the cell's own transpose and flips are applied around its centre.
@@ -65,6 +60,7 @@ function visible(m:Affine,view:Vector2|undefined,x:number,y:number,w:number,h:nu
 }
 
 export class TileMapLayer extends Node2D {
+  constructor(){super();observeTransform(this)}
   readonly changed=new Signal(this)
   #set:TileSet|null=null
   #enabled=true
@@ -249,7 +245,7 @@ export class TileMapLayer extends Node2D {
   }
   local_to_map(p:Vector2){
     const s=this.#set?.tile_size
-    return s?new Vector2i(grid(p.x,s.x),grid(p.y,s.y)):new Vector2i()
+    return s?cellAt(p,s):new Vector2i()
   }
   map_to_local(p:Vector2i){return this.#set?centre(p,this.#set.tile_size):new Vector2()}
   get_surrounding_cells(p:Vector2i){return [0,4,8,12].map(side=>this.get_neighbor_cell(p,side))}

@@ -1,5 +1,6 @@
 import {Node,afterReady,internalActive,internalStep} from './tree.js'
 import {Signal,dispose} from './object.js'
+import type {Texture} from './ports.js'
 import type {SpriteFrames} from './sprite-frames.js'
 
 const f=Math.fround
@@ -10,20 +11,20 @@ const finite=(v:number)=>{
   return x
 }
 
-export interface SpritePlayback {
+export interface SpritePlayback<I=Texture> {
   readonly sprite_frames_changed:Signal
   readonly animation_changed:Signal
   readonly animation_finished:Signal
   readonly animation_looped:Signal
   readonly frame_changed:Signal
-  sprite_frames:SpriteFrames|null
+  sprite_frames:SpriteFrames<I>|null
   animation:string
   autoplay:string
   frame:number
   frame_progress:number
   speed_scale:number
-  get_sprite_frames():SpriteFrames|null
-  set_sprite_frames(frames:SpriteFrames|null):void
+  get_sprite_frames():SpriteFrames<I>|null
+  set_sprite_frames(frames:SpriteFrames<I>|null):void
   get_animation():string
   set_animation(key:string):void
   get_autoplay():string
@@ -41,19 +42,19 @@ export interface SpritePlayback {
   stop():void
   play(name?:string,customSpeed?:number,fromEnd?:boolean):void
   play_backwards(name?:string):void
-  $frameTexture():ReturnType<SpriteFrames['get_frame_texture']>|undefined
+  $frameTexture():I|null|undefined
 }
 
 // AnimatedSprite2D and AnimatedSprite3D use the same playback clock and signals.
 // Only the spatial or canvas subclass decides how a frame is rendered.
-export function spritePlayback<T extends new(...args:any[])=>Node>(Base:T):T & (new(...args:any[])=>SpritePlayback){
+export function spritePlayback<T extends new(...args:any[])=>Node,I=Texture>(Base:T):T & (new(...args:any[])=>SpritePlayback<I>){
   return class SpritePlayback extends Base {
     readonly sprite_frames_changed=new Signal(this)
     readonly animation_changed=new Signal(this)
     readonly animation_finished=new Signal(this)
     readonly animation_looped=new Signal(this)
     readonly frame_changed=new Signal(this)
-    #frames:SpriteFrames|null=null
+    #frames:SpriteFrames<I>|null=null
     #animation='default'
     #playing=false
     #index=0
@@ -64,7 +65,7 @@ export function spritePlayback<T extends new(...args:any[])=>Node>(Base:T):T & (
     autoplay=''
     #refresh=()=>this.set_frame_and_progress(this.#index,this.#progress)
     get sprite_frames(){return this.#frames}
-    set sprite_frames(value:SpriteFrames|null){
+    set sprite_frames(value:SpriteFrames<I>|null){
       if(value===this.#frames)return
       this.#frames?.changed.disconnect(this.#refresh)
       this.#frames=value
@@ -180,7 +181,7 @@ export function spritePlayback<T extends new(...args:any[])=>Node>(Base:T):T & (
     }
     $frameTexture(){return this.#frames?.get_frame_texture(this.#animation,this.#index)}
     get_sprite_frames(){return this.sprite_frames}
-    set_sprite_frames(frames:SpriteFrames|null){this.sprite_frames=frames}
+    set_sprite_frames(frames:SpriteFrames<I>|null){this.sprite_frames=frames}
     get_animation(){return this.animation}
     set_animation(key:string){this.animation=key}
     get_autoplay(){return this.autoplay}

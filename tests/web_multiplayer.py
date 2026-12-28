@@ -50,11 +50,14 @@ def ports():
 
 
 @contextmanager
-def server(work):
+def server(work, driver='web_multiplayer_server.gd', project=None):
     src = work / 'server'
-    src.mkdir()
+    if project:
+        stage(project, src)
+    else:
+        src.mkdir()
     (src / 'project.godot').write_text('config_version=5\n[application]\nconfig/name="Loopback"\n', 'utf8')
-    shutil.copyfile(TESTS / 'web_multiplayer_server.gd', src / 'server.gd')
+    shutil.copyfile(TESTS / driver, src / 'server.gd')
     profile = work / 'server-profile'
     profile.mkdir()
     env = dict(os.environ, APPDATA=str(profile), LOCALAPPDATA=str(profile), GDMINI_TRACE_FILE='')

@@ -109,7 +109,14 @@ def access(reg,base,index,loc,value=None):
         assignable(reg,element,value,loc)
     reg.feature('collections',loc)
     if value is None:
-        return dict(kind='collection',helper='dictionaryAt' if is_dict else 'arrayAt',type=element,args=[base,index])
+        result=dict(kind='collection',helper='dictionaryAt' if is_dict else 'arrayAt',type=element,args=[base,index])
+        # MethodInfo.args is an untyped Array of PropertyInfo dictionaries.
+        # Keep the element shape for iteration without changing its runtime tag.
+        if is_dict and base.get('descriptor')=='method' and index['kind']=='literal':
+            if index['value']=='args':result.update(type='Array',descriptor='arguments')
+            if index['value']=='return':result.update(type='Dictionary')
+        if not is_dict and base.get('descriptor')=='arguments':result.update(type='Dictionary')
+        return result
     return dict(kind='collection',helper='dictionarySet' if is_dict else 'arrayWrite',type='Nil',args=[base,index,value])
 
 def method_call(reg,base,method,args,loc):

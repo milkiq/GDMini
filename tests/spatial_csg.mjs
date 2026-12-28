@@ -20,14 +20,16 @@ assert.equal(gate.get_meshes()[1],mesh)
 assert.equal(operand.bake_static_mesh(),null)
 assert.equal(operand.get_operation(),2)
 assert.equal(operand.get_size().z,3)
-assert.throws(()=>operand.set_size(new Vector3()),/Static CSG/)
-assert.throws(()=>{operand.operation=0},/Static CSG/)
-assert.throws(()=>operand.hide(),/Static CSG/)
-assert.throws(()=>{operand.position=new Vector3(0,3,4)},/Static CSG/)
+operand.set_size(new Vector3(2,3,4))
+operand.operation=0
+operand.hide()
+operand.position=new Vector3(0,3,4)
+assert.equal(operand.visible,false)
+assert.equal(operand.get_size().x,2)
 gate.position=new Vector3(3,0,1)
 assert.equal(gate.global_transform.origin.x,3)
 assert.equal(operand.global_transform.origin.x,3)
-console.log('PASS baked CSG roots, operand access and mutation checks')
+console.log('PASS CSG roots, operand access and mutation checks')
 
 if(process.argv[2]){
   const {createGame}=await import(pathToFileURL(process.argv[2]))
@@ -44,5 +46,10 @@ if(process.argv[2]){
     const shape=lab.get_node(name)
     assert.ok(shape.bake_static_mesh().get_surface_count()>0,name)
   }
+  const window=lab.get_node('Gate/Window')
+  assert.throws(()=>window.set_size(new Vector3()),/Static CSG/)
+  assert.throws(()=>{window.operation=0},/Static CSG/)
+  assert.throws(()=>window.hide(),/Static CSG/)
+  assert.throws(()=>{window.position=new Vector3(0,3,4)},/Static CSG/)
   console.log('PASS Godot 4.8 and exported CSG mesh queries, transforms and properties')
 }

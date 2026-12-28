@@ -3,6 +3,15 @@
 export const defer = Symbol('defer')
 export const dispose = Symbol('dispose')
 import {getIndexed,setIndexed} from './indexed-property.js'
+import {declaresSignal,describeSignals,methodArgumentCount,userSignalSpec,type SignalSpec} from './member-info.js'
+declare const GDMINI_DECLARED_SIGNALS:boolean
+declare const GDMINI_USER_SIGNALS:boolean
+declare const GDMINI_SIGNAL_LIST:boolean
+declare const GDMINI_METHOD_COUNTS:boolean
+const userSignals=typeof GDMINI_USER_SIGNALS==='undefined'||GDMINI_USER_SIGNALS
+const customSignals=/* @__PURE__ */ new WeakMap<object,Map<string,{signal:Signal<any[]>,spec:SignalSpec}>>()
+const customNames=/* @__PURE__ */ new WeakMap<object,string>()
+const dropConnections=/* @__PURE__ */ Symbol('dropConnections')
 declare const GDMINI_INDEXED_PROPERTY:boolean
 export const alive = Symbol('alive')
 export const signalConnections = Symbol('signalConnections')
@@ -164,13 +173,12 @@ const ServiceObject=/* @__PURE__ */ (()=>class ServiceObject extends LocaleBase 
     return isMethodSlot(Object.getPrototypeOf(this),name)
   }
   connect(name:string,fn:Listener,flags=0){
-    const signal=Reflect.get(this,name)
-    if(!(signal instanceof Signal))throw Error('Missing signal '+name)
-    return signal.connect(fn,flags)
+    return connectNamed(byName(this as unknown as GDObject,name),fn,flags)
   }
   emit_signal(name:string,...args:unknown[]){
-    const signal=Reflect.get(this,name)
-    if(!(signal instanceof Signal))throw Error('Missing signal '+name)
+    const signal=byName(this as unknown as GDObject,name)
+    if(!signal)return 2
+    if((typeof GDMINI_SIGNAL_INFO==='undefined'||GDMINI_SIGNAL_INFO)&&blocked.has(this as unknown as GDObject))return 28
     signal.emit(...args)
     return 0
   }
@@ -185,9 +193,15 @@ const ServiceObject=/* @__PURE__ */ (()=>class ServiceObject extends LocaleBase 
 const ServiceBase=(typeof GDMINI_SCRIPT_SERVICES==='undefined'||GDMINI_SCRIPT_SERVICES?
   ServiceObject:LocaleBase) as typeof ServiceObject
 function byName(owner:GDObject,name:string){
+  if(typeof name!=='string')return null
+  const custom=userSignals&&customSignals.get(owner)?.get(name)
+  if(custom)return custom.signal
   const signal=Object.getOwnPropertyDescriptor(owner,name)?.value
-  if(!(signal instanceof Signal)||signal[signalOwner]()!==owner)throw Error('Missing signal '+name)
-  return signal
+  return signal instanceof Signal&&signal[signalOwner]()===owner?signal:null
+}
+function connectNamed(signal:Signal<any[]>|null|undefined,fn:Listener,flags=0){
+  if(!signal||typeof fn!=='function'||(!(flags&CONNECT_REFERENCE_COUNTED)&&signal.is_connected(fn)))return 31
+  return signal.connect(fn,flags)
 }
 function isLinkedObject(value:unknown):value is object{return value instanceof GDObject}
 class IndexedObject extends ServiceBase {
@@ -196,9 +210,55 @@ class IndexedObject extends ServiceBase {
 }
 const IndexedBase=(typeof GDMINI_INDEXED_PROPERTY==='undefined'||GDMINI_INDEXED_PROPERTY?
   IndexedObject:ServiceBase) as typeof IndexedObject
-class SignalServices extends IndexedBase {
-  disconnect(name:string,fn:Listener){byName(this,name).disconnect(fn)}
-  is_connected(name:string,fn:Listener){return byName(this,name).is_connected(fn)}
+class CountObject extends IndexedBase {
+  get_method_argument_count(name:string){return methodArgumentCount(this,name)}
+}
+const CountBase=(typeof GDMINI_METHOD_COUNTS==='undefined'||GDMINI_METHOD_COUNTS?CountObject:IndexedBase) as typeof CountObject
+
+class DeclaredObject extends CountBase {
+  has_signal(name:string){
+    if(typeof name!=='string')return false
+    if(userSignals&&customSignals.get(this)?.has(name))return true
+    const own=Object.getOwnPropertyDescriptor(this,name)?.value
+    return own instanceof Signal&&own[signalOwner]()===(this as object)||declaresSignal(this,name)
+  }
+}
+const DeclaredBase=(typeof GDMINI_DECLARED_SIGNALS==='undefined'||GDMINI_DECLARED_SIGNALS?
+  DeclaredObject:CountBase) as typeof DeclaredObject
+
+class ListedObject extends DeclaredBase {
+  get_signal_list(wrap?:(entries:Map<string,unknown>)=>unknown){
+    const signals=userSignals?customSignals.get(this):undefined
+    return describeSignals(this,signals?[...signals.values()].map(row=>row.spec):[],wrap)
+  }
+}
+const ListedBase=(typeof GDMINI_SIGNAL_LIST==='undefined'||GDMINI_SIGNAL_LIST?ListedObject:DeclaredBase) as typeof ListedObject
+
+// Runtime declarations live in a separate namespace. They never install a
+// field on a game object or perform a computed lookup on a host prototype.
+class CustomSignalObject extends ListedBase {
+  add_user_signal(name:string,args:unknown[]=[]){
+    if(typeof name!=='string'||!name||this.has_signal(name)||!Array.isArray(args))return
+    const table=customSignals.get(this)??new Map()
+    const signal=new Signal<any[]>(this as unknown as GDObject)
+    table.set(name,{signal,spec:userSignalSpec(name,args)})
+    customNames.set(signal,name)
+    customSignals.set(this,table)
+  }
+  has_user_signal(name:string){return customSignals.get(this)?.has(name)??false}
+  remove_user_signal(name:string){
+    const table=customSignals.get(this)
+    const entry=table?.get(name)
+    if(!entry)return
+    entry.signal[dropConnections]()
+    table!.delete(name)
+  }
+}
+const CustomSignalBase=(typeof GDMINI_USER_SIGNALS==='undefined'||GDMINI_USER_SIGNALS?
+  CustomSignalObject:ListedBase) as typeof CustomSignalObject
+class SignalServices extends CustomSignalBase {
+  disconnect(name:string,fn:Listener){byName(this,name)?.disconnect(fn)}
+  is_connected(name:string,fn:Listener){return byName(this,name)?.is_connected(fn)??false}
   has_connections(name:string){return signalHasConnections(byName(this,name))}
   get_signal_connection_list(name:string){return signalConnectionsList(byName(this,name))}
   get_incoming_connections(){return Array.from(incoming.get(this)??[],info)}
@@ -206,7 +266,7 @@ class SignalServices extends IndexedBase {
   is_blocking_signals(){return blocked.has(this)}
 }
 const ObjectBase=(typeof GDMINI_SIGNAL_INFO==='undefined'||GDMINI_SIGNAL_INFO?
-  SignalServices:IndexedBase) as typeof SignalServices
+  SignalServices:CustomSignalBase) as typeof SignalServices
 export class GDObject extends ObjectBase {}
 
 // JS reachability owns the lifetime. No synthetic reference count is exposed.
@@ -297,6 +357,10 @@ export function nameCallable<T extends Listener>(fn:T,name:string){
 export function callableName(fn:Listener|null){return fn&&fn!==emptyCallable?(methodNames.get(fn)??methodNames.get(base.get(fn)??fn)??'<anonymous lambda>'):''}
 export function callableIsStandard(fn:Listener|null){return !!fn&&!!receiver.get(fn)&&!base.has(fn)&&
   methods.get(receiver.get(fn)!)?.get(callableName(fn))===fn}
+export function callableMethodName(fn:Listener){
+  const method=base.get(fn)??fn
+  return callableIsStandard(method)?callableName(method):''
+}
 export function callableIsCustom(fn:Listener|null){return !!fn&&fn!==emptyCallable&&!callableIsStandard(fn)}
 export function callableIsNull(fn:Listener|null){return fn==null||fn===emptyCallable}
 export function callableObject(fn:Listener|null){
@@ -382,6 +446,7 @@ export class Signal<A extends unknown[]=[]> {
   #listeners = new Map<Listener,{fn:(...args:A)=>void,flags:number,refs:number,remove:()=>void}>()
   constructor(private readonly owner?:GDObject){}
   [signalOwner](){return this.owner??null}
+  [dropConnections](){for(const entry of this.#listeners.values())entry.remove()}
   connect(fn:(...args:A)=>void,flags=0){
     if(typeof fn!=='function')throw Error('Invalid or duplicate connection')
     if(!Number.isInteger(flags)||flags<0||flags>15)throw Error('Unsupported connection flags')
@@ -446,6 +511,7 @@ export function signalObjectId(signal:Signal<any[]>|null,scope?:InstanceScope){
 }
 export function signalIsNull(signal:Signal<any[]>|null){return !signal?.[signalOwner]()}
 export function signalName(signal:Signal<any[]>|null){
+  if(userSignals&&signal&&customNames.has(signal))return customNames.get(signal)!
   const target=signal?.[signalOwner]()
   if(target)for(const key of Object.keys(target)){
     if(Object.getOwnPropertyDescriptor(target,key)?.value===signal)return key
@@ -455,6 +521,24 @@ export function signalName(signal:Signal<any[]>|null){
 export function signalConnectionsList(signal:Signal<any[]>|null){
   if(!signal)return []
   return signal[signalConnections]().map(({fn,flags})=>info({signal,fn,flags}))
+}
+// Nonliteral operations may address only the signal table created by this
+// game. Keep this separate from statically validated native signal paths.
+export function userSignalCall(owner:GDObject,operation:string,name:string,...args:any[]){
+  const signal=customSignals.get(owner)?.get(name)?.signal
+  switch(operation){
+    case 'emit_signal':
+      if(!signal)return 2
+      if(blocked.has(owner))return 28
+      signal.emit(...args)
+      return 0
+    case 'connect':return connectNamed(signal,args[0],args[1])
+    case 'disconnect':signal?.disconnect(args[0]);return null
+    case 'is_connected':return signal?.is_connected(args[0])??false
+    case 'has_connections':return signalHasConnections(signal??null)
+    case 'get_signal_connection_list':return signalConnectionsList(signal??null)
+    default:throw Error('Unknown signal operation')
+  }
 }
 export function signalHasConnections(signal:Signal<any[]>|null){return !!signal?.[signalConnections]().length}
 

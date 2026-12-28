@@ -185,6 +185,7 @@ export function canvasTarget(canvas,createImage,config,createSurface,images,loca
       if(platform){
         if(typeof GDMINI_WINDOW_EVENTS==='undefined'||GDMINI_WINDOW_EVENTS)current.windowState=platform.windowState
         current.touchscreen=!!platform.touchscreen
+        if(typeof GDMINI_UI_LINK_BUTTON==='undefined'||GDMINI_UI_LINK_BUTTON)current.openURI=platform.openURI
         if(typeof GDMINI_TEXT_INPUT==='undefined'||GDMINI_TEXT_INPUT)current.textInput=platform.textInput
         current.platformFeatures=platform.features
         if((typeof GDMINI_SCRIPT_TIME==='undefined'||GDMINI_SCRIPT_TIME)&&typeof performance!=='undefined'&&performance.now)

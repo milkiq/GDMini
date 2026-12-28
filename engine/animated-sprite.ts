@@ -1,14 +1,26 @@
-import {Node2D} from './canvas.js'
+import {Node2D,itemRectChanged} from './canvas.js'
 import type {Affine,DrawCommand} from './ports.js'
 import {Rect2,Vector2} from './value.js'
 import {spriteOrigin} from './sprite-region.js'
 import {spritePlayback} from './sprite-playback.js'
 
 export class AnimatedSprite2D extends spritePlayback(Node2D) {
-  centered=true
+  #centered=true
+  get centered(){return this.#centered}
+  set centered(v:boolean){
+    if(v===this.#centered)return
+    this.#centered=v
+    itemRectChanged(this)
+  }
   flip_h=false
   flip_v=false
-  offset=new Vector2()
+  #offset=new Vector2()
+  get offset(){return this.#offset}
+  set offset(v:Vector2){
+    if(this.#offset.equals(v))return
+    this.#offset=v
+    itemRectChanged(this)
+  }
   override anchorRect(){
     const texture=this.$frameTexture()
     if(!texture)return new Rect2()

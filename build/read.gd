@@ -108,8 +108,8 @@ func sprite_resource(v, loc):
     if v.resource_local_to_scene or v.get_script() != null:
         problem(loc, "scripted or local " + kind)
         return null
-    if not path.begins_with("res://") or (not path.contains("::") and not path.ends_with(".tres")):
-        problem(loc, "expected a project-local .tres or embedded " + kind)
+    if not path.begins_with("res://") or (not path.contains("::") and path.get_extension().to_lower() not in ["tres","res"]):
+        problem(loc, "expected a project-local .tres, .res or embedded " + kind)
         return null
     var ref = {"k":kind,"path":path}
     if catalog.has(path):
@@ -388,6 +388,8 @@ func _read_script_record(s, path, outer_path, inner_name):
                 item.exports.append(prop.name)
     for method in s.get_script_method_list():
         item.methods.append(method.name)
+        if not item.has("argument_counts"):item.argument_counts={}
+        item.argument_counts[method.name]=method.args.size()
         if method.name in request.get("metadata_methods", []):
             if not item.has("method_metadata"):item.method_metadata=[]
             # Object defaults or containers can expose editor identities.
@@ -416,6 +418,9 @@ func _read_script_record(s, path, outer_path, inner_name):
     for signal_data in s.get_script_signal_list():
         item.signals.append(signal_data.name)
         item.signal_arity[signal_data.name] = signal_data.args.size()
+        if not signal_data.args.is_empty():
+            if not item.has("signal_details"):item.signal_details={}
+            item.signal_details[signal_data.name]=signal_data.args
 
 func read_script(s, loc, as_parent=false):
     # An abstract base supplies concrete fields and methods to its children.
@@ -485,6 +490,36 @@ func read_scene(packed):
         if (flags & ~(CONNECT_DEFERRED | CONNECT_PERSIST | CONNECT_ONE_SHOT)) or state.get_connection_unbinds(i) or not state.get_connection_binds(i).is_empty():
             problem(path+"#"+c.from,"connection flags or binds")
         connections.append(c)
+func encode_input_event(e):
+    var event = {}
+    var mods = {}
+    if e is InputEventWithModifiers:
+        mods = {"ctrl":e.ctrl_pressed,"meta":e.meta_pressed,"shift":e.shift_pressed,"alt":e.alt_pressed}
+        if e.command_or_control_autoremap:
+            mods.ctrl=true
+    if e is InputEventKey:
+        event = {"kind":"key","logical":int(e.keycode),"physical":int(e.physical_keycode),"modifiers":mods}
+        if e.key_label:event.label=int(e.key_label)
+        if e.location:event.location=int(e.location)
+        # InputMap normalizes legacy device 0 to the keyboard or
+        # mouse. Preserve explicit device filters including ALL (-1).
+        if e.device not in [0,16]:
+            event.device=e.device
+    elif e is InputEventJoypadButton:
+        event = {"kind":"pad","device":e.device,"button":int(e.button_index)}
+    elif e is InputEventJoypadMotion:
+        event = {"kind":"axis","device":e.device,"axis":int(e.axis),"direction":signf(e.axis_value)}
+    elif e is InputEventMouseButton:
+        event = {"kind":"mouse","button":int(e.button_index),"modifiers":mods}
+        if e.double_click:event.double_click=true
+        if e.device not in [0,32]:
+            event.device=e.device
+    else:
+        event = {"unsupported":e.get_class() if e else "null"}
+    if e is InputEventWithModifiers and e.command_or_control_autoremap:
+        event.auto=true
+    return event
+
 func read_inputs():
     var project_file = ConfigFile.new()
     if project_file.load("res://project.godot") != OK:
@@ -502,32 +537,7 @@ func read_inputs():
         var data = ProjectSettings.get_setting("input/"+name)
         var events = []
         for e in data.events:
-            var mods = {}
-            if e is InputEventWithModifiers:
-                mods = {"ctrl":e.ctrl_pressed,"meta":e.meta_pressed,"shift":e.shift_pressed,"alt":e.alt_pressed}
-                if e.command_or_control_autoremap:
-                    mods.ctrl=true
-            if e is InputEventKey:
-                events.append({"kind":"key","logical":int(e.keycode),"physical":int(e.physical_keycode),"modifiers":mods})
-                if e.key_label:events.back().label=int(e.key_label)
-                if e.location:events.back().location=int(e.location)
-                # InputMap normalizes legacy device 0 to the keyboard or
-                # mouse. Preserve explicit device filters including ALL (-1).
-                if e.device not in [0,16]:
-                    events.back().device=e.device
-            elif e is InputEventJoypadButton:
-                events.append({"kind":"pad","device":e.device,"button":int(e.button_index)})
-            elif e is InputEventJoypadMotion:
-                events.append({"kind":"axis","device":e.device,"axis":int(e.axis),"direction":signf(e.axis_value)})
-            elif e is InputEventMouseButton:
-                events.append({"kind":"mouse","button":int(e.button_index),"modifiers":mods})
-                if e.double_click:events.back().double_click=true
-                if e.device not in [0,32]:
-                    events.back().device=e.device
-            else:
-                events.append({"unsupported":e.get_class() if e else "null"})
-            if e is InputEventWithModifiers and e.command_or_control_autoremap:
-                events.back().auto=true
+            events.append(encode_input_event(e))
         actions[name] = {"deadzone":float(data.deadzone),"events":events}
 
 # Settings come from a fixed list of engine-defined game properties.
@@ -614,6 +624,9 @@ func _initialize():
     cfg.aspect=ProjectSettings.get_setting("display/window/stretch/aspect","keep")
     cfg.stretch=ProjectSettings.get_setting("display/window/stretch/mode","disabled")
     cfg.texture_filter=ProjectSettings.get_setting("rendering/textures/canvas_textures/default_texture_filter",1)
+    var default_repeat=ProjectSettings.get_setting("rendering/textures/canvas_textures/default_texture_repeat",0)
+    if default_repeat!=0:
+        cfg.texture_repeat=default_repeat
     var user_dir = ProjectSettings.get_setting("application/config/custom_user_dir_name","") if ProjectSettings.get_setting("application/config/use_custom_user_dir",false) else ""
     cfg.storage_namespace = user_dir if not user_dir.is_empty() else ProjectSettings.get_setting("application/config/name","")
     if ProjectSettings.get_setting("gdmini/rendering/defer_texture_uploads",false):
@@ -670,6 +683,8 @@ func _initialize():
     var result={"schema":2,"project":cfg,"scenes":scenes,"scripts":scripts,"issues":problems,"textures":assets,"rectangles":rectangles,
         "aliases":aliases,"autoloads":autoloads,"actions":actions,"optional":additional}
     if request.get("input_all",false):result.actionOrder = InputMap.get_actions()
+    var link_radius = ProjectSettings.get_setting("navigation/2d/default_link_connection_radius", 4.0)
+    if link_radius != 4.0:result.navigationLinkRadius = link_radius
     var game_settings = read_public_settings()
     if not game_settings.is_empty():result.publicSettings=game_settings
     for codec in codecs:

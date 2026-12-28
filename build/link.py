@@ -125,10 +125,12 @@ def display_profile(config):
     check(not config.get('snap') or (canvas and config.get('snap_transforms') and config.get('snap_vertices')),'PIXEL_SNAP','project.godot','rendering/2d/snap')
     filter_id=config.get('texture_filter',1)
     check(filter_id in (0,1),'TEXTURE_FILTER','project.godot','default_texture_filter','nearest or linear required')
+    check(config.get('texture_repeat',0) in (0,1,2),'TEXTURE_REPEAT','project.godot','default_texture_repeat')
     return dict(config,sampling=('nearest','linear')[filter_id])
 
 def canvas_value(key,value,loc):
-    options={'texture_filter':(0,1,2),'anchor_mode':(0,1),'mouse_filter':(0,1,2),
+    options={'texture_filter':(0,1,2),'texture_repeat':(0,1,2,3),'canvas_item_default_texture_repeat':(0,1,2,3),
+             'anchor_mode':(0,1),'mouse_filter':(0,1,2),
              'grow_horizontal':(0,1,2),'grow_vertical':(0,1,2),'layout_mode':(0,1,2,3)}
     if key=='focus_mode':check(type(value) is int and value in (0,1,2,3),'CANVAS_MODE',loc,key,str(value))
     if key in ('mouse_behavior_recursive','focus_behavior_recursive'):
@@ -156,6 +158,8 @@ def bind_scene_fields(node,info,reg,all_nodes):
                                          for item in reg.native[cls].get(kind,[]))
             check(not collisions,'ATTACHED_SCRIPT_COLLISION',loc,cls+', '+', '.join(sorted(collisions)))
         reg.feature('scene_bindings',loc)
+        if 'CanvasItem' in reg.lineage(actual) and any('_notification' in reg.scripts[p]['methods'] for p in reg.parents(node['script'])):
+            reg.feature('canvas_notifications',loc)
     props=[]
     for key,value in node['props']:
         if isinstance(value,dict) and value.get('k')=='ViewportTexture':
@@ -212,8 +216,9 @@ def bind_scene_fields(node,info,reg,all_nodes):
         props.append([key,value])
     node['props']=props
 
-def validate_scene(scene,raw,scripts,reg,problems):
+def validate_scene(scene,raw,scripts,reg,problems,*,script_repeat=False):
     by_path={}
+    repeat_nodes=set()
     all_nodes={n['path']:n for n in scene['nodes']}
     unique=set()
     for n in scene['nodes']:
@@ -241,7 +246,18 @@ def validate_scene(scene,raw,scripts,reg,problems):
             if any(k=='clip_children' for k,_ in n['props']):
                 from masks import validate as validate_mask
                 validate_mask(n,by_path,reg)
-            validate_node(n,raw)
+            # A static sibling selecting repeat cannot relax this sprite's
+            # source bounds. Only a direct chain of CanvasItems inherits it.
+            if t=='SubViewport':
+                if dict(n['props']).get('canvas_item_default_texture_repeat'):
+                    repeat_nodes.add(n['path'])
+            elif 'CanvasItem' in reg.lineage(t):
+                options=dict(n['props'])
+                if options.get('texture_repeat') or (parent and parent['path'] in repeat_nodes and
+                        (parent['type']=='SubViewport' or not options.get('top_level'))):
+                    repeat_nodes.add(n['path'])
+                if t=='TextureRect' and options.get('stretch_mode')==1:reg.feature('canvas_repeat',loc)
+            validate_node(n,raw,canvas_repeat=script_repeat or n['path'] in repeat_nodes)
             if t=='TouchScreenButton':
                 from input_bindings import validate_touch_button
                 validate_touch_button(dict(n['props']),reg,loc)
@@ -258,12 +274,24 @@ def validate_scene(scene,raw,scripts,reg,problems):
                 if key in ('material','use_parent_material') and 'CanvasItem' in reg.lineage(t):
                     from materials import validate_slot
                     validate_slot(key,value,loc,raw)
+                if key=='resources' and t=='ResourcePreloader':
+                    from dependencies import validate_preloader
+                    for asset in validate_preloader(value,raw,loc):
+                        if asset['k']=='RectangleShape2D':reg.use('RectangleShape2D',loc)
+                if key=='gdmini_spawnables' and t=='MultiplayerSpawner':
+                    from rpc_bindings import validate_spawnables
+                    validate_spawnables(value,raw['scenes'],loc)
+                    reg.use('PackedScene',loc)
+                    continue
                 if key=='gdmini_animations' and t in ('AnimationPlayer','AnimationTree') and isinstance(value,dict) and value.get('k')=='Libraries':
                     continue
                 if key=='gdmini_playback' and t=='AnimationPlayer' and isinstance(value,dict) and value.get('k')=='Data':
                     continue  # Validated against all libraries in animations.bind().
                 if key=='gdmini_parameters' and t=='AnimationTree' and isinstance(value,dict) and value.get('k')=='Data':
                     continue
+                if key=='gdmini_tilemap' and t=='TileMap':
+                    if any('modulate' in layer for layer in value['v']):reg.feature('tint',loc)
+                    continue  # Only tilemap.validate_node can create this table.
                 if key=='gdmini_ui' and t in UI_NODES and isinstance(value,dict) and value.get('k')=='UiStyle':
                     continue
                 if key=='gdmini_styleboxes' and t in UI_NODES and isinstance(value,dict) and value.get('k')=='Array':
@@ -273,7 +301,7 @@ def validate_scene(scene,raw,scripts,reg,problems):
                         check(reg.scene_types.get(child) in KINDS,'STYLEBOX_DATA',loc,child)
                         reg.use(reg.scene_types[child],loc)
                     continue
-                if key=='gdmini_items' and t in ('OptionButton','TabBar','TabContainer','ItemList') and isinstance(value,dict) and value.get('k')=='Array':
+                if key=='gdmini_items' and t in ('OptionButton','TabBar','TabContainer','ItemList','MenuButton','PopupMenu') and isinstance(value,dict) and value.get('k')=='Array':
                     from dependencies import value_paths
                     for child in value_paths(value):
                         check(child in reg.scene_types,'MISSING_RESOURCE',loc,child)
@@ -452,8 +480,9 @@ def link(project,raw,events,disabled=(),layout=None,rules=None):
     link_catalog(raw['project'],reg)
     files=prepare(project,raw,reg,events,owners)
     reg.bind_project(raw,events)
-    from saved_resources import link_slots
-    reg.saved_slots=link_slots(raw,events)
+    from saved_resources import link_slots,slot_helpers
+    reg.slot_helpers=slot_helpers(events)
+    reg.saved_slots=link_slots(raw,events,reg.slot_helpers)
     from p6_script_methods import table as dynamic_table
     reflected=dynamic_table(reg)
     from p6_script_reflection import table as property_table
@@ -470,16 +499,21 @@ def link(project,raw,events,disabled=(),layout=None,rules=None):
     reg.index_nodes(scenes,resolve_node)
     verify_attachments(raw,reg)
     scripts=normalize(raw['scripts'],events,reg,problems)
+    if not problems:
+        from rpc_bindings import link as link_multiplayer
+        link_multiplayer(raw,events,scripts,reg)
     if not problems:link_numbers(scripts,raw.setdefault('warnings',[]))
     try:verify_patterns(reg)
     except Unsupported as error:problems.append(error.issue)
+    script_repeat='canvas_repeat' in reg.needed
     for scene in scenes.values():
-        validate_scene(scene,raw,scripts,reg,problems)
+        validate_scene(scene,raw,scripts,reg,problems,script_repeat=script_repeat)
     verify_phases(scripts,scenes,reg,problems)
     verify_interpolators(reg,scripts,scenes,problems)
     for path,meta in raw['textures'].items():
         maps=meta.get('canvas')
         if maps is None:continue
+        if meta.get('repeat'):reg.feature('canvas_repeat',path)
         from curves import numbers
         check(numbers(maps.get('color'),4) and numbers([maps.get('shine')],1)
               and type(maps.get('filter')) is int and 0<=maps['filter']<=6,
@@ -523,6 +557,8 @@ def link(project,raw,events,disabled=(),layout=None,rules=None):
         if 'canvas' in meta and 'canvas_texture' in reg.needed:
             textures[res]['canvas']=meta['canvas']
     config=display_profile(raw['project']) if 'canvas' in reg.needed else raw['project']
+    if config.get('texture_repeat') and 'canvas' in reg.needed:
+        reg.feature('canvas_repeat','project.godot/rendering/textures/canvas_textures/default_texture_repeat')
     if 'audioBuses' in raw and ('audio' in reg.needed or 'audio_server' in reg.needed):
         from audio import bus_layout
         where='project.godot/audio/buses/default_bus_layout'
@@ -534,6 +570,8 @@ def link(project,raw,events,disabled=(),layout=None,rules=None):
         reg.feature('physics_interpolation','project.godot/physics/common/physics_interpolation')
     if zones:config=dict(config,zones=zones)
     if pad:config=dict(config,touch_controls=pad)
+    if 'navigation_link' in reg.needed and 'navigationLinkRadius' in raw:
+        config=dict(config,navigation_link_radius=raw['navigationLinkRadius'])
     if raw.get('publicSettings') and 'project_settings' in reg.needed:
         config=dict(config,public_settings=raw['publicSettings'])
     if reg.resource_settings and 'project_settings' in reg.needed:
@@ -550,6 +588,9 @@ def link(project,raw,events,disabled=(),layout=None,rules=None):
             'textures':textures,'rectangles':raw.get('rectangles',{}),'features':reg.plan(),'bindings':reg.uses,'graph':graph,
             'project_mode':project_mode,'autoloads':raw['autoloads'],'actions':actions,
             'aliases':raw['aliases'],'templates':scenes if project_mode else {}}
+    if 'input_sensors' in reg.needed:
+        from input_bindings import sensor_usage
+        sensor_usage(project,reg.uses,result)
     if reg.saved_slots:
         result['saveSlots']=list(reg.saved_slots.values())
     if 'resource_index' in reg.needed:
@@ -558,6 +599,8 @@ def link(project,raw,events,disabled=(),layout=None,rules=None):
     if reflected_properties is not None and 'script_reflection' in reg.needed:
         result['script_reflection']=reflected_properties
         result['metadata_sites']=sorted(reg.metadata_sites)
+    from member_info import attach as attach_member_info
+    attach_member_info(result,raw,reg)
     if 'native_names' in reg.needed:
         # Only constructors already imported by this particular game will
         # be tagged. Keep the full ancestry for abstract ClassDB base types.

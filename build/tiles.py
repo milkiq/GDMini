@@ -152,31 +152,36 @@ def validate_node(node,raw):
         check(name not in props or type(props[name]) is bool,'TILE_LAYER',where,name)
     check(integer(props.get('rendering_quadrant_size',16),1),'TILE_LAYER',where,'rendering_quadrant_size')
     check(integer(props.get('physics_quadrant_size',16),1),'TILE_LAYER',where,'physics_quadrant_size')
-    ref=props.get('tile_set')
-    spec=None
+    valid=cell_ids(props.get('tile_set'),raw,where)
+    if 'tile_map_data' in props:
+        validate_data(props['tile_map_data'],valid,where)
+
+
+def cell_ids(ref,raw,where):
+    """Share one atlas lookup across all layers of a TileMap."""
     if ref is not None:
-        check(isinstance(ref,dict) and ref.get('k')=='TileSet','TILE_SET',where,'tile_set')
+        check(isinstance(ref,dict) and ref.get('k')=='TileSet' and isinstance(ref.get('path'),str),
+              'TILE_SET',where,'tile_set')
         spec=raw.get('catalog',{}).get(ref.get('path'))
         check(spec and spec.get('kind')=='TileSet','TILE_SET',where,'tile_set')
-    if 'tile_map_data' not in props:
-        return
-    data=props['tile_map_data']
+        return {(s['id'],*t['coords'],a['id']) for s in spec['sources']
+                for t in s['tiles'] for a in t['alternatives']}
+
+
+def validate_data(data,valid,where):
     check(isinstance(data,dict) and data.get('k')=='Data' and isinstance(data.get('v'),dict),
           'TILE_DATA',where,'tile_map_data')
     runs=data['v'].get('runs')
     check(isinstance(runs,list) and len(runs)%7==0 and all(type(n) is int for n in runs),
           'TILE_DATA',where,'cell runs')
-    if not runs:
-        return
-    check(spec,'TILE_SET',where,'tile_set','nonempty layer needs a TileSet')
-    valid={(s['id'],*t['coords'],a['id']) for s in spec['sources']
-           for t in s['tiles'] for a in t['alternatives']}
+    check(not runs or valid is not None,'TILE_SET',where,'tile_set','nonempty layer needs a TileSet')
     for i in range(0,len(runs),7):
         x,y,n,source,u,v,alt=runs[i:i+7]
         check(-32768<=x<=x+n-1<=32767 and -32768<=y<=32767 and 0<=alt<=32767,
               'TILE_DATA',where,f'cell ({x},{y})')
         check((source,u,v,alt&4095) in valid,'TILE_CELL',where,f'cell ({x},{y})',
               f'unknown source {source}, atlas ({u},{v}), alternative {alt&4095}')
+    return runs
 
 
 def factory(path,spec,imp,q):

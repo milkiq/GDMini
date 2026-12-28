@@ -1,46 +1,151 @@
 import {Node,entered,leaving,internalActive,internalStep} from './tree.js'
-import {alive,defer} from './object.js'
-import {Resource} from './resource.js'
+import {alive,defer,Signal} from './object.js'
+import {typedArray} from './collection-tags.js'
+import {AnimationNode,AnimationRootNode,AnimationNodeAnimation,Parameters,remaining,stopped,
+        type BlendConfig,type Evaluate,type Frame,type TimeInfo} from './animation-graph.js'
+export {AnimationNode,AnimationRootNode,AnimationNodeSync,AnimationNodeOneShot,AnimationNodeAnimation,AnimationNodeTransition,
+        AnimationNodeAdd2,AnimationNodeAdd3,AnimationNodeBlend2,AnimationNodeBlend3,AnimationNodeSub2,
+        AnimationNodeTimeScale,AnimationNodeTimeSeek} from './animation-graph.js'
 import {Color,Vector2} from './value.js'
 import {type MotionValue,type PropertyChannel} from './property.js'
 import {Animation,isLiveTrack,isPoseTrack,sample} from './animation.js'
 import {AnimationMixer,AnimationPlayer,bindAnimationProperty,crossed,dispatchAnimationEvents,fadeCapture,mixLibraries,refreshTracks} from './animation-player.js'
 
-type Kind='Animation'|'Blend2'|'Blend3'|'Add2'|'Add3'|'TimeScale'|'OneShot'
-export interface BlendNode {
+export interface BlendNode extends BlendConfig {
   readonly name:string
-  readonly kind:Kind
   readonly inputs:readonly (string|null)[]
-  readonly sync?:boolean
-  readonly filters?:readonly string[]
-  readonly clip?:string
-  readonly backward?:boolean
-  readonly advance?:boolean
-  readonly fadeIn?:number
-  readonly fadeOut?:number
-  readonly abortOnReset?:boolean
-  readonly restart?:number
-  readonly breakLoop?:boolean
-  readonly add?:boolean
 }
 
-export class AnimationNode extends Resource {}
-export class AnimationRootNode extends AnimationNode {}
-export class AnimationNodeSync extends AnimationNode {}
-export class AnimationNodeOneShot extends AnimationNodeSync {
-  static readonly ONE_SHOT_REQUEST_NONE=0
-  static readonly ONE_SHOT_REQUEST_FIRE=1
-  static readonly ONE_SHOT_REQUEST_ABORT=2
-  static readonly ONE_SHOT_REQUEST_FADE_OUT=3
+type Slot={node:AnimationNode|null,inputs:(string|null)[],position:Vector2,config?:BlendConfig,notify?:()=>void}
+type NamedNode=[name:string,node:AnimationNode,inputs:(string|null)[],position?:[number,number]]
+class Output extends AnimationNode {protected __names=['output']}
+function ports(slot:Slot){
+  if(slot.node&&!slot.config){
+    const count=slot.node.get_input_count()
+    while(slot.inputs.length<count)slot.inputs.push(null)
+    slot.inputs.length=count
+  }
+  return slot.inputs
 }
 
 /** The exported graph carries no phase, player binding or parameter state. */
 export class AnimationNodeBlendTree extends AnimationRootNode {
-  constructor(path='',readonly nodes:readonly BlendNode[]=[],readonly output=''){
+  readonly #slots=new Map<string,Slot>()
+  readonly node_changed=new Signal<[string]>(this)
+  graph_offset:Vector2
+  constructor(path='',nodes:readonly (BlendNode|NamedNode)[]=[],output='',position:[number,number]=[300,150],
+              offset:[number,number]=[0,0]){
     super(path)
+    this.graph_offset=new Vector2(...offset)
+    this.#slots.set('output',{node:new Output(),inputs:[output||null],position:new Vector2(...position)})
+    for(const row of nodes){
+      if(Array.isArray(row)){
+        const [name,node,inputs,pos=[0,0]]=row
+        this.#slots.set(name,{node,inputs,position:new Vector2(...pos)})
+      }else{
+        // Continue to accept descriptors emitted by pre-state-machine SDKs.
+        this.#slots.set(row.name,{node:row.root??row.transition??null,config:row,inputs:[...row.inputs],position:new Vector2()})
+      }
+    }
+    for(const slot of this.#slots.values())this.#observe(slot)
   }
-  has_node(name:string){return name==='output'||this.nodes.some(node=>node.name===name)}
-  get_node_list(){return ['output',...this.nodes.map(node=>node.name)].sort()}
+  #observe(slot:Slot){
+    const node=slot.node
+    if(!node)return
+    this.attachNode(node)
+    if(!node.changed)return
+    slot.notify=()=>{
+      for(const [key,item] of this.#slots)if(item===slot){
+        const size=item.inputs.length
+        if(ports(item).length!==size)this.__revision++
+        this.node_changed.emit(key)
+        break
+      }
+    }
+    node.changed.connect(slot.notify)
+  }
+  __slot(name:string){return this.#slots.get(name)!}
+  get output(){return this.#slots.get('output')!.inputs[0]??''}
+  get nodes():readonly BlendNode[]{
+    const nodes:BlendNode[]=[]
+    for(const [name,slot] of this.#slots)if(name!=='output'){
+      const {config,node}=slot
+      nodes.push({...(config??node!.__config()),name,inputs:ports(slot)})
+    }
+    return nodes
+  }
+  has_node(name:string){return this.#slots.has(name)}
+  get_node(name:string){return this.#slots.get(name)?.node??null}
+  get_node_list(){return typedArray([...this.#slots.keys()].sort(),'StringName')}
+  get_node_position(name:string){return this.#slots.get(name)?.position??new Vector2()}
+  set_node_position(name:string,pos:Vector2){
+    const slot=this.#slots.get(name)
+    if(slot)slot.position=pos
+  }
+  get_graph_offset(){return this.graph_offset}
+  set_graph_offset(value:Vector2){this.graph_offset=value}
+  rename_node(name:string,next:string){
+    const slot=this.#slots.get(name)
+    if(!slot||name==='output'||!next||/[/:]/.test(next)||this.has_node(next))return
+    this.#slots.delete(name)
+    this.#slots.set(next,slot)
+    for(const item of this.#slots.values()){
+      const i=item.inputs.indexOf(name)
+      if(i!==-1)item.inputs[i]=next
+    }
+    this.__revision++
+    this.animation_node_renamed.emit(this.get_instance_id(),name,next)
+    this.tree_changed.emit()
+  }
+  remove_node(name:string){
+    const slot=this.#slots.get(name)
+    if(!slot||name==='output')return
+    if(slot.node){
+      this.detachNode(slot.node)
+      if(slot.notify)slot.node.changed?.disconnect(slot.notify)
+    }
+    this.#slots.delete(name)
+    for(const item of this.#slots.values()){
+      const i=item.inputs.indexOf(name)
+      if(i!==-1)item.inputs[i]=null
+    }
+    this.__revision++
+    this.animation_node_removed.emit(this.get_instance_id(),name)
+    this.changed?.emit()
+    this.tree_changed.emit()
+  }
+  add_node(name:string,node:AnimationNode,position=new Vector2()){
+    if(!name||/[/:]/.test(name)||this.has_node(name)||!(node instanceof AnimationNode)||node===this)
+      throw Error('Invalid BlendTree node '+name)
+    const slot={node,position,inputs:new Array(node.get_input_count()).fill(null)}
+    this.#observe(slot)
+    this.#slots.set(name,slot)
+    this.structureChanged()
+  }
+  connect_node(name:string,index:number,source:string){
+    const slot=this.#slots.get(name)
+    if(!slot||!Number.isInteger(index)||index<0||index>=ports(slot).length||source==='output'||!this.has_node(source))
+      throw Error('Invalid BlendTree connection')
+    for(const other of this.#slots.values())if(ports(other).includes(source))throw Error('BlendTree output already connected')
+    const pending=[source],visited=new Set<string>()
+    while(pending.length){
+      const key=pending.pop()!
+      if(key===name||visited.has(key))throw Error('Cyclic BlendTree connection')
+      visited.add(key)
+      for(const input of this.#slots.get(key)!.inputs)if(input)pending.push(input)
+    }
+    slot.inputs[index]=source
+    this.__revision++
+    this.changed?.emit()
+    if(slot.node)this.node_updated.emit(slot.node.get_instance_id())
+  }
+  disconnect_node(name:string,index:number){
+    const slot=this.#slots.get(name)
+    if(!slot||!Number.isInteger(index)||index<0||index>=ports(slot).length)throw Error('Invalid BlendTree input')
+    slot.inputs[index]=null
+    this.__revision++
+    if(slot.node)this.node_updated.emit(slot.node.get_instance_id())
+  }
 }
 
 type Weights=number|ReadonlyMap<string,number>
@@ -54,21 +159,30 @@ function anyWeight(weights:Weights){
 }
 function mod(n:number,d:number){return n<0?((n%d)+d)%d:n%d}
 
-type TimeInfo={position:number,length:number,delta:number,loop:number}
-const stopped:TimeInfo={position:0,length:0,delta:0,loop:0}
-type Sample={clip:Animation,from:number,to:number,seek:boolean,backward:boolean,wrapped:boolean,weights:Weights}
+type Sample={clip:Animation,from:number,to:number,seek:boolean,external?:boolean,backward:boolean,wrapped:boolean,weights:Weights}
+type Migration={params:Parameters,paths:Map<string,string>}
 class State {
   readonly args:State[]=[]
-  readonly prefix:string
+  readonly children=new Map<object,State>()
   readonly filter?:Set<string>
+  evaluate?:Evaluate
+  leaf?:AnimationNodeAnimation
   time:TimeInfo=stopped
   reverse=false
   fadeIn=0
   fadeOut=0
   restart=-1
-  constructor(readonly row:BlendNode) {
-    this.prefix='parameters/'+row.name+'/'
+  constructor(readonly row:BlendNode,readonly prefix:string,readonly source?:AnimationNode|null) {
     if(row.filters)this.filter=new Set(row.filters)
+  }
+  migrate(old?:State,move?:Migration){
+    if(!old||!move||old.source!==this.source)return
+    move.paths.set(this.prefix,old.prefix)
+    this.time=old.time
+    this.reverse=old.reverse
+    this.fadeIn=old.fadeIn
+    this.fadeOut=old.fadeOut
+    this.restart=old.restart
   }
 }
 
@@ -115,12 +229,15 @@ class Accumulator {
 }
 
 export class AnimationTree extends AnimationMixer {
-  #graph:AnimationNodeBlendTree|null=null
+  readonly animation_player_changed=new Signal(this)
+  #graph:AnimationRootNode|null=null
+  #entry:State|null=null
   #player=''
   #start=true
   #epoch=0
   #states=new Map<string,State>()
-  #params=new Map<string,number|boolean>()
+  #versions=new Map<AnimationRootNode,number>()
+  #params=new Parameters()
   #tracks=new Set<string>()
   #pose=new Map<string,Accumulator>()
   #root:Node|null=null
@@ -138,43 +255,127 @@ export class AnimationTree extends AnimationMixer {
     this.#epoch++
   }
   get tree_root(){return this.#graph}
-  set tree_root(graph:AnimationNodeBlendTree|null){
-    if(graph!==null&&!(graph instanceof AnimationNodeBlendTree))throw TypeError('Expected a BlendTree')
+  set tree_root(graph:AnimationRootNode|null){
+    if(graph!==null&&!(graph instanceof AnimationRootNode))throw TypeError('Expected an AnimationRootNode')
     if(graph===this.#graph)return
     this.#graph=graph
     this.#states.clear()
-    this.#params.clear()
+    this.#versions.clear()
+    this.#params=new Parameters()
+    this.#entry=null
     this.#reset()
-    if(!graph)return
-    for(const row of graph.nodes){
-      const state=new State(row)
-      this.#states.set(row.name,state)
-      const path=state.prefix
-      switch(row.kind){
-        case 'OneShot':
-          this.#params.set(path+'request',0)
-          this.#params.set(path+'active',false)
-          this.#params.set(path+'internal_active',false)
-          break
-        case 'TimeScale':this.#params.set(path+'scale',1);break
-        case 'Add2':case 'Add3':this.#params.set(path+'add_amount',0);break
-        case 'Blend2':case 'Blend3':this.#params.set(path+'blend_amount',0);break
-      }
+  }
+  #prepare(){
+    const root=this.#graph
+    if(!root)return
+    if(this.#entry){
+      let dirty=false
+      for(const [graph,version] of this.#versions)if(graph.__revision!==version){dirty=true;break}
+      if(!dirty)return
     }
-    for(const state of this.#states.values())for(const name of state.row.inputs){
-      if(name===null)continue // Disconnected editor-only node.
-      const child=this.#states.get(name)
-      if(!child)throw Error('Unknown AnimationTree input '+name)
-      state.args.push(child)
+    // Rebuild on structural edits only. Slot identities distinguish two
+    // occurrences of the same shared Resource, even after a rename.
+    const states=this.#states,versions=this.#versions,params=this.#params
+    const move=this.#entry?{params,paths:new Map<string,string>()}:undefined
+    this.#states=new Map()
+    this.#versions=new Map()
+    this.#params=new Parameters()
+    try{
+      const next=this.#build(root,'parameters/',new Set(),this.#entry??undefined,move)
+      if(move)for(const [path,value] of this.#params){
+        const split=path.lastIndexOf('/conditions/')>=0?path.lastIndexOf('/conditions/')+1:path.lastIndexOf('/')+1
+        const prefix=move.paths.get(path.slice(0,split))
+        if(!prefix)continue
+        const saved=params.get(prefix+path.slice(split))
+        if(saved!==undefined&&typeof saved===typeof value&&
+           (typeof value!=='object'||value instanceof Vector2&&saved instanceof Vector2))this.#params.set(path,saved)
+      }
+      this.#entry=next
+    }catch(error){
+      this.#states=states
+      this.#versions=versions
+      this.#params=params
+      throw error
     }
   }
+  #build(graph:AnimationRootNode|null,key:string,ancestors:Set<AnimationRootNode>,old?:State,move?:Migration):State{
+    if(old?.source!==graph)old=undefined
+    const state=new State({name:'',kind:'Root',inputs:[]},key,graph)
+    state.migrate(old,move)
+    this.#states.set(key,state)
+    if(!graph)return state // Start and End have no animation.
+    this.#versions.set(graph,graph.__revision)
+    if(ancestors.has(graph))throw Error('Recursive animation graph')
+    ancestors.add(graph)
+    if(graph instanceof AnimationNodeBlendTree){
+      const nodes=new Map<string,State>(),rows=graph.nodes
+      for(const row of rows){
+        const path=key+row.name+'/',slot=graph.__slot(row.name),prev=old?.children.get(slot)
+        if(row.root){
+          const child=this.#build(row.root,path,ancestors,prev,move)
+          state.children.set(slot,child)
+          nodes.set(row.name,child)
+          continue
+        }
+        const child=new State(row,path,slot.config?null:slot.node)
+        child.migrate(prev,move)
+        state.children.set(slot,child)
+        nodes.set(row.name,child)
+        this.#states.set(path,child)
+        switch(row.kind){
+          case 'Transition':child.evaluate=row.transition!.__create(path,this.#params);break
+          case 'OneShot':
+            this.#params.set(path+'request',0)
+            this.#params.output(path+'active',false)
+            this.#params.output(path+'internal_active',false)
+            break
+          case 'TimeSeek':this.#params.set(path+'seek_request',-1);break
+          case 'TimeScale':this.#params.set(path+'scale',1);break
+          case 'Sub2':this.#params.set(path+'sub_amount',0);break
+          case 'Add2':case 'Add3':this.#params.set(path+'add_amount',0);break
+          case 'Blend2':case 'Blend3':this.#params.set(path+'blend_amount',0);break
+        }
+      }
+      for(const row of rows)for(const name of row.inputs){
+        if(name===null)continue // Disconnected editor-only node.
+        const child=nodes.get(name)
+        if(!child)throw Error('Unknown AnimationTree input '+name)
+        nodes.get(row.name)!.args.push(child)
+      }
+      const out=nodes.get(graph.output)
+      if(out){
+        const reachable=[out],visited=new Set<State>()
+        while(reachable.length){
+          const child=reachable.pop()!
+          if(visited.has(child))throw Error('Cyclic or reused animation output '+child.prefix)
+          visited.add(child)
+          if(child.row.inputs.includes(null))throw Error('Missing input on animation node '+child.prefix)
+          if(child.row.kind!=='Root')reachable.push(...child.args)
+        }
+        state.args.push(out)
+      }
+      this.#states.set(key+'output/',state)
+    }else if(graph instanceof AnimationNodeAnimation)state.leaf=graph
+    else{
+      const binding=graph.__create(key,this.#params,old&&move?.params.get(old.prefix+'playback'))
+      state.evaluate=binding.evaluate
+      for(const item of binding.children){
+        const child=this.#build(item[1],key+item[0]+'/',ancestors,old?.children.get(item),move)
+        state.children.set(item,child)
+        state.args.push(child)
+      }
+    }
+    ancestors.delete(graph)
+    return state
+  }
   get_tree_root(){return this.tree_root}
-  set_tree_root(v:AnimationNodeBlendTree|null){this.tree_root=v}
+  set_tree_root(v:AnimationRootNode|null){this.tree_root=v}
   get anim_player(){return this.#player}
   set anim_player(path:string){
-    if(path===this.#player)return
+    if(path===this.#player){this.animation_player_changed.emit();return}
     this.#player=path
     if(!path){this[mixLibraries](null);this.root_node='..'}
+    this.animation_player_changed.emit()
     this.#setup()
   }
   set_animation_player(path:string){this.anim_player=path}
@@ -183,19 +384,29 @@ export class AnimationTree extends AnimationMixer {
   set active(v:boolean){
     if(v!==super.active){super.active=v;this.#start=v}
   }
-  set gdmini_parameters(values:Record<string,number>){
-    for(const key of Object.keys(values))this._setAnimationParameter(key,values[key])
+  set gdmini_parameters(values:Record<string,unknown>){
+    this.#prepare()
+    for(const [path,value] of Object.entries(values)){
+      if(path.endsWith('/current_index')&&this.#params.outputs.has(path)&&typeof value==='number')
+        this.#params.set(path,value) // Stored Transition selection, read-only from game scripts.
+      else this._setAnimationParameter(path,Array.isArray(value)?new Vector2(value[0],value[1]):value)
+    }
   }
   _getAnimationParameter(path:string){
+    this.#prepare()
     const value=this.#params.get(path)
-    if(value===undefined)throw Error('Invalid AnimationTree parameter '+path)
-    return value
+    if(value!==undefined)return value
+    const i=path.lastIndexOf('/')+1,time=this.#states.get(path.slice(0,i))?.time
+    if(time)switch(path.slice(i)){
+      case 'current_position':return time.position
+      case 'current_length':return time.length
+      case 'current_delta':return time.delta
+    }
+    throw Error('Invalid AnimationTree parameter '+path)
   }
   _setAnimationParameter(path:string,value:unknown){
-    if(typeof this.#params.get(path)!=='number'||typeof value!=='number'||!Number.isFinite(value)||
-       path.endsWith('/request')&&(!Number.isInteger(value)||value<0||value>3))
-      throw Error('Invalid AnimationTree input '+path)
-    this.#params.set(path,value)
+    this.#prepare()
+    this.#params.write(path,value)
   }
   #reset(){
     this.#start=true
@@ -242,64 +453,114 @@ export class AnimationTree extends AnimationMixer {
     }
     return result
   }
-  #sample(state:State,delta:number,seek:boolean,w:Weights):TimeInfo{
-    const row=state.row,name=row.clip!,clip=this.get_animation(name)
+  #sample(state:State,frame:Frame,w:Weights):TimeInfo{
+    const row=state.row,leaf=state.leaf,name=leaf?.animation??row.clip!,clip=this.get_animation(name)
     if(!clip)throw Error('Missing AnimationTree clip '+name)
-    const length=clip.length,loop=clip.loop_mode,prev=state.time.position
-    let step=state.reverse?-delta:delta
-    let pos=seek?(row.advance?delta:0):prev+step
-    const wrapped=loop===1&&(pos<0||pos>=length)
+    const timeline=leaf?.use_custom_timeline?leaf:null
+    const length=timeline?.timeline_length??clip.length,loop=timeline?.loop_mode??clip.loop_mode,prev=state.time.position
+    if(timeline&&(!(length>0)||!Number.isFinite(length)||!Number.isFinite(timeline.start_offset)||
+       !Number.isInteger(loop)||loop<0||loop>2))throw RangeError('Invalid AnimationNodeAnimation timeline')
+    const {delta,external,test}=frame,seek=frame.seek!==undefined,started=frame.seek===0&&!external
+    const advance=started&&(leaf?.advance_on_start??row.advance),back=leaf?leaf.play_mode===1:row.backward
+    let reverse=frame.reverse??state.reverse
+    let step=seek&&external?prev-frame.seek!:delta
+    let pos=seek?(advance?delta:frame.seek!):prev+(reverse?-step:step)
+    let wrapped=loop===1&&(pos<0||pos>=length)
+    const willEnd=pos+delta>=length-1e-7
     if(loop===1)pos=mod(pos,length)
     else if(loop===2){
-      if(pos<0||pos>length)state.reverse=!state.reverse
+      if(pos<0||pos>length)reverse=!reverse
       pos=length-Math.abs(mod(pos,2*length)-length)
     }else{
       pos=Math.max(0,Math.min(length,pos))
       if(!seek)step=pos-prev
-      if(seek)this[defer](()=>{if(this[alive])this.animation_started.emit(name)})
-      if(prev<length&&pos>=length)this[defer](()=>{if(this[alive])this.animation_finished.emit(name)})
     }
-    if(anyWeight(w)){
-      const from=row.backward?length-prev:prev,to=row.backward?length-pos:pos
-      const backward=row.backward?step>=0:step<0
-      if(seek&&row.advance){
-        const start=row.backward?length:0
+    // The graph reports the custom duration and position. Map only the
+    // sample and event range into source animation time.
+    let before=prev,after=pos,backward=(back?step>=0:step<0)!==reverse
+    if(timeline){
+      const factor=timeline.stretch_time_scale?clip.length/length:1
+      before=(prev+timeline.start_offset)*factor
+      after=(pos+timeline.start_offset)*factor
+      if(loop===1){
+        before=mod(before,clip.length)
+        after=mod(after,clip.length)
+        wrapped=step<0?after>before:after<before
+      }else if(loop===2){
+        const cycle=2*clip.length
+        if(mod(after,cycle)>=clip.length)backward=!backward
+        before=clip.length-Math.abs(mod(before,cycle)-clip.length)
+        after=clip.length-Math.abs(mod(after,cycle)-clip.length)
+      }else after=Math.max(0,Math.min(clip.length,after))
+    }
+    if(!test&&!loop){
+      if(started)this[defer](()=>{if(this[alive])this.animation_started.emit(name)})
+      if(before<clip.length&&after>=clip.length)this[defer](()=>{if(this[alive])this.animation_finished.emit(name)})
+    }
+    if(!test)state.reverse=reverse
+    if(!test&&anyWeight(w)){
+      const from=back?clip.length-before:before,to=back?clip.length-after:after
+      if(advance){
+        const offset=timeline&&!timeline.stretch_time_scale&&!loop?timeline.start_offset:0
+        const start=back?clip.length-offset:offset
         this.#samples.push({clip,from:start,to:start,seek:true,backward,wrapped:false,weights:this.#weights(w,epsilon)})
       }
-      this.#samples.push({clip,from,to,seek,backward,wrapped,weights:w})
+      this.#samples.push({clip,from,to,seek,external,backward,wrapped,weights:w})
     }
-    return {position:pos,length,delta:step,loop}
+    return {position:pos,length,delta:step,loop,willEnd,reverse}
   }
-  #step(state:State,delta:number,seek:boolean,weights:Weights):TimeInfo{
-    const row=state.row,key=state.prefix
-    if(row.kind==='Animation')return state.time=this.#sample(state,delta,seek,weights)
+  #step(state:State,frame:Frame,weights:Weights):TimeInfo{
+    const time=this.#evaluate(state,frame,weights)
+    if(!frame.test)state.time=time
+    return time
+  }
+  #evaluate(state:State,frame:Frame,weights:Weights):TimeInfo{
+    const key=state.prefix,{delta,test}=frame,seek=frame.seek!==undefined
+    const row=state.row.kind!=='Root'&&state.source?state.source.__config():state.row
+    if(row.kind==='Animation'||state.leaf)return this.#sample(state,frame,weights)
+    if(state.evaluate)return state.evaluate(frame,(i,w,at)=>this.#step(state.args[i],at,this.#weights(weights,w)))
     const input=(index:number,ratio:number,filter:'ignore'|'blend'|'pass'='ignore',
                  reset=seek,sync=row.sync,dt=delta)=>{
-      const childWeights=this.#weights(weights,ratio,filter==='ignore'?undefined:state.filter,filter==='pass')
-      return this.#step(state.args[index],!reset&&!sync&&!anyWeight(childWeights)?0:dt,reset,childWeights)
+      const childWeights=this.#weights(weights,ratio,filter==='ignore'?undefined:state.source?state.source.__activeFilter():state.filter,filter==='pass')
+      const step=!reset&&!sync&&!anyWeight(childWeights)?0:dt
+      const child=reset===seek&&step===delta?frame:
+        {...frame,delta:step,seek:reset?frame.seek??0:undefined}
+      return this.#step(state.args[index],child,childWeights)
     }
     const value=(field:string)=>this.#params.get(key+field) as number
     switch(row.kind){
+      case 'Root':return state.args.length?this.#step(state.args[0],frame,weights):stopped
+      case 'Transition':throw Error('Missing AnimationNodeTransition')
+      case 'TimeSeek':{
+        const pos=value('seek_request')
+        if(pos<0)return this.#step(state.args[0],frame,weights)
+        if(!test)this.#params.set(key+'seek_request',-1)
+        return this.#step(state.args[0],{delta,seek:pos,external:row.explicit,test},weights)
+      }
       case 'TimeScale':
-        return state.time=input(0,1,'ignore',seek,true,seek?delta:delta*value('scale'))
+        return input(0,1,'ignore',seek,true,seek?delta:delta*value('scale'))
+      case 'Sub2':
+        input(1,-value('sub_amount'),'pass')
+        return input(0,1)
       case 'Add2':{
         const a=input(0,1)
         input(1,value('add_amount'),'pass')
-        return state.time=a
+        return a
       }
       case 'Blend2':{
         const k=value('blend_amount')
         const a=input(0,1-k,'blend'),b=input(1,k,'pass')
-        return state.time=k>0.5?b:a
+        return k>0.5?b:a
       }
       case 'Add3':case 'Blend3':{
         const add=row.kind==='Add3',k=value(add?'add_amount':'blend_amount')
         const a=input(0,Math.max(0,-k),add?'pass':'ignore')
         const b=input(1,add?1:1-Math.abs(k))
         const c=input(2,Math.max(0,k),add?'pass':'ignore')
-        return state.time=add?b:k>0.5?c:k< -0.5?a:b
+        return add?b:k>0.5?c:k< -0.5?a:b
       }
       case 'OneShot':{
+        if(test)return input(this.#params.get(key+'internal_active')?1:0,1)
         const request=value('request')
         this.#params.set(key+'request',0)
         const active=!!this.#params.get(key+'active'),internal=!!this.#params.get(key+'internal_active')
@@ -313,19 +574,19 @@ export class AnimationTree extends AnimationMixer {
         if(request===2||seek&&!firing&&(fading||row.abortOnReset&&active)){
           status(false,false)
           state.restart=-1;state.fadeOut=0
-          return state.time=input(0,1)
+          return input(0,1)
         }
         if(seek&&internal)firing=true
         if(request===3&&!fading){
           state.restart=-1
-          if(!active)return state.time=input(0,1)
+          if(!active)return input(0,1)
           fading=true
           state.fadeOut=row.fadeOut!
           state.fadeIn=0
           status(true,false)
         }else if(!firing&&!active){
           if(!seek&&state.restart>=0)firing=(state.restart-=dt)<0
-          if(!firing)return state.time=input(0,1)
+          if(!firing)return input(0,1)
         }
         if(firing){
           if(!internal)state.fadeIn=row.fadeIn!
@@ -335,33 +596,43 @@ export class AnimationTree extends AnimationMixer {
         }
         const start=row.fadeIn!,end=row.fadeOut!
         let k=1
-        if(state.fadeIn>0)k=start>0?1-state.fadeIn/start:0
-        if(fading)k=end>0?state.fadeOut/end:0
+        if(state.fadeIn>0){
+          k=start>0?1-state.fadeIn/start:0
+          if(start>0&&row.fadeInCurve)k=row.fadeInCurve.sample(k)
+        }
+        if(fading){
+          k=end>0?state.fadeOut/end:0
+          if(end>0&&row.fadeOutCurve)k=1-row.fadeOutCurve.sample(1-k)
+        }
         const base=row.add?input(0,1):input(0,1-k,'blend',seek&&!!(row.sync||state.fadeIn>0||fading))
         const shot=input(1,used(k)?k:epsilon,'pass',firing||seek,true)
-        const remaining=shot.loop&&!row.breakLoop?Infinity:shot.length-shot.position
+        const left=remaining(shot,row.breakLoop)
         if(state.fadeIn<=0&&!firing&&!fading){
-          const adjusted=remaining*(dt&&shot.delta?dt/Math.abs(shot.delta):1)
+          const adjusted=left*(dt&&shot.delta?dt/Math.abs(shot.delta):1)
           if(adjusted<=end+1e-7){
             fading=true;state.fadeOut=adjusted+dt;state.fadeIn=0
             status(true,false)
           }
         }
-        if(!seek&&(remaining<=1e-7||fading&&state.fadeOut<=1e-7)){
+        if(!seek&&(left<=1e-7||fading&&state.fadeOut<=1e-7)){
           status(false,false)
-          state.restart=row.restart??-1
+          // Godot consumes a global random draw for every restart, even
+          // when the configured random delay is zero.
+          state.restart=row.restart===undefined?-1:row.restart+
+            (row.random?row.random.randi()/4294967295:Math.random())*(row.restartRandom??0)
         }
         if(!firing){
           state.fadeIn=Math.max(0,state.fadeIn-dt)
           state.fadeOut=Math.max(0,state.fadeOut-dt)
         }
-        return state.time=this.#params.get(key+'internal_active')?shot:base
+        return this.#params.get(key+'internal_active')?shot:base
       }
     }
   }
   advance(delta:number){
-    const graph=this.#graph
-    if(!graph?.output)return
+    this.#prepare()
+    const entry=this.#entry
+    if(!entry||this.#graph instanceof AnimationNodeBlendTree&&!this.#graph.output)return
     if(!Number.isFinite(delta))throw RangeError('Non-finite animation step')
     if(this.#processing)throw Error('Recursive animation tree update')
     const epoch=this.#epoch,root=this.get_node(this.root_node)
@@ -370,7 +641,8 @@ export class AnimationTree extends AnimationMixer {
     this.#start=false
     this.#processing=true
     try{
-      this.#step(this.#states.get(graph.output)!,delta,start,1)
+      this.#step(entry,{delta,seek:start?0:undefined},1)
+      if(epoch!==this.#epoch)return
       for(const slot of this.#pose.values())slot.reset()
       const capture=this[fadeCapture](delta),scale=capture?1-capture.weight:1
       const totals=new Map<string,number>()
@@ -383,14 +655,14 @@ export class AnimationTree extends AnimationMixer {
         if(capture)for(const key of capture.values.keys())totals.set(key,(totals.get(key)??0)+capture.weight)
       }
       const normalized=(key:string,value:number)=>this.deterministic?value:value/(totals.get(key)||1)
-      for(const {clip,weights,from,to,seek,wrapped,backward} of this.#samples){
+      for(const {clip,weights,from,to,seek,external,wrapped,backward} of this.#samples){
         for(const track of clip.tracks){
           if(!isLiveTrack(track)||!isPoseTrack(track))continue
           const w=normalized(track.path,weightAt(weights,track.path)*scale)
           if(!used(w))continue
           const slot=this.#pose.get(track.path)!
           if(track.update===1&&this.callback_mode_discrete!==2){
-            crossed(track,from,to,{initial:seek,backwards:backward,wrapped},i=>{
+            crossed(track,from,to,{initial:seek,externalSeek:external,backwards:backward,wrapped},i=>{
               slot.discrete=true;slot.channel.write(track.values[i])
             })
           }else slot.add(sample(track,to,track.update===1&&backward)??slot.base,w)
@@ -398,7 +670,7 @@ export class AnimationTree extends AnimationMixer {
         }
         dispatchAnimationEvents(root,clip,from,to,{
           nested:this.__nested,owner:this,
-          backwards:backward,wrapped,initial:seek,immediate:this.callback_mode_method===1,
+          backwards:backward,wrapped,initial:seek,externalSeek:external,immediate:this.callback_mode_method===1,
           valid:()=>epoch===this.#epoch,include:path=>used(weightAt(weights,path)*scale)
         })
         if(epoch!==this.#epoch)return

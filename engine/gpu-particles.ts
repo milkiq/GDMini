@@ -1,6 +1,6 @@
 import {accessors} from './accessors.js'
 import {compose,identity,inverse,transformPoint,type Transform2D} from './affine.js'
-import {CanvasItem,Node2D} from './canvas.js'
+import {CanvasItem,Node2D,observeTransform} from './canvas.js'
 import {colorHSV} from './color-math.js'
 import {color_from_hsv} from './color-static.js'
 import {Material} from './material.js'
@@ -144,7 +144,7 @@ export class GPUParticles2D extends Node2D {
   #slots:(Particle|null)[]=[]
   #previous=new Vector2()
   #motion=new Vector2()
-  constructor(){super();register()}
+  constructor(){super();observeTransform(this);register()}
   get amount(){return this.#amount}
   set amount(value:number){
     if(!Number.isInteger(value)||value<=0)throw RangeError('Invalid particle amount')

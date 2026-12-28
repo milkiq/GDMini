@@ -120,7 +120,7 @@ def arrange(ir, source_files, rules, target):
                 if not isinstance(value,dict) or value.get('k')!='Data':continue
                 # Read by key inside the scene factory, only after the group is
                 # fully mounted. No eager reads from optional packages.
-                role='tiles' if name=='tile_map_data' else 'data'
+                role='tiles' if name in ('tile_map_data','gdmini_tilemap') else 'data'
                 key=table(value.pop('v'),[path],role)
                 value['asset']=key
     # Defer size limits until the JS bundle and host files are measured. The

@@ -1,4 +1,5 @@
 import {ContactShape} from './one-way.js'
+import {observeTransform} from './canvas.js'
 import {convexPieces,editable} from './area.js'
 import {convex,ConvexPolygonShape2D,ConcavePolygonShape2D,concaveSegments,type Shape2D} from './rectangle.js'
 import {activateShape,ownerShapes} from './collision.js'
@@ -14,6 +15,7 @@ function sameMatrix(a:Affine,b:Affine){
   return a===b||(a[0]===b[0]&&a[1]===b[1]&&a[2]===b[2]&&a[3]===b[3]&&a[4]===b[4]&&a[5]===b[5])
 }
 export class CollisionPolygon2D extends ContactShape {
+  constructor(){super();observeTransform(this,true)}
   #disabled=false
   #mode=0
   #points:Vector2[]=[]

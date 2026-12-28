@@ -6,7 +6,7 @@ import type {Affine,DrawCommand} from './ports.js'
 type LocalCommand=DrawCommand & {project?:(matrix:Affine,display:Affine)=>DrawCommand}
 type Slice=readonly [length:number,begin:number,end:number,offset:number]
 type Step={commands:LocalCommand[];slice?:Slice;transform?:Affine}
-export type DrawBuffer={transform:Affine;commands:LocalCommand[];steps?:Step[]}
+export type DrawBuffer={transform:Affine;commands:LocalCommand[];steps?:Step[];repeat?:number}
 export const recording=Symbol('recording')
 export interface DrawTarget {[recording]():DrawBuffer}
 declare const GDMINI_CUSTOM_SLICES:boolean

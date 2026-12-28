@@ -34,17 +34,6 @@ export class ResourceScope {
   }
 }
 export {FileAccess,UserFiles,DirAccess} from './files.js'
-export class Translation extends Resource{
-  readonly #messages:Map<string,string>
-  constructor(path='',readonly locale='en',pairs:readonly (readonly [string,string,string])[]=[]){
-    super(path)
-    this.#messages=new Map(pairs.map(([context,key,value])=>[context?context+'\u0004'+key:key,value]))
-  }
-  get_locale(){return this.locale}
-  get_message_count(){return this.#messages.size}
-  get_message_list(){return Array.from(this.#messages.keys())}
-  get_message(key:string,context=''){return this.#messages.get(context?context+'\u0004'+key:key)??''}
-}
 class ReadableTexture extends Resource {
   declare imageFormat?:number
   declare readPixels?:PixelReader

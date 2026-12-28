@@ -2,5 +2,5 @@
   "id":"resource_saver",
   "depends":["user_storage","scripts","variant_text","resource_info"],
   "types":{"ResourceSaver":{"abstract":true,"methods":"save"}},
-  "limits":["One statically typed GDScript Resource per literal user://*.tres slot. Format 3 data fields only. No arbitrary script or object decoding. CACHE_MODE_REUSE, IGNORE and IGNORE_DEEP are supported."]
+  "limits":["Typed user:// slots with literal names or one substitution per component. Godot text formats 3 and 4 and uncompressed little-endian RSRC v6, with declared, acyclic and shared script Resource children. No arbitrary script or object decoding. CACHE_MODE_REUSE, IGNORE and IGNORE_DEEP are supported."]
 }

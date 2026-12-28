@@ -40,12 +40,16 @@ def reference_sites(row,*,scripts_only=False,spatial=False):
             usage=method['name']
             if method['class']=='ResourceLoader':
                 if usage not in ('load',*THREADED) and not (spatial and usage=='exists'):continue
+            elif method['class']=='MultiplayerSpawner' and usage=='add_spawnable_scene':
+                pass
             elif method['class']!='SceneTree' or usage!='change_scene_to_file':continue
         elif spatial and op in ('write_call','write_call_async'):
             receiver=e.get('base',{}).get('t')
             usage=e.get('function_name')
             if receiver=='ResourceLoader':
                 if usage not in ('load','exists',*THREADED):continue
+            elif receiver=='MultiplayerSpawner' and usage=='add_spawnable_scene':
+                pass
             elif receiver=='SceneTree' and usage=='change_scene_to_file':
                 pass
             elif receiver in ('Variant','Object') and usage in ('load','change_scene_to_file') and e.get('arguments'):
@@ -61,8 +65,12 @@ def reference_sites(row,*,scripts_only=False,spatial=False):
 
 def references(rows,resource_settings=None,resource_scope=None,*,scripts_only=False,discover=False):
     """Yield (script, location, resource key, use) for direct loads and preloads."""
+    from saved_resources import slot_helpers,slot_paths
+    if not isinstance(rows,(list,tuple)):rows=list(rows)
+    helpers=slot_helpers(rows) if not scripts_only else {}
     for row in rows:
         path=row['path']
+        saves=None
         for i,loc,usage,literal in reference_sites(row,scripts_only=scripts_only):
             e=row['events'][i]
             a=(e.get('arguments') or [{}])[0]
@@ -72,6 +80,9 @@ def references(rows,resource_settings=None,resource_scope=None,*,scripts_only=Fa
                     check(resource_settings and setting in resource_settings,'PROJECT_SETTING',loc,setting)
                     yield path,loc,valid_path(resource_settings[setting],loc),usage
                 continue
+            if usage=='load':
+                if saves is None:saves=slot_paths(row,helpers)
+                if i in saves:continue  # Checked separately against the typed save sites.
             if usage=='load' and resource_scope and a.get('m') in ('local','arg','member','temp'):
                 for key in resource_scope.get('resources', ()):
                     yield path,loc,valid_path(key,loc),'scoped_load'
@@ -81,10 +92,35 @@ def references(rows,resource_settings=None,resource_scope=None,*,scripts_only=Fa
                 continue
             check(literal is not None,'RESOURCE_LITERAL',loc,usage,
                   'a static resource key is required for this loading operation')
-            if usage=='load' and literal.startswith('user://') and literal.endswith('.tres'):
-                # Runtime slots are checked separately against typed save sites.
-                continue
             yield path,loc,valid_path(literal,loc),usage
+
+
+def validate_preloader(value, raw, loc):
+    """Both readers serialize the ordered names and resources as parallel arrays."""
+    def require(ok):
+        check(ok, 'PRELOADER_RESOURCES', loc, 'expected names paired with linked resources')
+    def entries(row):
+        require(isinstance(row, dict) and row.get('k') == 'Array' and isinstance(row.get('v'), list))
+        return row['v']
+    table = entries(value)
+    require(len(table) == 2)
+    names, assets = map(entries, table)
+    require(len(names) == len(assets) and all(isinstance(name, str) for name in names))
+    for asset in assets:
+        require(isinstance(asset, dict))
+        key, kind = asset.get('path'), asset.get('k')
+        if kind == 'RectangleShape2D' and key is None and 'rectangles' in raw:
+            shape = asset.get('v') or {}
+            dimensions = shape.get('v', []) if isinstance(shape, dict) else []
+            require(type(asset.get('id')) is int and asset['id'] >= 0 and isinstance(dimensions, list)
+                    and len(dimensions) == 2 and all(type(x) in (float, int) and x > 0 for x in dimensions))
+            continue
+        require(isinstance(key, str) and isinstance(kind, str))
+        require((kind == 'PackedScene' and key in raw['scenes'])
+                or (kind == 'Texture2D' and key in raw.get('textures', {}))
+                or (kind == 'RectangleShape2D' and key in raw.get('rectangles', {}))
+                or (key in raw.get('catalog', {}) and raw['catalog'][key]['kind'] == kind))
+    return assets
 
 
 def value_paths(value):
@@ -154,7 +190,8 @@ def _dependency_graph(raw,links,*,extra_roots=(),dynamic=None,keep_all=False):
             if usage=='script_ref':preloads[script].add(key)
             continue
         check(key in resources,'MISSING_RESOURCE',loc,literal)
-        if usage=='change_scene_to_file':check(resources[key]=='PackedScene','SCENE_TYPE',loc,key)
+        if usage in ('change_scene_to_file','add_spawnable_scene'):
+            check(resources[key]=='PackedScene','SCENE_TYPE',loc,key)
         if usage in THREADED:
             threaded[script].append(dict(path=key,where=loc,operation=usage))
             continue

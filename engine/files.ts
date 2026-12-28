@@ -1,4 +1,5 @@
-import {RefCounted} from './object.js'
+import {dispose,RefCounted} from './object.js'
+import {tempFiles,holdTemporary,releaseTemporary} from './temp-files.js'
 import {markPacked} from './value.js'
 import {var_to_bytes,bytes_to_var,type DictionaryFactory} from './variant-binary.js'
 import {loadCompressed,saveCompressed} from './compressed-file.js'
@@ -10,6 +11,8 @@ import {utf8Bytes,utf8String,base64Encode,base64Bytes,packedBytes,readBinary,wri
 declare const GDMINI_VARIANT_BINARY:boolean
 declare const GDMINI_COMPRESSED_FILE:boolean
 declare const GDMINI_ARCHIVE_FILES:boolean
+declare const GDMINI_DIRECTORY_OPTIONS:boolean
+declare const GDMINI_TEMP_FILES:boolean
 
 // Only the compiler can supply this token for an exact, linked res://
 // operand. A runtime String argument cannot promote a literal-only file.
@@ -41,7 +44,20 @@ function encodeRecord(data:Uint8Array){
   return binaryTag+base64Encode(data)
 }
 
-export class FileAccess extends RefCounted {
+type FileOwnerType=typeof RefCounted & {
+  create_temp(mode:number,prefix?:string,extension?:string,keep?:boolean,fs?:UserFiles):FileAccess|null
+}
+const FileBase=(typeof GDMINI_TEMP_FILES==='undefined'||GDMINI_TEMP_FILES?class extends RefCounted {
+  override [dispose](this:FileAccess){
+    this.close()
+    releaseTemporary(this)
+    super[dispose]()
+  }
+  static create_temp(mode:number,prefix='',extension='',keep=false,fs?:UserFiles):FileAccess|null{
+    return (fs??new UserFiles()).temporary(mode,prefix,extension,keep,false)
+  }
+}:RefCounted) as FileOwnerType
+export class FileAccess extends FileBase {
   static readonly READ=1
   static readonly WRITE=2
   static readonly READ_WRITE=3
@@ -264,7 +280,15 @@ function directory(path:string){
   if(path!==userRoot&&path!==projectRoot&&path.endsWith('/'))return path.slice(0,-1)
   return path
 }
-function saveKey(path:string,root=false){
+// Godot String compares Unicode scalar values, JS Array.sort compares UTF-16 units.
+function nameOrder(a:string,b:string){
+  for(let i=0;i<Math.min(a.length,b.length);i++){
+    const delta=a.codePointAt(i)!-b.codePointAt(i)!
+    if(delta)return delta
+  }
+  return a.length-b.length
+}
+export function saveKey(path:string,root=false){
   if(typeof path!=='string'||!path.startsWith(userRoot)||path.length>519)return null
   const name=path.slice(userRoot.length)
   if(root&&!name)return ''
@@ -301,12 +325,24 @@ export class UserFiles {
       removeItem:key=>memory.delete(key),keys:()=>Array.from(memory.keys())}
   }
   #read(key:string){
+    if(typeof GDMINI_TEMP_FILES==='undefined'||GDMINI_TEMP_FILES){
+      const records=tempFiles(this).records(key)
+      if(records)return records.get(key)??null
+    }
     const value=this.#storage.getItem(this.#prefix+key)
     if(typeof value!=='string'||value===removed)return null
     this.#known.add(key)
     return value
   }
   #write(key:string,value:string|null){
+    if(typeof GDMINI_TEMP_FILES==='undefined'||GDMINI_TEMP_FILES){
+      const records=tempFiles(this).records(key)
+      if(records){
+        if(value===null)records.delete(key)
+        else records.set(key,value)
+        return
+      }
+    }
     if(value===null){
       if(this.#storage.removeItem)this.#storage.removeItem(this.#prefix+key)
       else this.#storage.setItem(this.#prefix+key,removed)
@@ -316,7 +352,36 @@ export class UserFiles {
       this.#known.add(key)
     }
   }
+  #writer(key:string){
+    if(typeof GDMINI_TEMP_FILES==='undefined'||GDMINI_TEMP_FILES){
+      const records=tempFiles(this).records(key)
+      if(records)return (value:string)=>{records.set(key,value)}
+    }
+    return (value:string)=>this.#write(key,value)
+  }
+  temporary(mode:number,prefix:string,extension:string,keep:boolean,dir:false):FileAccess|null
+  temporary(mode:number,prefix:string,extension:string,keep:boolean,dir:true):DirAccess|null
+  temporary(mode:number,prefix:string,extension:string,keep:boolean,dir:boolean):FileAccess|DirAccess|null{
+    if(typeof GDMINI_TEMP_FILES==='undefined'||GDMINI_TEMP_FILES){
+      if(!dir&&![1,2,3,7].includes(mode)){this.#error=31;return null}
+      const temp=tempFiles(this)
+      const slot=temp.reserve(prefix,extension,keep,validSaveName,
+        key=>this.#read(key)!==null||this.#read(key+'/')!==null)
+      if(!slot){
+        if(dir)this.dirError=10
+        else this.#error=10
+        return null
+      }
+      const path=userRoot+slot.name
+      this.#write(slot.name+(dir?'/':''),dir?'dir':'')
+      const owner=dir?DirAccess.open(path,this):this.open(path,mode)
+      if(owner)return holdTemporary(owner,slot.release)
+      slot.release()
+    }
+    return null
+  }
   get_open_error(){return this.#error}
+  checkedSavePath(path:string){userName(path);return path}
   file_exists(path:string){return this.#read(userName(path))!==null}
   hasFile(path:string){
     return path.startsWith(projectRoot)?Object.prototype.hasOwnProperty.call(this.files,path)||
@@ -377,7 +442,7 @@ export class UserFiles {
       if(key===null){this.#error=10;return null}
       if(!this.isDirectory(parent(path))||this.isDirectory(path)){this.#error=12;return null}
       this.#error=0
-      return new FileAccess('',value=>this.#write(key,value),path,2,this.wrap,mode)
+      return new FileAccess('',this.#writer(key),path,2,this.wrap,mode)
     }
     return null
   }
@@ -388,7 +453,7 @@ export class UserFiles {
     if(old===null){this.#error=7;return null}
     if(!this.isDirectory(parent(path))||this.isDirectory(path)){this.#error=12;return null}
     this.#error=0
-    return new FileAccess(decodeRecord(old),flags===1?undefined:value=>this.#write(key,value),path,flags,this.wrap)
+    return new FileAccess(decodeRecord(old),flags===1?undefined:this.#writer(key),path,flags,this.wrap)
   }
   readFile(path:string){return path.startsWith(projectRoot)?this.openProject(path,1):this.open(path,1)}
   get_file_as_string(path:string){return this.readFile(path)?.get_as_text()??''}
@@ -404,12 +469,14 @@ export class UserFiles {
       Object.keys(this.files).some(k=>k.startsWith(path+'/'))
     return this.#read(userName(path)+'/')!==null
   }
-  list(path:string,dirs:boolean){
+  list(path:string,dirs:boolean,hidden=false,navigational=false){
     path=directory(path)
     const names=new Set<string>()
+    if(dirs&&navigational){names.add('.');names.add('..')}
     const collect=(key:string,prefix:string)=>{
       if(!key.startsWith(prefix)||key===prefix||key.includes('::'))return
       const rest=key.slice(prefix.length),slash=rest.indexOf('/')
+      if(!hidden&&rest.startsWith('.'))return
       if(dirs&&slash>0)names.add(rest.slice(0,slash))
       if(!dirs&&slash<0)names.add(rest)
     }
@@ -419,10 +486,12 @@ export class UserFiles {
     }else{
       const prefix=userName(path,true)+(path===userRoot?'':'/')
       const keys=new Set(this.#known)
+      if(typeof GDMINI_TEMP_FILES==='undefined'||GDMINI_TEMP_FILES)
+        for(const key of tempFiles(this).keys())keys.add(key)
       for(const key of this.#storage.keys?.()??[])if(key.startsWith(this.#prefix))keys.add(key.slice(this.#prefix.length))
       for(const key of keys)if(key.startsWith(prefix)&&this.#read(key)!==null)collect(key,prefix)
     }
-    return markPacked([...names].sort(),34)
+    return markPacked([...names].sort(nameOrder),34)
   }
   makeDirectory(path:string,recursive:boolean):number{
     path=directory(path)
@@ -443,7 +512,7 @@ export class UserFiles {
     if(!path.startsWith(userRoot)||path===userRoot)return 10
     const key=userName(path)
     if(this.isDirectory(path)){
-      if(this.list(path,true).length||this.list(path,false).length)return 1
+      if(this.list(path,true,true).length||this.list(path,false,true).length)return 1
       this.#write(key+'/',null)
     }else if(this.file_exists(path))this.#write(key,null)
     else return 7
@@ -468,7 +537,59 @@ export class UserFiles {
   }
 }
 
-export class DirAccess extends RefCounted {
+// Only identity queries simplify paths. Writes still require canonical save keys.
+function identityPath(base:string,value:string){
+  if(typeof value!=='string'||value.startsWith('/')||value.includes('\\'))return null
+  const path=value.includes('://')?value:join(base,value)
+  const root=path.startsWith(userRoot)?userRoot:path.startsWith(projectRoot)?projectRoot:null
+  if(!root)return null
+  const parts:string[]=[]
+  for(const part of path.slice(root.length).split('/')){
+    if(!part||part==='.')continue
+    if(part==='..'){
+      if(!parts.length)return null
+      parts.pop()
+    }else{
+      if(/[\x00-\x1f\x7f:]/.test(part))return null
+      parts.push(part)
+    }
+  }
+  const name=parts.join('/')
+  return root===userRoot&&name&&!validSaveName(name)?null:root+name
+}
+class DirectoryOptions extends RefCounted {
+  include_hidden=false
+  include_navigational=false
+  set_include_hidden(on:boolean){this.include_hidden=on}
+  get_include_hidden(){return this.include_hidden}
+  set_include_navigational(on:boolean){this.include_navigational=on}
+  get_include_navigational(){return this.include_navigational}
+  is_case_sensitive(this:DirAccess,path:string){
+    return identityPath(this.get_current_dir(),path)!==null
+  }
+  is_equivalent(this:DirAccess,a:string,b:string){
+    const base=this.get_current_dir(),left=identityPath(base,a)
+    if(left===null||left!==identityPath(base,b))return false
+    return a===b||this.dir_exists(left)||this.file_exists(left)
+  }
+}
+const options=typeof GDMINI_DIRECTORY_OPTIONS==='undefined'||GDMINI_DIRECTORY_OPTIONS
+const DirectoryBase=(typeof GDMINI_DIRECTORY_OPTIONS==='undefined'||GDMINI_DIRECTORY_OPTIONS?
+  DirectoryOptions:RefCounted) as typeof DirectoryOptions
+type DirectoryOwnerType=typeof DirectoryOptions & {
+  create_temp(prefix?:string,keep?:boolean,fs?:UserFiles):DirAccess|null
+}
+const DirectoryOwner=(typeof GDMINI_TEMP_FILES==='undefined'||GDMINI_TEMP_FILES?class extends DirectoryBase {
+  override [dispose](this:DirAccess){
+    this.list_dir_end()
+    releaseTemporary(this)
+    super[dispose]()
+  }
+  static create_temp(prefix='',keep=false,fs?:UserFiles):DirAccess|null{
+    return (fs??new UserFiles()).temporary(0,prefix,'',keep,true)
+  }
+}:DirectoryBase) as DirectoryOwnerType
+export class DirAccess extends DirectoryOwner {
   readonly $kind='DirAccess'
   #items:{name:string,dir:boolean}[]=[]
   #index=0
@@ -500,8 +621,18 @@ export class DirAccess extends RefCounted {
     if(!this.#files.isDirectory(target))return 19
     this.path=target;this.list_dir_end();return 0
   }
-  get_files(){return this.#files.list(this.path,false)}
-  get_directories(){return this.#files.list(this.path,true)}
+  get_files(){
+    this.list_dir_end()
+    if(typeof GDMINI_DIRECTORY_OPTIONS==='undefined'||GDMINI_DIRECTORY_OPTIONS)
+      return this.#files.list(this.path,false,this.include_hidden)
+    return this.#files.list(this.path,false)
+  }
+  get_directories(){
+    this.list_dir_end()
+    if(typeof GDMINI_DIRECTORY_OPTIONS==='undefined'||GDMINI_DIRECTORY_OPTIONS)
+      return this.#files.list(this.path,true,this.include_hidden,this.include_navigational)
+    return this.#files.list(this.path,true)
+  }
   file_exists(value:string){return this.#files.hasFile(this.#resolve(value))}
   dir_exists(value:string){return this.#files.isDirectory(this.#resolve(value))}
   make_dir(value:string){return this.#files.makeDirectory(this.#resolve(value),false)}
@@ -510,14 +641,22 @@ export class DirAccess extends RefCounted {
   copy(src:string,dst:string,_chmod=-1){return this.#files.transfer(this.#resolve(src),this.#resolve(dst),false)}
   rename(src:string,dst:string){return this.#files.transfer(this.#resolve(src),this.#resolve(dst),true)}
   list_dir_begin(){
-    this.#items=[...this.get_directories().map(name=>({name,dir:true})),...this.get_files().map(name=>({name,dir:false}))]
+    // The flags may change during iteration. Keep the raw snapshot until get_next.
+    this.#items=[...this.#files.list(this.path,true,options,options).map(name=>({name,dir:true})),
+      ...this.#files.list(this.path,false,options).map(name=>({name,dir:false}))]
     this.#index=0;this.#dir=false
     return 0
   }
   get_next(){
-    const item=this.#items[this.#index++]
-    this.#dir=item?.dir??false
-    return item?.name??''
+    while(this.#index<this.#items.length){
+      const {name,dir}=this.#items[this.#index++]
+      if((typeof GDMINI_DIRECTORY_OPTIONS==='undefined'||GDMINI_DIRECTORY_OPTIONS)&&name.startsWith('.')&&
+          !(name==='.'||name==='..'?this.include_navigational:this.include_hidden))continue
+      this.#dir=dir
+      return name
+    }
+    this.#dir=false
+    return ''
   }
   current_is_dir(){return this.#dir}
   list_dir_end(){this.#items=[];this.#index=0;this.#dir=false}

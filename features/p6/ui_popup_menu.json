@@ -1,0 +1,34 @@
+{
+  "id": "ui_popup_menu",
+  "depends": [
+    "viewports",
+    "gui_focus",
+    "mouse_input",
+    "fonts"
+  ],
+  "types": {
+    "Popup": {
+      "abstract": true,
+      "signals": "popup_hide"
+    },
+    "PopupMenu": {
+      "constructible": true,
+      "properties": "hide_on_item_selection hide_on_checkable_item_selection hide_on_state_item_selection submenu_popup_delay allow_search shrink_height shrink_width item_count",
+      "methods": "activate_item_by_event is_native_menu add_item add_icon_item add_check_item add_icon_check_item add_radio_check_item add_icon_radio_check_item add_multistate_item add_shortcut add_icon_shortcut add_check_shortcut add_icon_check_shortcut add_radio_check_shortcut add_icon_radio_check_shortcut add_submenu_item add_submenu_node_item set_item_text set_item_icon set_item_icon_max_width set_item_icon_modulate set_item_checked set_item_indeterminate set_item_id set_item_accelerator set_item_metadata set_item_disabled set_item_submenu set_item_submenu_node set_item_as_separator set_item_as_checkable set_item_as_radio_checkable set_item_tooltip set_item_shortcut set_item_indent set_item_multistate set_item_multistate_max set_item_shortcut_disabled set_item_index toggle_item_checked toggle_item_multistate get_item_text get_item_icon get_item_icon_max_width get_item_icon_modulate is_item_checked is_item_indeterminate get_item_id get_item_index get_item_accelerator get_item_metadata is_item_disabled get_item_submenu get_item_submenu_node is_item_separator is_item_checkable is_item_radio_checkable is_item_shortcut_disabled get_item_tooltip get_item_shortcut get_item_indent get_item_multistate_max get_item_multistate set_focused_item get_focused_item set_item_count get_item_count scroll_to_item remove_item add_separator clear set_hide_on_item_selection is_hide_on_item_selection set_hide_on_checkable_item_selection is_hide_on_checkable_item_selection set_hide_on_state_item_selection is_hide_on_state_item_selection set_submenu_popup_delay get_submenu_popup_delay set_allow_search get_allow_search set_shrink_height get_shrink_height set_shrink_width get_shrink_width",
+      "signals": "id_pressed id_focused index_pressed menu_changed"
+    }
+  },
+  "limits": [
+    "Embedded canvas menus in viewport coordinates. Single-line rows, submenus, keyboard prefix search, accelerators, Shortcut resources and check/radio/multistate data. No native system menus, search bar or tooltip windows."
+  ],
+  "members": {
+    "PopupMenu.add_shortcut": "shortcut",
+    "PopupMenu.add_icon_shortcut": "shortcut",
+    "PopupMenu.add_check_shortcut": "shortcut",
+    "PopupMenu.add_icon_check_shortcut": "shortcut",
+    "PopupMenu.add_radio_check_shortcut": "shortcut",
+    "PopupMenu.add_icon_radio_check_shortcut": "shortcut",
+    "PopupMenu.set_item_shortcut": "shortcut",
+    "PopupMenu.get_item_shortcut": "shortcut"
+  }
+}

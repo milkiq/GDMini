@@ -3,7 +3,7 @@ from collections import Counter
 from source import Unsupported,check
 
 CALLABLE_FACTS=('callable_name','callable_params','callable_min_params','callable_result','callable_suspends')
-FACTS=('type','signal_arity','signal_owner','signal_name','nullable','callable_copy','script_path',*CALLABLE_FACTS)
+FACTS=('type','descriptor','signal_arity','signal_owner','signal_name','nullable','callable_copy','script_path',*CALLABLE_FACTS)
 
 def awaitable_locals(events):
     """Only propagate a unique, definitely assigned local callable or signal.
@@ -160,6 +160,10 @@ def callable_op(reg,path,base,method,args,where,awaited,used):
     link,ty=reg.builtin('Callable',method,args,where)
     call=dict(kind='call',base=base,name=method,args=args,link=link,type=ty)
     meta=metadata(base,reg,path)
+    if method in ('rpc','rpc_id'):
+        check(method=='rpc' or args and args[0]['type'] in ('int','Variant'),'RPC_TARGET',where,method)
+        call['helper']=reg.features['callable_rpc']['helpers']['Callable.'+method]
+        return call
     if reg.builtins['Callable.'+method][0]=='callable_info':
         call['helper']=reg.features['callable_info']['helpers']['Callable.'+method]
         if method=='bindv':call['callable_copy']=True

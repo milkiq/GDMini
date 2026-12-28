@@ -1,0 +1,10 @@
+{
+  "id": "signal_list",
+  "depends": [
+    "declared_signals",
+    "collections"
+  ],
+  "members": {
+    "Object.get_signal_list": "signal_list"
+  }
+}

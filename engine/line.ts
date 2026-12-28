@@ -76,8 +76,8 @@ export class Line2D extends Node2D {
   get_gradient(){return this.gradient}
   get texture(){return this.#texture}
   set texture(v:Texture|null){
-    if(v&&(v.source||v.width<=0||v.height<=0||![0,1,2].includes(v.repeat??0)))
-      throw RangeError('Expected a full, non-mirrored Line2D texture')
+    if(v&&(v.source||v.width<=0||v.height<=0||![0,1,2,3].includes(v.repeat??0)))
+      throw RangeError('Expected a full Line2D texture')
     this.#texture=v;this.#cache=undefined
   }
   set_texture(v:Texture|null){this.texture=v}

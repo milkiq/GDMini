@@ -1,0 +1,12 @@
+{
+  "id":"resource_preloader",
+  "depends":["core","resources","packed_strings"],
+  "types":{
+    "ResourcePreloader":{
+      "constructible":true,
+      "properties":"resources",
+      "methods":"add_resource remove_resource rename_resource has_resource get_resource get_resource_list"
+    }
+  },
+  "limits":["Preloads linked game resources only. The serialized table keeps names paired with resource references."]
+}

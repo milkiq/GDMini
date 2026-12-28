@@ -11,6 +11,7 @@ import re
 from source import PIN, Unsupported, check
 from variant_bindings import check_data_call
 from rid_defaults import empty_rid_constants
+from temp_files import temporary_locals
 
 META = {'write_start', 'set_initial_line', 'write_end', 'clear_temporaries', 'start_block',
         'end_block', 'is_local_dirty', 'pop_temporary', 'add_temporary', 'add_local',
@@ -19,12 +20,6 @@ VECTOR_SIZE = {'Vector2': 2, 'Vector2i': 2, 'Vector3': 3, 'Vector3i': 3, 'Vector
                'Vector4i': 4, 'Rect2': 4, 'Rect2i': 4, 'Quaternion': 4, 'Color': 4,
                'Transform2D': 6, 'Transform3D': 12, 'Basis': 9, 'AABB': 6, 'Plane': 4, 'Projection': 16}
 NUMBERS = {'int', 'float'}
-CSG_FIELDS = set("""
-operation autosmooth smoothing_angle snap calculate_tangents flip_faces size material mesh radius height sides
-cone smooth_faces radial_segments rings inner_radius outer_radius ring_sides polygon mode depth spin_degrees
-spin_sides use_collision path_node path_interval_type path_interval path_simplify_angle path_rotation
-path_rotation_accurate path_local path_continuous_u path_u_distance path_joined
-""".split())
 CALLS = {'write_call', 'write_call_async', 'write_call_method_bind',
          'write_call_method_bind_validated', 'write_call_builtin_type'}
 STATIC = {'write_call_native_static', 'write_call_native_static_validated', 'write_call_builtin_type_static'}
@@ -127,7 +122,7 @@ class Compiler:
                     continue
                 if module['id'] == 'collection_types' or (module['id'] == 'collection_search' and name in ('bsearch', 'bsearch_custom', 'find_custom', 'rfind_custom')):
                     self.collection_methods[name] = symbol(helper, key)
-                if module['id'] == 'callable_info' and name not in ('bindv','create'):
+                if module['id'] in ('callable_info','callable_rpc') and name not in ('bindv','create'):
                     self.callable_methods[name] = symbol(helper,key)
                 if module['id'] == 'signal_info' and name != 'get_connections':
                     self.signal_methods[name] = symbol(helper,key)
@@ -193,6 +188,8 @@ class Compiler:
                 self.rows.append((path, i, events))
             self.metadata.append(meta)
         self.serial = {events[-1]['serial']: i for i, (_, _, events) in enumerate(self.rows)}
+        from rpc_bindings import plan
+        self.multiplayer = plan(scene, records)
         check(len(self.serial) == len(self.rows), 'PROTOCOL', 'scripts', 'duplicate function id')
 
     def constant(self, c, loc):
@@ -219,6 +216,7 @@ class Compiler:
         head = events[0]
         line = next(e['line'] for e in events if e['op'] == 'set_initial_line')
         loc = f'{path}:{line}'
+        temporary = temporary_locals(events, loc)
         pool = {}
         params = ['a' + number(e['out'], loc) for e in events if e['op'] == 'add_parameter']
         slots = set()
@@ -246,6 +244,8 @@ class Compiler:
                 code.append(expr + ';')
             else:
                 check(a['m'] in ('local', 'arg', 'temp', 'member'), 'SPATIAL_SCRIPT', loc, 'invalid destination')
+                if a['m'] == 'local' and a['i'] in temporary:
+                    expr = 'tempScope.set(' + number(a['i'], loc) + ',' + expr + ')'
                 code.append(addr(a) + '=' + expr + ';')
 
         def call(fn, *args):
@@ -305,8 +305,6 @@ class Compiler:
                 receiver = self.scripts[path]['base'] if op == 'write_set_member' else dst.get('t', '')
                 if e.get('name')=='allow_object_decoding' and receiver in ('MultiplayerAPI','SceneMultiplayer'):
                     raise Unsupported('VARIANT_OBJECTS',loc,'SceneMultiplayer.allow_object_decoding')
-                if receiver.startswith('CSG') and e.get('name') in CSG_FIELDS:
-                    raise Unsupported('CSG_STATIC', loc, 'cannot change baked geometry: ' + e['name'])
                 obj = 'this' if op == 'write_set_member' else addr(dst)
                 key = addr(e['index']) if op == 'write_set' else js(safe(e['name'], loc))
                 expr = call('set', obj, key, addr(e['value'] if op == 'write_set_member' else e['source']))
@@ -346,14 +344,9 @@ class Compiler:
                 val = call('unary', js(e['operator']), addr(e['left_operand']))
             elif op in CALLS:
                 method_name = safe(name or e.get('function_name'), loc)
-                if method_name == 'new' and addr(e['base']).startswith('r.native("CSG'):
-                    raise Unsupported('CSG_STATIC', loc, 'runtime CSG construction requires a geometry kernel')
                 receiver = method['class'] if isinstance(method, dict) else e['base'].get('t', '')
                 if method_name=='set_allow_object_decoding' and receiver in ('MultiplayerAPI','SceneMultiplayer'):
                     raise Unsupported('VARIANT_OBJECTS',loc,'SceneMultiplayer.set_allow_object_decoding')
-                if receiver.startswith('CSG') and (method_name == 'bake_collision_shape' or
-                        method_name.startswith('set_') and method_name[4:] in CSG_FIELDS):
-                    raise Unsupported('CSG_STATIC', loc, 'cannot change baked geometry: ' + method_name)
                 self.value_calls.add((e['base'].get('t', 'Variant'), method_name))
                 if (method_name == 'create_tween' or
                         receiver in ('Tween', 'PropertyTweener', 'Variant') and method_name in (
@@ -513,6 +506,9 @@ class Compiler:
             assign(dst, val)
         check(not logical and not ternary and not loops, 'SPATIAL_SCRIPT', loc, 'unbalanced instructions')
         body = ('let ' + ','.join(sorted(slots)) + ';' if slots else '') + '\n'.join(code)
+        if temporary:
+            self.helpers.add('TemporaryScope')
+            body = 'const tempScope=new h_TemporaryScope();try{' + body + '}finally{tempScope.close()}'
         if async_fn:
             body = 'return r.start(this,(function*(){' + body + '}).call(this))'
         label = re.sub('[^A-Za-z0-9_]', '_', self.scripts[path].get('global_name', path) + '_' + head['function_name'])
@@ -539,8 +535,10 @@ class Compiler:
         text += bind_methods('collectionMethods', ('Array', 'Dictionary', 'Variant'), self.collection_methods)
         text += bind_methods('callableMethods', ('Callable', 'Variant'), self.callable_methods)
         text += bind_methods('signalMethods', ('Signal', 'Variant'), self.signal_methods)
+        from rpc_bindings import spatial_hooks
+        hooks = spatial_hooks(self, js)
         imports = ','.join(h + ' as h_' + h for h in sorted(self.helpers))
         header = 'import {' + imports + '} from "@gdmini/engine2d"\n' if imports else ''
         return (header + 'export const classes=' + js(self.metadata) + '\n'
                 'export function bind(r){' + text + 'const s=r.scripts,g=r.globals,c=' + values +
-                '.map(v=>r.decode(v)),f=[\n' + ',\n'.join(functions) + '];return f}\n')
+                '.map(v=>r.decode(v)),f=[\n' + ',\n'.join(functions) + '];' + hooks + 'return f}\n')

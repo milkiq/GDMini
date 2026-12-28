@@ -1,0 +1,18 @@
+{
+  "id":"directory_options",
+  "depends":["user_storage"],
+  "types":{},
+  "members":{
+    "DirAccess.include_hidden":"directory_options",
+    "DirAccess.include_navigational":"directory_options",
+    "DirAccess.set_include_hidden":"directory_options",
+    "DirAccess.get_include_hidden":"directory_options",
+    "DirAccess.set_include_navigational":"directory_options",
+    "DirAccess.get_include_navigational":"directory_options",
+    "DirAccess.is_equivalent":"directory_options",
+    "DirAccess.is_case_sensitive":"directory_options"
+  },
+  "limits":[
+    "Virtual paths are case-sensitive. Dot-prefixed entries in linked project data are hidden by default. No host attributes or links are accessed."
+  ]
+}

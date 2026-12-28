@@ -1,0 +1,13 @@
+{
+  "id":"ui_menu",
+  "depends":["ui_button","ui_popup_menu","key_input"],
+  "types":{
+    "MenuButton":{
+      "constructible":true,
+      "properties":"switch_on_hover item_count",
+      "methods":"get_popup show_popup set_switch_on_hover is_switch_on_hover set_disable_shortcuts set_item_count get_item_count",
+      "signals":"about_to_popup"
+    }
+  },
+  "limits":["Hover switching between sibling buttons. Keyboard accelerators and Shortcut resources follow the viewport shortcut phase."]
+}

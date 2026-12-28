@@ -1,6 +1,7 @@
 // Godot 4.8 NavMeshQueries2D, NavRegionBuilder2D and Triangle2, reduced to
 // the built-in distance metric and planar meshes. See Godot-MIT.txt.
 import {Vector2} from './value.js'
+declare const GDMINI_NAVIGATION_LINK:boolean
 
 const f=Math.fround
 const unit=(x:number)=>Math.max(0,Math.min(1,f(x)))
@@ -49,7 +50,10 @@ function triangleDist(px:number,py:number,v0:Vector2,v1:Vector2,v2:Vector2):numb
 
 export type RegionGeometry={
   vertices:Vector2[];faces:number[][];layers:number;raster:number;margin:number;connect:boolean
-  rid?:object
+  rid?:object;ownerId?:number;owner?:object|null
+  enterCost?:number;travelCost?:number
+  link?:true
+  connections?:[Vector2,Vector2][]
 }
 export type PathOptions={
   accept?:(region:RegionGeometry)=>boolean
@@ -93,7 +97,9 @@ function nearEdge(x:Portal,y:Portal){
   const q=b>=0&&b<=1?y.b:interpolate(-a/f(b-a))
   const max=f(x.cell.region.margin**2)
   if(squared(first,p)>max||squared(second,q)>max)return
-  x.cell.links.push({...y,a:first.plus(p).times(.5),b:second.plus(q).times(.5)})
+  const start=first.plus(p).times(.5),end=second.plus(q).times(.5)
+  x.cell.links.push({...y,a:start,b:end})
+  x.cell.region.connections?.push([start,end])
 }
 export function buildMap(regions:RegionGeometry[]){
   const cells:IndexedCells=[],edges:Edges=new Map(),free=new Map<RegionGeometry,Portal[]>()
@@ -158,7 +164,7 @@ export function buildMap(regions:RegionGeometry[]){
 }
 export type NavigationCells=ReturnType<typeof buildMap>
 
-export function closest(cells:NavigationCells,point:Vector2){
+export function closest(cells:NavigationCells,point:Vector2,owner?:{rid:object|null}){
   const px=point.x,py=point.y
   const grid=cells[gridSlot]
   if(grid){
@@ -176,7 +182,7 @@ export function closest(cells:NavigationCells,point:Vector2){
             if(turn(prev,next,point)*sign<=0){inside=false;break}
             prev=next
           }
-          if(inside)return point
+          if(inside){if(owner)owner.rid=c.region.rid??null;return point}
         }
       }
     }
@@ -196,17 +202,17 @@ export function closest(cells:NavigationCells,point:Vector2){
       if(turn(prev,next,point)*sign<=0){
         inside=false
         const hit=segment(point,prev,next),d=squared(hit,point)
-        if(d<distance){found=hit;distance=d}
+        if(d<distance){found=hit;distance=d;if(owner)owner.rid=c.region.rid??null}
         if(!hit.equals(prev)&&!hit.equals(next))break
       }
       prev=next
     }
-    if(inside)return point
+    if(inside){if(owner)owner.rid=c.region.rid??null;return point}
   }
   return found
 }
 type Endpoint={cell:Cell;point:Vector2;distance:number}
-function project(cells:IndexedCells,p:Vector2,mask?:number){
+export function project(cells:IndexedCells,p:Vector2,mask?:number){
   const px=p.x,py=p.y
   let upper=Infinity
   const grid=cells[gridSlot]
@@ -255,7 +261,9 @@ function project(cells:IndexedCells,p:Vector2,mask?:number){
 }
 
 export function closestOwner(cells:NavigationCells,p:Vector2){
-  return project(cells,p)?.cell.region.rid??null
+  const owner:{rid:object|null}={rid:null}
+  closest(cells,p,owner)
+  return owner.rid
 }
 
 type Step={cell:Cell;entry:Vector2;cost:number;estimate:number;portal:Portal;from?:Step;index?:number}
@@ -303,24 +311,31 @@ function corridor(start:Endpoint,end:Endpoint,target:Vector2,mask:number,options
   const origin:Step={cell,entry:point,cost:0,estimate:0,portal:{cell,a:point,b:point,midpoint:point}}
   const open=new Frontier(),best=new Map<Cell,Step>([[cell,origin]])
   let nearest=origin,distance=Infinity,visited=0
+  let previous=cell.region
   open.push(origin)
   for(let step=open.pop();step;step=open.pop()){
     if(step.cell===end.cell)return {last:step,point:end.point}
-    if(step!==origin){
+    // A link can be traversed, but cannot be the last walkable face of a partial route.
+    if(step!==origin&&!((typeof GDMINI_NAVIGATION_LINK==='undefined'||GDMINI_NAVIGATION_LINK)&&step.cell.region.link)){
       const d=squared(step.entry,target)
       if(d<distance){nearest=step;distance=d}
     }
     visited++
     if(options?.maxPolygons&&visited>=options.maxPolygons)break
     if(options?.maxDistance&&squared(step.entry,point)>options.maxDistance**2)break
+    // In 4.8 the enter charge is carried from the previously popped owner
+    // when the heap crosses a region boundary, including on a partial path.
+    const current=step.cell.region
+    const enter=previous===current?0:previous.enterCost??0
+    previous=current
     for(const portal of step.cell.links){
       const other=portal.cell
       if(!(other.region.layers&mask)||options?.accept&&!options.accept(other.region))continue
       const entry=segment(step.entry,portal.a,portal.b)
-      const cost=f(step.cost+entry.minus(step.entry).length())
+      const cost=f(step.cost+f(f(entry.minus(step.entry).length()*(current.travelCost??1))+enter))
       const old=best.get(other)
       if(old&&cost>=old.cost)continue
-      const estimate=entry.minus(end.point).length()
+      const estimate=f(entry.minus(end.point).length()*(other.region.travelCost??1))
       if(old){
         old.entry=entry;old.cost=cost;old.estimate=estimate;old.portal=portal;old.from=step
         open.push(old)

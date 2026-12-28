@@ -49,7 +49,8 @@ function surface(target,touch=true){
     const clientX=x*scale+rect.left+(rect.width-400*scale)/2
     const clientY=y*scale+rect.top+(rect.height-240*scale)/2
     if(web){
-      const data={pointerId:id,pointerType,button,clientX,clientY}
+      // A bubbling DOM event keeps its original target at the window.
+      const data={target:canvas,pointerId:id,pointerType,button,clientX,clientY}
       const type=kind==='lost'?'lostpointercapture':'pointer'+kind
       canvas.emit(type,data)
       window.emit(type,data)
@@ -195,6 +196,13 @@ async function compare(target){
   assert.deepEqual([d(),r()],[false,false])
   background(false);frame()
   if(target==='browser'){
+    // A move outside the canvas still reaches the window fallback once.
+    const before=root.raw_moves
+    send('down',32,225,175)
+    window.emit('pointermove',{target:window,pointerType:'touch',pointerId:32,clientX:-5,clientY:22})
+    window.emit('pointerup',{target:window,pointerType:'touch',pointerId:32,clientX:-5,clientY:22})
+    assert.equal(root.raw_moves,before+1)
+    assert.equal(input.is_mouse_button_pressed(1),false)
     const key=pressed=>window.emit(pressed?'keydown':'keyup',{code:'KeyD',key:'d'})
     key(true);right();send('cancel',7)
     assert.ok(d()&&input.is_action_pressed('move_right'))

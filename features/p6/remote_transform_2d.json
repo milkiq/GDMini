@@ -1,0 +1,11 @@
+{
+  "id": "remote_transform_2d",
+  "depends": ["transform_2d", "canvas_notifications"],
+  "types": {
+    "RemoteTransform2D": {
+      "constructible": true,
+      "properties": "remote_path use_global_coordinates update_position update_rotation update_scale",
+      "methods": "set_remote_node get_remote_node set_use_global_coordinates get_use_global_coordinates set_update_position get_update_position set_update_rotation get_update_rotation set_update_scale get_update_scale force_update_cache"
+    }
+  }
+}

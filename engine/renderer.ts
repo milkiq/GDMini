@@ -2,11 +2,16 @@ import {Color,Vector2} from './value.js'
 import {canvasViewport,childrenOf,hasSubCanvas,type Node} from './tree.js'
 import type {Affine,DrawCommand,SurfacePass,FrameCommands} from './ports.js'
 import type {Viewport2D,Sampling} from './viewport.js'
-import {CanvasItem,CanvasGroup,layerOf,renderMatrix,topLevel,customCommands} from './canvas.js'
+import {CanvasItem,CanvasGroup,layerOf,renderMatrix,topLevel,customCommands,parentRepeat} from './canvas.js'
 import {bounds,compose,identity,intersect,type Bounds} from './affine.js'
 import {CanvasLighting} from './canvas-lighting.js'
+import {ScreenFrame,ScreenPass,VisibleOnScreenNotifier2D,screenBounds} from './screen-notifier.js'
+declare const GDMINI_SCREEN_NOTIFIER:boolean
+import {parallaxRepeat,parallaxBounds,repeatCommands,type ParallaxRepeat} from './parallax-repeat.js'
+declare const GDMINI_PARALLAX:boolean
 declare const GDMINI_CANVAS_MODULATION:boolean
 declare const GDMINI_CANVAS_TEXTURE:boolean
+declare const GDMINI_CANVAS_REPEAT:boolean
 
 type Canvas={matrix:Affine;layer:number;order:number;visible:boolean}
 type Batch={layer:number;order:number;z:number;command:DrawCommand;owner?:CanvasItem;lightMask?:number;lightMode?:number}
@@ -69,7 +74,7 @@ declare const GDMINI_SUBVIEWPORTS:boolean
 declare const GDMINI_LINES:boolean
 type ChildView=Node&{[canvasViewport]:Viewport2D;get_texture():{asset:string};transparent_bg:boolean;
   render_target_update_mode:number;render_target_clear_mode:number;msaa_2d:number}
-type State={tint?:Color;matrix:Affine;shown:boolean;z:number;filter:Sampling;clip?:Bounds;additive?:boolean;effect?:DrawCommand['effect'];lightMode?:number}
+type State={parallax?:ParallaxRepeat;screenCulled?:boolean;tint?:Color;matrix:Affine;shown:boolean;z:number;filter:Sampling;repeat?:number;clip?:Bounds;additive?:boolean;effect?:DrawCommand['effect'];lightMode?:number}
 
 function multiply(a:Color|undefined,b:Color){
   if(!a)return b
@@ -121,12 +126,21 @@ export class Renderer2D {
   private time=0
   advance(seconds:number){this.time=(this.time+seconds)%3600}
   constructor(readonly viewport?:Viewport2D){}
-  collect(root:Node|null,nested=false):FrameCommands{
+  collect(root:Node|null,nested=false,frame?:ScreenFrame):FrameCommands{
     if(!root)return []
     const time=this.time
     const view=this.viewport??(root.is_inside_tree()?root.get_tree().viewport:undefined)
+    // A standalone canvasCommands() inspection must not advance screen state.
+    const tree=(typeof GDMINI_SCREEN_NOTIFIER==='undefined'||GDMINI_SCREEN_NOTIFIER)&&!nested&&this.viewport&&
+      root.is_inside_tree()?root.get_tree():undefined
+    if((typeof GDMINI_SCREEN_NOTIFIER==='undefined'||GDMINI_SCREEN_NOTIFIER)&&tree?.root===root)frame=new ScreenFrame()
+    const pass=(typeof GDMINI_SCREEN_NOTIFIER==='undefined'||GDMINI_SCREEN_NOTIFIER)&&frame?new ScreenPass():undefined
     const camera=view?view.drawTransform(view.canvasTransform):identity
     const base:State={matrix:identity,shown:true,z:0,filter:view?.sampling??'linear'}
+    if(typeof GDMINI_CANVAS_REPEAT==='undefined'||GDMINI_CANVAS_REPEAT){
+      const mode=view?.defaultTextureRepeat??0
+      base.repeat=mode===3?parentRepeat(root):mode+1
+    }
     const result:Batch[]=[]
     const masked:Batch[]|undefined=(typeof GDMINI_MASKS==='undefined'||GDMINI_MASKS)&&
       (typeof GDMINI_CANVAS_MODULATION==='undefined'||GDMINI_CANVAS_MODULATION)?[]:undefined
@@ -137,6 +151,8 @@ export class Renderer2D {
     let passes:SurfacePass[]|undefined
     function visit(n:Node,canvas:Canvas,parent:State,sorted?:YContext,owner?:CanvasItem){
       if(!(n instanceof CanvasItem)){
+        // Embedded popup windows draw into the parent viewport's overlay.
+        if((typeof GDMINI_UI_OPTION==='undefined'||GDMINI_UI_OPTION)&&n!==root&&canvasViewport in n&&'popup_hide' in n)return
         if((typeof GDMINI_SUBVIEWPORTS==='undefined'||GDMINI_SUBVIEWPORTS)&&n!==root&&canvasViewport in n){
           const child=n as ChildView,service=child[canvasViewport]
           if(![2,4].includes(child.render_target_update_mode)||child.render_target_clear_mode!==0)
@@ -144,7 +160,7 @@ export class Renderer2D {
           service.flushTransforms()
           const renderer=new Renderer2D(service)
           renderer.time=time
-          const sub=renderer.collect(n,true)
+          const sub=renderer.collect(n,true,frame)
           passes??=[]
           if(sub.passes)passes.push(...sub.passes)
           passes.push({asset:child.get_texture().asset,width:service.size.x,height:service.size.y,
@@ -168,13 +184,20 @@ export class Renderer2D {
       const matrix=parent.matrix===identity?local:compose(parent.matrix,local)
       const inherited=tint(parent.tint,n.modulate)
       const transform=canvas.matrix===identity?matrix:compose(canvas.matrix,matrix)
+      const plan=typeof GDMINI_PARALLAX==='undefined'||GDMINI_PARALLAX?parallaxRepeat(n,transform,parent.parallax):undefined
       const size=n.clipSize()
-      const clip=size?intersect(parent.clip,bounds(transform,size)):parent.clip
+      const region=size?bounds(transform,size):undefined
+      const clip=region?intersect(parent.clip,(typeof GDMINI_PARALLAX==='undefined'||GDMINI_PARALLAX)&&plan?
+        parallaxBounds(region,plan):region):parent.clip
       const shown=!excluded&&parent.shown&&canvas.visible&&n.visible&&(!clip||clip[2]>0&&clip[3]>0)
       if(!shown&&!hasSubCanvas(n)&&!masking)return
       const z=Math.max(-4096,Math.min(4096,n.z_index+(n.z_as_relative?parent.z:0)))
       const filter=n.texture_filter===0?parent.filter:n.texture_filter===1?'nearest':'linear'
       const state:State={matrix,shown,z,clip,filter,tint:inherited}
+      if((typeof GDMINI_SCREEN_NOTIFIER==='undefined'||GDMINI_SCREEN_NOTIFIER)&&pass&&view)
+        state.screenCulled=parent.screenCulled||(inherited?.a??1)<.007||!!size&&!!clip&&pass.emptyClip(clip,view.size)
+      if(typeof GDMINI_PARALLAX==='undefined'||GDMINI_PARALLAX)state.parallax=plan
+      if(typeof GDMINI_CANVAS_REPEAT==='undefined'||GDMINI_CANVAS_REPEAT)state.repeat=n.texture_repeat||parent.repeat
       if((typeof GDMINI_CANVAS_MODULATION==='undefined'||GDMINI_CANVAS_MODULATION)&&shown)
         illumination!.add(n,transform,canvas.order,canvas.matrix)
       if(typeof GDMINI_MATERIALS==='undefined'||GDMINI_MATERIALS){
@@ -216,7 +239,17 @@ export class Renderer2D {
         scratch.length=0
         if(n.drawCommands!==CanvasItem.prototype.drawCommands)n.drawCommands(transform,scratch,time)
         if(typeof GDMINI_CUSTOM_DRAW==='undefined'||GDMINI_CUSTOM_DRAW)n[customCommands](transform,scratch,time,view?.display?.matrix)
+        if((typeof GDMINI_SCREEN_NOTIFIER==='undefined'||GDMINI_SCREEN_NOTIFIER)&&pass&&view&&!state.screenCulled&&
+          n instanceof VisibleOnScreenNotifier2D){
+          const area=screenBounds(n.rect,transform,scratch)
+          pass.visit(n,(typeof GDMINI_PARALLAX==='undefined'||GDMINI_PARALLAX)&&plan?parallaxBounds(area,plan):area,view.size)
+        }
         if(scratch.length&&(typeof GDMINI_CANVAS_MODULATION==='undefined'||GDMINI_CANVAS_MODULATION||state.lightMode!==2)){
+          if((typeof GDMINI_PARALLAX==='undefined'||GDMINI_PARALLAX)&&plan){
+            if(masking)throw Error('Repeated clip_children masks are unsupported')
+            const extent:Bounds|undefined=view?[0,0,view.size.x,view.size.y]:undefined
+            repeatCommands(scratch,plan,state.effect?.program.vertex?undefined:clip?intersect(extent,clip):extent)
+          }
           const color=tint(inherited,n.self_modulate)
           for(let i=0;i<scratch.length;i++){
             const command=scratch[i]
@@ -234,6 +267,15 @@ export class Renderer2D {
               command.sampling??=filter
               if(color)command.tint=command.tint?multiply(color,command.tint):color
             }else if(color)command.color=multiply(color,command.color)
+            if((typeof GDMINI_CANVAS_REPEAT==='undefined'||GDMINI_CANVAS_REPEAT)&&command.kind!=='rect'){
+              const tex=command.kind==='image'?command.texture:command.mesh?.texture
+              if(tex){
+                // CanvasTexture overrides the per-command tile flag, which
+                // in turn overrides the inherited CanvasItem default.
+                const mode=(tex.canvasMaps?.texture_repeat??tex.texture_repeat??tex.repeat)||command.repeat||state.repeat
+                if((mode&&mode>1)||command.repeat)command.repeat=mode
+              }
+            }
             if((typeof GDMINI_CANVAS_TEXTURE==='undefined'||GDMINI_CANVAS_TEXTURE)&&command.kind!=='rect'){
               const tex=command.kind==='image'?command.texture:command.mesh?.texture
               const mode=tex?.canvasMaps?.texture_filter
@@ -299,6 +341,10 @@ export class Renderer2D {
     const commands:FrameCommands=result.map(r=>r.command)
     if(typeof GDMINI_UI_OPTION==='undefined'||GDMINI_UI_OPTION)view?.guiPopup?.draw(commands)
     if((typeof GDMINI_SUBVIEWPORTS==='undefined'||GDMINI_SUBVIEWPORTS)&&passes)commands.passes=nested?passes:visiblePasses(passes,commands)
+    if((typeof GDMINI_SCREEN_NOTIFIER==='undefined'||GDMINI_SCREEN_NOTIFIER)&&frame&&pass){
+      frame.bind(commands,pass)
+      if(tree)frame.finish(tree,commands)
+    }
     return commands
   }
 }

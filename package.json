@@ -23,7 +23,7 @@
     "test:unit": "npm run build && node tests/unit.mjs",
     "test:guards": "python -B -X utf8 tests/p5_manifest_guards.py && python -B -X utf8 tests/ci_guards.py",
     "test:all": "npm run build && node tests/boundaries.mjs && node tests/unit.mjs && node tests/p6_script_runtime.mjs && node tests/particle_effects.mjs && node tests/canvas_lights.mjs && npm run test:spatial:unit && npm run test:packages && npm run test:guards",
-    "test:spatial:unit": "node tests/spatial.mjs && node tests/rendering3d.mjs && node tests/spatial_animation.mjs && node tests/spatial_skin.mjs && node tests/spatial_particles.mjs && node tests/spatial_sky.mjs && node tests/spatial_grid.mjs && node tests/spatial_csg.mjs && node tests/spatial_path.mjs",
+    "test:spatial:unit": "node tests/spatial.mjs && node tests/rendering3d.mjs && node tests/spatial_animation.mjs && node tests/spatial_skin.mjs && node tests/spatial_particles.mjs && node tests/spatial_sky.mjs && node tests/spatial_grid.mjs && node tests/spatial_csg.mjs && node tests/spatial_csg_runtime.mjs && node tests/spatial_sprites.mjs && node tests/spatial_path.mjs",
     "test:web": "npm run build && python -B -X utf8 tests/web_suite.py",
     "test:web:full": "npm run build && python -B -X utf8 tests/web_suite.py --full",
     "test:packages": "python -B -X utf8 tests/p6_packages.py && python -B -X utf8 tests/spatial_dependencies.py && python -B -X utf8 tests/unified_packages.py && node --test tests/p6_packages.mjs tests/p6_packages_host.mjs tests/spatial_packages.mjs",

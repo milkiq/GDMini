@@ -1,0 +1,16 @@
+{
+  "id":"canvas_repeat",
+  "depends":["canvas"],
+  "members":{
+    "Viewport.canvas_item_default_texture_repeat":"canvas_repeat",
+    "Viewport.get_default_canvas_item_texture_repeat":"canvas_repeat",
+    "Viewport.set_default_canvas_item_texture_repeat":"canvas_repeat",
+    "CanvasTexture.texture_repeat":"canvas_repeat",
+    "CanvasTexture.set_texture_repeat":"canvas_repeat",
+    "CanvasTexture.get_texture_repeat":"canvas_repeat",
+    "CanvasItem.texture_repeat":"canvas_repeat",
+    "CanvasItem.set_texture_repeat":"canvas_repeat",
+    "CanvasItem.get_texture_repeat":"canvas_repeat"
+  },
+  "limits":["Inherited, disabled, repeated and mirrored sampling. Atlas views remain bounded to their authored region."]
+}

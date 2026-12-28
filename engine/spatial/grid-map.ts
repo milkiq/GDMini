@@ -1,6 +1,8 @@
 import {Signal} from '../object.js'
 import {Vector3,Vector3i} from '../value.js'
-import {AABB,Basis,Transform3D,cross,right,up,back,times} from './math.js'
+import {AABB,Basis,type RID,Transform3D,cross,right,up,back,times} from './math.js'
+import type {NavigationMesh} from './navigation-mesh.js'
+import {watchNavigationGrid} from './navigation-grid.js'
 import {Geometry3D} from './nodes.js'
 import {DataObject,white,type Mesh,type Texture} from './resources.js'
 import {MultiMesh} from './multi-mesh.js'
@@ -8,10 +10,11 @@ import {GridBase} from './physics-grid.js'
 import {array} from './containers.js'
 import {accessors} from './accessors.js'
 import type {World} from './contracts.js'
+declare const GDMINI_SPATIAL_NAVIGATION:boolean
 
 type Tile={
   name:string,category:string,mesh:Mesh|null,transform:Transform3D,cast:number,shapes:any[],preview:Texture|null,
-  navigation:DataObject|null,navTransform:Transform3D,navLayers:number
+  navigation:NavigationMesh|null,navTransform:Transform3D,navLayers:number
 }
 const identity=/* @__PURE__ */new Transform3D()
 
@@ -29,9 +32,9 @@ class MeshLibrary extends DataObject {
     item[field]=value
     this.$change()
   }
-  set gdmini_item(row:[number,string,string,Mesh|null,Transform3D,number,any[],Texture|null,Transform3D,number]){
-    const [id,name,category,mesh,transform,cast,shapes,preview,navTransform,navLayers]=row
-    this.$tiles.set(id,{name,category,mesh,transform,cast,shapes,preview,navTransform,navLayers,navigation:null})
+  set gdmini_item(row:[number,string,string,Mesh|null,Transform3D,number,any[],Texture|null,Transform3D,number,NavigationMesh?]){
+    const [id,name,category,mesh,transform,cast,shapes,preview,navTransform,navLayers,navigation=null]=row
+    this.$tiles.set(id,{name,category,mesh,transform,cast,shapes,preview,navTransform,navLayers,navigation})
     this.$version++
   }
   create_item(id:number){
@@ -66,7 +69,7 @@ class MeshLibrary extends DataObject {
   get_item_preview(id:number){return this.$tiles.get(id)?.preview??null}
   set_item_preview(id:number,v:Texture|null){this.$put(id,'preview',v)}
   get_item_navigation_mesh(id:number){return this.$tiles.get(id)?.navigation??null}
-  set_item_navigation_mesh(id:number,v:DataObject|null){this.$put(id,'navigation',v)}
+  set_item_navigation_mesh(id:number,v:NavigationMesh|null){this.$put(id,'navigation',v)}
   get_item_navigation_mesh_transform(id:number){return this.$tiles.get(id)?.navTransform??identity}
   set_item_navigation_mesh_transform(id:number,v:Transform3D){this.$put(id,'navTransform',v)}
   get_item_navigation_layers(id:number){return this.$tiles.get(id)?.navLayers??1}
@@ -88,6 +91,7 @@ class MeshLibrary extends DataObject {
       const copy={...tile,shapes:tile.shapes.slice()}
       if(deep){
         copy.mesh=tile.mesh?tile.mesh.duplicate(true) as Mesh:null
+        copy.navigation=tile.navigation?.duplicate(true)??null
         copy.shapes=copy.shapes.map(s=>s instanceof DataObject?s.duplicate(true):s)
       }
       result.$tiles.set(id,copy)
@@ -116,14 +120,14 @@ function bit(index:number){return index>0&&index<=32?1<<(index-1):0}
 type Group={cells:Set<number>,proxy?:Geometry3D,dirty:boolean}
 type Octant={position:Vector3i,cells:number[]}
 
-class GridMap extends GridBase {
+export class GridMap extends GridBase {
   readonly changed=new Signal(this)
   readonly cell_size_changed=new Signal<[Vector3]>(this)
   private $library:MeshLibrary|null=null
   private $size=new Vector3(2,2,2)
   private $octant=8
   private $revision=0
-  private $cells=new Map<number,number>()
+  readonly $cells=new Map<number,number>()
   private $groups=new Map<number,Group>()
   private $octants?:Map<number,Octant>
   private $stamp=''
@@ -138,6 +142,8 @@ class GridMap extends GridBase {
   collision_visibility_mode=0
   physics_material:DataObject|null=null
   bake_navigation=false
+  declare set_navigation_map:(map:RID)=>void
+  declare get_navigation_map:()=>RID
   debug_show_octants=false
   debug_octant_color=white
   get mesh_library(){return this.$library}
@@ -279,7 +285,7 @@ class GridMap extends GridBase {
       +this.cell_center_x,+this.cell_center_y,+this.cell_center_z].join('/')
   }
   $gridVersion(){return this.$settings()+'/'+this.$revision+'/'+this.$octant}
-  private $poseForCell(k:number,offset:Transform3D){
+  $poseForCell(k:number,offset:Transform3D){
     const kScale=this.cell_scale
     let b=this.get_basis_with_orthogonal_index(this.$cells.get(k)!>>16)
     if(kScale!==1)b=b.scaled(new Vector3(kScale,kScale,kScale))
@@ -337,5 +343,8 @@ export function makeGrid(world:World,type:string){
       collision_layer collision_mask collision_priority collision_visibility_mode physics_material
       bake_navigation:is_baking_navigation debug_show_octants debug_octant_color`)
   }
-  return new GridMap(world,type)
+  const grid=new GridMap(world,type)
+  if(typeof GDMINI_SPATIAL_NAVIGATION==='undefined'||GDMINI_SPATIAL_NAVIGATION)
+    watchNavigationGrid(grid)
+  return grid
 }

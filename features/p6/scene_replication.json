@@ -1,0 +1,27 @@
+{
+  "id":"scene_replication",
+  "depends":["scene_rpc","resources"],
+  "types":{
+    "MultiplayerSynchronizer":{
+      "constructible":true,
+      "methods":"set_root_path get_root_path set_replication_interval get_replication_interval set_delta_interval get_delta_interval set_replication_config get_replication_config set_visibility_update_mode get_visibility_update_mode update_visibility set_visibility_public is_visibility_public set_visibility_for get_visibility_for",
+      "properties":"root_path replication_interval delta_interval replication_config visibility_update_mode public_visibility",
+      "signals":"synchronized delta_synchronized visibility_changed"
+    },
+    "SceneReplicationConfig":{
+      "constructible":true,
+      "methods":"get_properties add_property has_property remove_property property_get_index property_get_spawn property_set_spawn property_get_replication_mode property_set_replication_mode property_get_sync property_set_sync property_get_watch property_set_watch"
+    }
+  },
+  "members":{
+    "SceneMultiplayer.max_sync_packet_size":"scene_replication",
+    "SceneMultiplayer.max_delta_packet_size":"scene_replication",
+    "SceneMultiplayer.set_max_sync_packet_size":"scene_replication",
+    "SceneMultiplayer.get_max_sync_packet_size":"scene_replication",
+    "SceneMultiplayer.set_max_delta_packet_size":"scene_replication",
+    "SceneMultiplayer.get_max_delta_packet_size":"scene_replication"
+  },
+  "limits":[
+    "Path-based synchronizers and optional spawn IDs. Configured data fields and selected native transforms only. No object decoding, custom visibility callbacks or dynamic property paths."
+  ]
+}

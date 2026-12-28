@@ -1,26 +1,34 @@
 {
   "id": "navigation",
-  "depends": ["canvas", "resources"],
+  "depends": [
+    "canvas",
+    "resource_changed",
+    "rid"
+  ],
+  "members": {
+    "NavigationServer2D.region_get_owner_id": "script_services",
+    "NavigationServer2D.region_set_owner_id": "instance_scope"
+  },
   "types": {
     "NavigationPolygon": {
-      "abstract": true,
-      "readonly": "vertices",
-      "methods": "get_vertices get_polygon_count get_polygon get_outline_count get_outline"
+      "constructible": true,
+      "properties": "vertices polygons outlines cell_size agent_radius border_size",
+      "methods": "set_vertices get_vertices add_polygon get_polygon_count get_polygon clear_polygons clear add_outline add_outline_at_index get_outline_count set_outline get_outline remove_outline clear_outlines make_polygons_from_outlines set_cell_size get_cell_size set_agent_radius get_agent_radius set_border_size get_border_size"
     },
     "NavigationRegion2D": {
       "constructible": true,
-      "properties": "navigation_polygon enabled navigation_layers use_edge_connections",
+      "properties": "navigation_polygon enabled navigation_layers use_edge_connections enter_cost travel_cost",
       "signals": "navigation_polygon_changed bake_finished",
-      "methods": "get_rid get_region_rid get_bounds get_navigation_map set_navigation_polygon get_navigation_polygon set_enabled is_enabled set_navigation_layers get_navigation_layers set_navigation_layer_value get_navigation_layer_value set_use_edge_connections get_use_edge_connections bake_navigation_polygon is_baking"
+      "methods": "get_rid get_region_rid get_bounds get_navigation_map set_navigation_polygon get_navigation_polygon set_enabled is_enabled set_navigation_layers get_navigation_layers set_navigation_layer_value get_navigation_layer_value set_use_edge_connections get_use_edge_connections bake_navigation_polygon is_baking set_navigation_map set_enter_cost get_enter_cost set_travel_cost get_travel_cost"
     },
     "NavigationServer2D": {
       "abstract": true,
-      "methods": "map_get_path map_get_closest_point map_get_iteration_id map_get_regions map_get_agents map_get_closest_point_owner query_path simplify_path"
+      "methods": "get_maps map_create map_set_active map_is_active map_set_cell_size map_get_cell_size map_set_merge_rasterizer_cell_scale map_get_merge_rasterizer_cell_scale map_set_use_edge_connections map_get_use_edge_connections map_set_edge_connection_margin map_get_edge_connection_margin map_force_update map_get_iteration_id map_get_closest_point map_get_closest_point_owner map_get_regions map_get_agents map_get_obstacles map_set_link_connection_radius map_get_link_connection_radius map_get_links link_create link_get_iteration_id link_set_map link_get_map link_set_enabled link_get_enabled link_set_bidirectional link_is_bidirectional link_set_navigation_layers link_get_navigation_layers link_set_start_position link_get_start_position link_set_end_position link_get_end_position link_set_enter_cost link_get_enter_cost link_set_travel_cost link_get_travel_cost link_set_owner_id link_get_owner_id map_get_path region_create region_get_iteration_id region_set_map region_get_map region_set_transform region_get_transform region_set_enabled region_get_enabled region_set_use_edge_connections region_get_use_edge_connections region_set_enter_cost region_get_enter_cost region_set_travel_cost region_get_travel_cost region_set_navigation_layers region_get_navigation_layers region_set_owner_id region_get_owner_id region_get_bounds region_get_closest_point region_owns_point region_get_connections_count region_get_connection_pathway_start region_get_connection_pathway_end free_rid region_set_navigation_polygon query_path simplify_path agent_create agent_set_map agent_get_map agent_set_paused agent_get_paused agent_set_avoidance_enabled agent_get_avoidance_enabled agent_set_neighbor_distance agent_get_neighbor_distance agent_set_max_neighbors agent_get_max_neighbors agent_set_max_speed agent_get_max_speed agent_set_radius agent_get_radius agent_set_time_horizon_agents agent_get_time_horizon_agents agent_set_time_horizon_obstacles agent_get_time_horizon_obstacles agent_set_avoidance_priority agent_get_avoidance_priority agent_set_avoidance_layers agent_get_avoidance_layers agent_set_avoidance_mask agent_get_avoidance_mask agent_set_avoidance_callback agent_has_avoidance_callback agent_set_position agent_get_position agent_set_velocity agent_set_velocity_forced agent_get_velocity agent_is_map_changed obstacle_create obstacle_set_map obstacle_get_map obstacle_set_paused obstacle_get_paused obstacle_set_avoidance_enabled obstacle_get_avoidance_enabled obstacle_set_avoidance_layers obstacle_get_avoidance_layers obstacle_set_radius obstacle_get_radius obstacle_set_position obstacle_get_position obstacle_set_velocity obstacle_get_velocity obstacle_set_vertices obstacle_get_vertices",
+      "signals": "map_changed"
     }
   },
   "limits": [
-    "Per-tree world map. Baked convex cells, shared portals, layer masks, closest-point queries and A* corridors.",
-    "No avoidance, links, custom maps, non-default region costs or arbitrary live geometry rebaking.",
-    "Rebake is available only for the validated static source snapshot baked by the pinned editor."
+    "Per-game maps and region RIDs. Physics steps and map_force_update publish convex cells, costs and layer changes synchronously.",
+    "Background map iterations and arbitrary source-geometry baking are unsupported. Rebaking requires a verified offline source snapshot."
   ]
 }

@@ -7,16 +7,20 @@ UI_NODES=('Label','RichTextLabel','TextureRect','Button','TextureButton','Panel'
           'HBoxContainer','VBoxContainer','MarginContainer','CenterContainer','GridContainer',
           'AspectRatioContainer','FlowContainer','HFlowContainer','VFlowContainer','HSeparator','VSeparator',
           'HSlider','VSlider','ProgressBar','CheckBox','CheckButton','LineEdit','TextEdit',
-          'ScrollContainer','HScrollBar','VScrollBar','TabBar','TabContainer','OptionButton','ItemList')
+          'ScrollContainer','HScrollBar','VScrollBar','TabBar','TabContainer','OptionButton','ItemList',
+          'MenuButton','PopupMenu','Tree','ColorPicker','ColorPickerButton','LinkButton','SpinBox')
 RESOURCE_CODECS={'AtlasTexture':'sprites','SpriteFrames':'sprites','TileSet':'tiles','CircleShape2D':'physics'}
 RESOURCE_CODECS['TileMapPattern']='tiles'
 RESOURCE_CODECS['BitMap']='bitmap'
+RESOURCE_CODECS['SceneReplicationConfig']='rpc_bindings'
 RESOURCE_CODECS['ButtonGroup']='ui'
+RESOURCE_CODECS['Shortcut']='shortcuts'
 RESOURCE_CODECS.update(dict.fromkeys(('StyleBoxEmpty','StyleBoxFlat'),'ui_stylebox'))
 RESOURCE_CODECS['Theme']='ui_theme'
 RESOURCE_CODECS['LabelSettings']='ui_label_settings'
 RESOURCE_CODECS.update(dict.fromkeys(('Animation','AnimationLibrary'),'animations'))
-RESOURCE_CODECS['AnimationNodeBlendTree']='blend_tree'
+RESOURCE_CODECS.update(dict.fromkeys(('AnimationNodeBlendTree','AnimationNodeAnimation','AnimationNodeStateMachine',
+                                      'AnimationNodeStateMachineTransition','AnimationNodeBlendSpace1D','AnimationNodeBlendSpace2D'),'blend_tree'))
 AUDIO_TYPES=('AudioStreamWAV','AudioStreamMP3','AudioStreamOggVorbis','AudioStreamInteractive',
              'AudioStreamGenerator','AudioStreamPolyphonic','AudioStreamRandomizer','AudioStreamSynchronized')
 RESOURCE_CODECS.update(dict.fromkeys(AUDIO_TYPES,'audio'))
@@ -36,9 +40,11 @@ RESOURCE_CODECS.update(dict.fromkeys(('CapsuleShape2D','SegmentShape2D','ConvexP
 RESOURCE_CODECS['Resource']='scripted_resource'
 RESOURCE_CODECS['FontFile']='custom_draw_bindings'
 RESOURCE_CODECS['Translation']='translations'
-NODE_CODECS={'Sprite2D':'sprites','AnimatedSprite2D':'sprites','TileMapLayer':'tiles',
+NODE_CODECS={'Sprite2D':'sprites','AnimatedSprite2D':'sprites','TileMapLayer':'tiles','TileMap':'tilemap',
              'NavigationRegion2D':'navigation',
+             'NavigationLink2D':'navigation',
              'NavigationAgent2D':'navigation',
+             'NavigationObstacle2D':'navigation',
              'AudioStreamPlayer':'audio','AudioStreamPlayer2D':'audio',
              'CPUParticles2D':'particles',
              'GPUParticles2D':'gpu_particles',
@@ -61,11 +67,12 @@ def prepare(project,raw,reg,events=(),package_owners=None):
               isinstance(data,bytes),'CODEC_OUTPUT',key,'expected package-local bytes')
     return files
 
-def validate_node(node,raw):
+def validate_node(node,raw,*,canvas_repeat=False):
     key=NODE_CODECS.get(node['type'])
     if key:
         module=import_module(key)
-        module.validate_node(node,raw)
+        if key=='sprites':module.validate_node(node,raw,canvas_repeat=canvas_repeat)
+        else:module.validate_node(node,raw)
 
 def validate_resources(raw,reg):
     entries=raw.get('catalog',{})

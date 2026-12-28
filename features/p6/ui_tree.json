@@ -1,0 +1,25 @@
+{
+  "id": "ui_tree",
+  "depends": [
+    "ui_scroll",
+    "fonts",
+    "mouse_input",
+    "pointer_details"
+  ],
+  "types": {
+    "Tree": {
+      "constructible": true,
+      "properties": "columns column_titles_visible allow_reselect allow_rmb_select allow_search hide_folding enable_recursive_folding hide_root drop_mode_flags select_mode auto_tooltip scroll_horizontal_enabled scroll_vertical_enabled",
+      "methods": "clear create_item get_root set_column_custom_minimum_width set_column_expand set_column_expand_ratio set_column_clip_content is_column_expanding is_column_clipping_content get_column_expand_ratio get_column_width set_hide_root is_root_hidden get_next_selected get_selected set_selected get_selected_column get_pressed_button set_select_mode get_select_mode deselect_all set_columns get_columns get_edited get_edited_column edit_selected get_item_area_rect get_item_at_position get_column_at_position get_drop_section_at_position get_button_id_at_position ensure_cursor_is_visible set_column_titles_visible are_column_titles_visible set_column_title get_column_title set_column_title_tooltip_text get_column_title_tooltip_text set_column_title_alignment get_column_title_alignment get_scroll scroll_to_item set_h_scroll_enabled is_h_scroll_enabled set_v_scroll_enabled is_v_scroll_enabled set_hide_folding is_folding_hidden set_enable_recursive_folding is_recursive_folding_enabled set_drop_mode_flags get_drop_mode_flags set_allow_rmb_select get_allow_rmb_select set_allow_reselect get_allow_reselect set_allow_search get_allow_search set_auto_tooltip is_auto_tooltip_enabled",
+      "signals": "item_selected cell_selected multi_selected item_mouse_selected empty_clicked item_edited custom_item_clicked item_icon_double_clicked item_collapsed check_propagated_to_item button_clicked item_activated column_title_clicked nothing_selected"
+    },
+    "TreeItem": {
+      "abstract": true,
+      "properties": "collapsed visible disable_folding custom_minimum_height",
+      "methods": "set_cell_mode get_cell_mode set_checked set_indeterminate is_checked is_indeterminate propagate_check set_text get_text set_description get_description set_text_overrun_behavior get_text_overrun_behavior set_suffix get_suffix set_icon get_icon set_icon_overlay get_icon_overlay set_icon_region get_icon_region set_icon_max_width get_icon_max_width set_icon_modulate get_icon_modulate set_range get_range set_range_config get_range_config set_metadata get_metadata set_collapsed is_collapsed set_collapsed_recursive is_any_collapsed set_visible is_visible is_visible_in_tree uncollapse_tree set_custom_minimum_height get_custom_minimum_height set_selectable is_selectable is_selected select deselect set_editable is_editable set_custom_color get_custom_color clear_custom_color set_custom_bg_color clear_custom_bg_color get_custom_bg_color clear_buttons add_button get_button_count get_button_tooltip_text get_button_id get_button_by_id get_button_color get_button set_button_tooltip_text set_button erase_button set_button_description set_button_disabled set_button_color is_button_disabled set_tooltip_text get_tooltip_text set_text_alignment get_text_alignment set_expand_right get_expand_right set_disable_folding is_folding_disabled set_accept_children is_accepting_children create_child add_child remove_child get_tree get_next get_prev get_parent get_first_child get_next_in_tree get_prev_in_tree get_next_visible get_prev_visible get_child get_child_count get_children get_index move_before move_after"
+    }
+  },
+  "limits": [
+    "Hierarchical single-line cells, icons, buttons, checkboxes and range values. Pointer, keyboard, touch scrolling and drop section queries. No text editor popup, embedded custom drawing, bidi, tooltip windows, drag-and-drop or sticky headers."
+  ]
+}

@@ -1,8 +1,12 @@
 {
   "id":"local_messages",
-  "depends":["resources"],
+  "depends":["resources","packed_strings"],
   "types":{
-    "Translation":{"abstract":true,"readonly":"locale","methods":"get_locale get_message get_message_count get_message_list"}
+    "Translation":{
+      "constructible":true,
+      "properties":"locale plural_rules_override",
+      "methods":"set_locale get_locale add_message add_plural_message get_message get_plural_message erase_message get_message_count get_message_list get_translated_message_list get_plural_rules_override set_plural_rules_override"
+    }
   },
-  "limits":["Explicit, standalone .po resources. Singular messages and context are preserved. Global language changes, remaps and plural lookup are not linked."]
+  "limits":["In-memory context and plural forms. Explicit standalone .po files preserve singular messages and context. Runtime plural overrides use the bounded gettext expression grammar."]
 }

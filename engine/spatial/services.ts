@@ -10,7 +10,7 @@ import {str} from '../text-values.js'
 import {Marshalls} from '../marshalls.js'
 import {var_to_bytes,bytes_to_var} from '../variant-binary.js'
 import {var_to_str,str_to_var} from '../variant-text.js'
-import {DirAccess,UserFiles} from '../files.js'
+import {DirAccess,FileAccess,UserFiles} from '../files.js'
 import {TLSOptions} from '../network.js'
 import {Vector3} from '../value.js'
 import {ResourceIndex} from '../resource-index.js'
@@ -38,6 +38,7 @@ declare const GDMINI_VALUE_TEXT:boolean
 declare const GDMINI_VARIANT_TEXT:boolean
 declare const GDMINI_VARIANT_BINARY:boolean
 declare const GDMINI_FILES:boolean
+declare const GDMINI_TEMP_FILES:boolean
 declare const GDMINI_COMPRESSED_FILE:boolean
 declare const GDMINI_MARSHALLS:boolean
 declare const GDMINI_TLS_OPTIONS:boolean
@@ -227,6 +228,10 @@ export class Services {
     const [a,b,c]=args
     if(typeof GDMINI_FILES==='undefined'||GDMINI_FILES){
       const fs=this.userFiles!
+      if((typeof GDMINI_TEMP_FILES==='undefined'||GDMINI_TEMP_FILES)&&name==='create_temp'){
+        if(type==='FileAccess')return FileAccess.create_temp(a,b,c,args[3],fs)
+        if(type==='DirAccess')return DirAccess.create_temp(a,b,fs)
+      }
       if((typeof GDMINI_COMPRESSED_FILE==='undefined'||GDMINI_COMPRESSED_FILE)&&
          type==='FileAccess'&&name==='open_compressed')return fs.openCompressed(a,b,c,args[3])
       switch(type+'.'+name){

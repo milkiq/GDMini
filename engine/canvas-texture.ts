@@ -43,7 +43,7 @@ export class CanvasTexture extends Texture2D {
   set specular_texture(v:Texture2D|null){this.#specular=check(v);this.emit_changed?.()}
   get texture_repeat(){return this.#repeat}
   set texture_repeat(n:number){
-    if(![0,1,2].includes(n))throw RangeError('Mirrored CanvasTexture repeat is unavailable')
+    if(![0,1,2,3].includes(n))throw RangeError('Invalid CanvasTexture repeat')
     this.#repeat=n
   }
   get texture_filter(){return this.#filter}

@@ -1,0 +1,20 @@
+{
+  "id": "animation_blend_space",
+  "depends": ["animation_tree"],
+  "types": {
+    "AnimationNodeBlendSpace1D": {
+      "constructible": true,
+      "properties": "blend_mode sync_mode cyclic_length sync min_space max_space snap value_label",
+      "methods": "set_blend_point_position set_blend_point_node set_blend_point_name remove_blend_point reorder_blend_point get_min_space set_min_space get_max_space set_max_space get_snap set_snap set_value_label get_value_label add_blend_point get_blend_point_count get_blend_point_name find_blend_point_by_name get_blend_point_node get_blend_point_position get_blend_mode set_blend_mode get_sync_mode set_sync_mode get_cyclic_length set_cyclic_length is_using_sync set_use_sync"
+    },
+    "AnimationNodeBlendSpace2D": {
+      "constructible": true,
+      "properties": "blend_mode sync_mode cyclic_length sync auto_triangles min_space max_space snap x_label y_label",
+      "signals": "triangles_updated",
+      "methods": "set_blend_point_position set_blend_point_node set_blend_point_name remove_blend_point reorder_blend_point get_min_space set_min_space get_max_space set_max_space get_snap set_snap set_x_label get_x_label set_y_label get_y_label remove_triangle add_blend_point get_blend_point_count get_blend_point_name find_blend_point_by_name get_blend_point_node get_blend_point_position get_blend_mode set_blend_mode get_sync_mode set_sync_mode get_cyclic_length set_cyclic_length is_using_sync set_use_sync get_triangle_count get_triangle_point add_triangle get_auto_triangles set_auto_triangles"
+    }
+  },
+  "limits": [
+    "Runtime point edits are applied on the next binding or sample. Interpolated 2D spaces need triangles. Cyclic sync requires AnimationNodeAnimation points. Observer resources are not supported."
+  ]
+}

@@ -176,6 +176,8 @@ def run(root,targets=(),native=False):
         result=project_build(game,out,target,renderer='webgl3d')
         assert result['status']=='built',result['issues']
         assert 'grid3d' in result['features'] and 'physics3d' not in result['features'],result['features']
+        assert 'navigation3d' not in result['features']
+        assert not any(k.startswith('dist/spatial/navigation') for k in result['modules'])
         assert not set(result['modules']).intersection({'dist/spatial/physics-bodies.js',
             'dist/spatial/physics-geometry.js','dist/spatial/physics-objects.js','dist/spatial/particles.js'})
         if target=='module':

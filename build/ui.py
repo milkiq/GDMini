@@ -12,7 +12,7 @@ from ui_rich import RichFonts, hints as rich_hints
 from custom_draw_bindings import add_jobs as add_draw_jobs
 
 TEXT_TYPES = TEXT_CONSTRUCTORS
-BUTTON_TYPES = ('Button', 'CheckBox', 'CheckButton','OptionButton')
+BUTTON_TYPES = ('Button', 'CheckBox', 'CheckButton','OptionButton','MenuButton','ColorPickerButton')
 FLOW_TYPES = ('FlowContainer', 'HFlowContainer', 'VFlowContainer')
 STYLE_TYPES = (*TEXT_TYPES, 'Panel', 'PanelContainer', 'HBoxContainer', 'VBoxContainer', 'MarginContainer',
                'GridContainer', *FLOW_TYPES, 'HSeparator', 'VSeparator', 'HSlider', 'VSlider',
@@ -25,8 +25,13 @@ MODES = {
     **dict.fromkeys(BUTTON_TYPES, {'alignment': (0, 1, 2), 'action_mode': (0, 1),
                                  'icon_alignment': (0, 1, 2), 'vertical_icon_alignment': (0, 1, 2)}),
     'ProgressBar': {'fill_mode': (0, 1, 2, 3)},
+    'ColorPicker': {'color_mode': tuple(range(4)), 'picker_shape': tuple(range(7)), 'alignment': (0, 1, 2)},
+    'LinkButton': {'underline':(0,1,2),'action_mode':(0,1),'text_overrun_behavior':tuple(range(7)),
+                   'text_direction':(-1,0,1,2,3)},
+    'SpinBox': {'alignment':(0,1,2,3),'format_auto_translate_mode':(0,1,2)},
     'LineEdit': {'alignment': (0, 1, 2, 3), 'virtual_keyboard_type': tuple(range(8))},
     'ItemList': {'select_mode': (0,1,2), 'icon_mode': (0,1)},
+    'Tree': {'select_mode': (0,1,2)},
     'TextEdit': {'wrap_mode': (0,1), 'autowrap_mode': (0,1,2,3), 'caret_type': (0,1)},
     'HSlider': {'ticks_position': (0, 1, 2, 3)},
     'VSlider': {'ticks_position': (0, 1, 2, 3)},
@@ -37,7 +42,7 @@ MODES = {
                       'visible_characters_behavior': (0, 1),
                       'vertical_alignment': (0, 1, 2)},
     'TextureButton': {'stretch_mode': tuple(range(7)), 'action_mode': (0, 1)},
-    'TextureRect': {'expand_mode': (0, 1, 2), 'stretch_mode': (0, 2, 3, 4, 5, 6)},
+    'TextureRect': {'expand_mode': (0, 1, 2), 'stretch_mode': tuple(range(7))},
     'TextureProgressBar': {'fill_mode': tuple(range(9))},
     'NinePatchRect': {'axis_stretch_horizontal': (0, 1, 2), 'axis_stretch_vertical': (0, 1, 2)},
     'HBoxContainer': {'alignment': (0, 1, 2)},
@@ -109,7 +114,11 @@ def _text_targets(events, scripts):
             elif op == 'write_set_member' and e.get('name') == 'text':
                 kind = (scripts or {}).get(row.get('path'), {}).get('base', 'UnlinkedScript')
             elif isinstance(method, dict) and method.get('name') in ('set_text', 'append_text','add_tab',
-                    'set_tab_title','add_item','add_icon_item','add_separator','set_item_text','set_placeholder'):
+                    'set_tab_title','add_item','add_icon_item','add_separator','set_item_text','set_placeholder',
+                    'set_column_title','set_suffix','set_prefix','set_format','set_plural_format','add_check_item','add_icon_check_item','add_radio_check_item',
+                    'add_icon_radio_check_item','add_multistate_item','add_submenu_item','add_submenu_node_item',
+                    'add_shortcut','add_icon_shortcut','add_check_shortcut','add_icon_check_shortcut',
+                    'add_radio_check_shortcut','add_icon_radio_check_shortcut'):
                 kind = method.get('class')
             else:
                 continue
@@ -119,6 +128,12 @@ def _text_targets(events, scripts):
                 kind = (scripts or {}).get(kind[7:], {}).get('base', 'UnlinkedScript')
             if kind == 'Button':
                 targets.setdefault(row.get('path'), set()).update(BUTTON_TYPES)
+            elif kind == 'PopupMenu':
+                targets.setdefault(row.get('path'), set()).update(('MenuButton','OptionButton','PopupMenu'))
+            elif kind == 'LineEdit':
+                targets.setdefault(row.get('path'), set()).update(('LineEdit','SpinBox'))
+            elif kind == 'TreeItem':
+                targets.setdefault(row.get('path'), set()).add('Tree')
             elif kind in TEXT_TYPES:
                 targets.setdefault(row.get('path'), set()).add(kind)
             elif kind in (None, '', 'Variant', 'Object', 'Node', 'Control', 'BaseButton'):
@@ -359,14 +374,16 @@ def prepare(project, raw, reg, events=(), package_owners=None):
                     settings_ref=props.get('label_settings')
                     assigned=settings_ref.get('path') if isinstance(settings_ref,dict) else None
                     label_jobs.append((key[0],style,job,assigned))
-                if kind=='Label' and props.get('ellipsis_char'):
+                if kind in ('Label','LinkButton') and props.get('ellipsis_char'):
                     texts.append((job,props['ellipsis_char'][:1]))
                 rich={}
                 if kind=='RichTextLabel':
                     rich[job['id']]=RichFonts(jobs,kinds,rich_uses,key[0],style,job)
-                if kind in ('OptionButton','TabBar','TabContainer','ItemList'):
+                if kind in ('OptionButton','TabBar','TabContainer','ItemList','MenuButton','PopupMenu'):
                     from ui_items import collect_items
                     texts.extend((job,s) for s in collect_items(node,scene,kind,where))
+                if kind=='SpinBox':
+                    texts.extend((job,props.get(name,'')) for name in ('prefix','suffix','format','plural_format'))
                 if kind in ('LineEdit','TextEdit'):
                     texts.append((job, props.get('placeholder_text', '')))
                     if props.get('secret'):
@@ -459,11 +476,27 @@ def prepare(project, raw, reg, events=(), package_owners=None):
             if 'ProgressBar' in kinds[key]:
                 # Percentage labels must work in strict exports too.
                 job['required'].update('0123456789-%')
+            if {'ColorPicker','ColorPickerButton'} & kinds[key]:
+                # The lazily created picker and its LineEdits share this atlas.
+                job['required'].update('0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ #+-.(),_*')
+                job['required'].update(('RGB','HSV','Linear','OK','OKHSL','Hex','Expr','Swatches','Recent Colors'))
+            if 'SpinBox' in kinds[key]:
+                job['required'].update('0123456789.W+- ,e%()*/=<>Invalid')
+                job['clusters']=True
+            if 'LinkButton' in kinds[key]:
+                job['required'].add('…')
+                job['clusters']=True
             if 'LineEdit' in kinds[key]:
                 job['required'].add('W')
                 optional.append('•')
-            if 'ItemList' in kinds[key]:
+            if {'ItemList','Tree'} & kinds[key]:
                 job['required'].add('…')
+            if 'Tree' in kinds[key]:
+                job['required'].update('0123456789.+- ')
+            if {'PopupMenu','MenuButton','OptionButton'} & kinds[key]:
+                job['required'].update(spec['name'] for path,spec in raw.get('catalog',{}).items()
+                                       if spec.get('kind')=='Shortcut' and spec.get('name')
+                                       and owners.get(path,'main') in ('main',owner))
             if 'TextEdit' in kinds[key]:
                 job['required'].add(' ')
             if localized:
@@ -514,7 +547,16 @@ def validate_node(node, raw):
     props = dict(node['props'])
     for key, values in MODES.get(kind, {}).items():
         check(key not in props or type(props[key]) is int and props[key] in values, 'UI_MODE', loc, key)
-    if kind == 'GridContainer':
+    if kind in ('ColorPicker','ColorPickerButton'):
+        for key in ('edit_alpha','edit_intensity','deferred_mode','can_add_swatches','sampler_visible',
+                    'color_modes_visible','sliders_visible','hex_visible','presets_visible'):
+            check(key not in props or type(props[key]) is bool, 'UI_MODE', loc, key)
+        if 'color' in props:
+            color=props['color']
+            check(isinstance(color,dict) and color.get('k')=='Color' and isinstance(color.get('v'),list)
+                  and len(color['v'])==4 and all(type(n) in (int,float) and abs(n)<float('inf') for n in color['v']),
+                  'UI_COLOR',loc,'color')
+    if kind in ('GridContainer','Tree'):
         columns = props.get('columns', 1)
         check(type(columns) is int and columns >= 1, 'UI_LAYOUT', loc, 'columns')
     if kind in ('HSlider', 'VSlider'):
@@ -563,7 +605,7 @@ def validate_node(node, raw):
             x, y, width, height = box['region']
             check('gdmini_panel_texture' in props and min(left, top, right, bottom, x, y) >= 0 and
                   width >= left + right and height >= top + bottom, 'UI_SLICE', loc, 'invalid texture margins')
-    for key,expected in (('texture_click_mask','BitMap'),('button_group','ButtonGroup'),('label_settings','LabelSettings')):
+    for key,expected in (('texture_click_mask','BitMap'),('button_group','ButtonGroup'),('label_settings','LabelSettings'),('shortcut','Shortcut')):
         value=props.get(key)
         if value is not None:
             check(isinstance(value,dict) and value.get('k')==expected and

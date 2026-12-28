@@ -1,6 +1,6 @@
 import {CollisionObject2D,ShapeSlot,activateShape,ownerShapes,pendingShape,shapeChildren} from './collision.js'
 import {Vector2} from './value.js'
-import {Node2D} from './canvas.js'
+import {Node2D,observeTransform} from './canvas.js'
 import {ContactShape,type OneWayOptions} from './one-way.js'
 import {entered,leaving,physicsSystems,treeColliders,type PhysicsSystem,type SceneTree} from './tree.js'
 import {CapsuleShape2D,CircleShape2D,ConcavePolygonShape2D,ConvexPolygonShape2D,RectangleShape2D,
@@ -37,6 +37,7 @@ function sameAffine(a:Affine,b:Affine){
   return a===b||(a[0]===b[0]&&a[1]===b[1]&&a[2]===b[2]&&a[3]===b[3]&&a[4]===b[4]&&a[5]===b[5])
 }
 export class CollisionShape2D extends ContactShape {
+  constructor(){super();observeTransform(this,true)}
   #shape:Primitive|null=null
   #disabled=false;
   [cacheSlot1]?:ShapeCache;

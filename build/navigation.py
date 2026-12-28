@@ -65,6 +65,9 @@ def validate(path, spec, raw, reg):
     check(number(spec.get('raster')) and spec['raster'] > 0, 'NAVIGATION_RASTER', path, 'cell size')
     check(number(spec.get('margin')) and spec['margin'] >= 0 and type(spec.get('connect')) is bool,
           'NAVIGATION_MARGIN', path, 'invalid edge connection settings')
+    for key in ('cell', 'scale', 'polygonCell', 'radius', 'border'):
+        if key in spec:
+            check(number(spec[key]) and spec[key] >= 0, 'NAVIGATION_MESH', path, key)
     validate_mesh(path, spec.get('mesh'), spec['raster'], raw, 'saved navigation mesh')
     check(type(spec.get('outlines')) is list and all(points(p) and len(p) >= 3 for p in spec['outlines']),
           'NAVIGATION_OUTLINE', path, 'invalid outline')
@@ -87,7 +90,18 @@ def validate(path, spec, raw, reg):
 
 def validate_node(node, raw):
     props, where = dict(node['props']), node['source']
-    check(not props.get('avoidance_enabled'), 'NAVIGATION_AVOIDANCE', where, 'avoidance_enabled')
+    check(type(props.get('avoidance_enabled',False)) is bool, 'NAVIGATION_AVOIDANCE', where, 'avoidance_enabled')
+    for field in ('avoidance_layers','avoidance_mask'):
+        value=props.get(field,1)
+        check(type(value) is int and 0 <= value <= 0xffffffff,'NAVIGATION_AVOIDANCE',where,field)
+    for field in ('radius','max_speed','max_neighbors','neighbor_distance','time_horizon_agents','time_horizon_obstacles'):
+        value=props.get(field,0)
+        check(number(value) and value >= 0,'NAVIGATION_AVOIDANCE',where,field)
+    priority=props.get('avoidance_priority',1)
+    check(number(priority) and 0 <= priority <= 1,'NAVIGATION_AVOIDANCE',where,'avoidance_priority')
+    if node['type'] == 'NavigationLink2D':
+        for key in ('enabled', 'bidirectional'):
+            check(type(props.get(key, True)) is bool, 'NAVIGATION_LINK', where, key)
     key = props.get('navigation_polygon')
     if key is not None:
         check(isinstance(key, dict) and key.get('k') == 'NavigationPolygon' and
@@ -96,11 +110,13 @@ def validate_node(node, raw):
     layers = props.get('navigation_layers', 1)
     check(type(layers) is int and 0 <= layers <= 0xffffffff, 'NAVIGATION_LAYERS', where, str(layers))
     for field, default in (('enter_cost', 0), ('travel_cost', 1)):
-        check(props.get(field, default) == default, 'NAVIGATION_COST', where, field)
+        value=props.get(field, default)
+        check(number(value) and value >= 0, 'NAVIGATION_COST', where, field)
 
 
 def factory(path, spec, imp, q):
-    data = {k: spec[k] for k in ('mesh', 'raster', 'outlines', 'bake', 'margin', 'connect') if k in spec}
+    data = {k: spec[k] for k in ('mesh', 'raster', 'outlines', 'bake', 'margin', 'connect',
+                                'cell', 'scale', 'polygonCell', 'radius', 'border') if k in spec}
     # Only constructors already linked into this game participate in matching
     # static sources. A nav-only game never imports the physics or tile engine.
     return 'new ' + imp('NavigationPolygon') + '(' + q(data) + ',' + q(path) + ',native)'

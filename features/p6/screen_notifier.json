@@ -1,0 +1,11 @@
+{
+  "id":"screen_notifier",
+  "depends":["visibility"],
+  "types":{"VisibleOnScreenNotifier2D":{
+    "constructible":true,
+    "properties":"rect show_rect",
+    "methods":"get_rect set_rect is_showing_rect set_show_rect is_on_screen",
+    "signals":"screen_entered screen_exited"
+  }},
+  "limits":["Rendering updates screen state after a frame. Editor rectangle overlays are unavailable."]
+}

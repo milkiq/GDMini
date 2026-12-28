@@ -20,8 +20,11 @@ def compile_js(ir):
     shapes={r['id']:r for r in ir.get('rectangles',{}).values()}
     for scene in list(ir['templates'].values()) or [ir['scene']]:
         for n in scene['nodes']:
-            for _,v in n['props']:
+            for key,v in n['props']:
                 if isinstance(v,dict) and v.get('k')=='RectangleShape2D':shapes[v['id']]=v
+                if n['type']=='ResourcePreloader' and key=='resources':
+                    for asset in v['v'][1]['v']:
+                        if asset['k']=='RectangleShape2D':shapes[asset['id']]=asset
     random=any(f['id']=='random' for f in ir['features'])
     types_used=any(f['id'] in ('collection_types','variant_text','variant_binary','json_native') for f in ir['features'])
     resize_arrays=types_used or any(key.startswith('Array.resize@') for key in ir['bindings'])
@@ -180,6 +183,7 @@ def compile_js(ir):
             if actions and ty.startswith('InputEvent'):return 'inputMap.attach(new '+imp(ty)+'())'
             if ty in ('ConfigFile','ZIPReader','ZIPPacker'):return 'new '+imp(ty)+'(userFiles)'
             if ty=='AudioStreamGenerator':return 'new '+imp(ty)+'(undefined,"",audioSource)'
+            if ty=='AnimationNodeOneShot':return 'new '+imp(ty)+'("",undefined,random)'
             if ty=='AudioStreamRandomizer':return 'new '+imp(ty)+'(undefined,[],"",random)'
             if ty in ('HTTPClient','WebSocketPeer','WebSocketMultiplayerPeer','WebRTCPeerConnection'):
                 return 'new '+imp(ty)+'(display?.network)'
@@ -242,7 +246,8 @@ def compile_js(ir):
         if k=='resource':return 'resources.load('+resource_path(v['path'])+')'
         if k=='script_ref':return 'scriptRefs['+resource_path(v['path'])+']'
         if k=='project_class':return 'resolveClass('+expr(v['source'])+')'
-        if k=='singleton' and v['name'] in ('NavigationServer2D','PhysicsServer2D','Geometry2D'):return imp(v['name'])
+        if k=='singleton' and v['name']=='NavigationServer2D':return 'scriptNavigation'
+        if k=='singleton' and v['name'] in ('PhysicsServer2D','Geometry2D'):return imp(v['name'])
         if k=='singleton' and v['name']=='AudioServer':return 'scriptAudio'
         if k=='singleton':return {'Input':'input','InputMap':'inputMap','ResourceLoader':'resources','ResourceSaver':'saveResources',
                                   'Engine':'scriptEngine','Time':'scriptClock','Marshalls':'marshalls','ProjectSettings':'scriptSettings',
@@ -353,6 +358,9 @@ def compile_js(ir):
             if ty=='int':return '('+imp('safeInteger')+'(Math.trunc('+src+')) || 0)'
             if ty=='float':return 'Number('+src+')'
             return imp('checkedCast')+'('+src+', '+constructor(ty)+')'
+        if k=='call' and v.get('user_signal'):
+            args = [expr(v['base']), q(v['name']), *map(expr,v['args'])]
+            return imp('userSignalCall')+'('+','.join(args)+')'
         if k=='call' and 'instance_scope' in services_used and v['link'].split('@')[0]=='Object.get_instance_id':
             return 'instances.remember('+expr(v['base'])+')'
         if k=='call' and 'accessor' in v:
@@ -401,6 +409,11 @@ def compile_js(ir):
             if 'directory' in v:
                 arguments+=['-1']*(v['directory']-len(arguments))
                 arguments.append('userFiles')
+            if 'temporary' in v:
+                arguments+=['undefined']*(v['temporary']-len(arguments))
+                arguments.append('userFiles')
+            if v.get('temporary_path'):
+                arguments[0]='userFiles.checkedSavePath('+arguments[0]+')'
             if v.get('dynamic_file') or v.get('declared_config'):arguments.append('true')
             if v['link'].startswith('FileAccess.open_compressed@'):
                 if len(arguments)==2:arguments.append('0')
@@ -477,7 +490,11 @@ def compile_js(ir):
             elif kind=='store':
                 value=item['expr']
                 slot=number_slot(item['dst'])
-                lines.append(space+expr(item['dst'])+' = '+expr(value,slot)+';')
+                rhs=expr(value,slot)
+                dst=item['dst']
+                if dst['kind']=='register' and dst['id'] in m.get('temporary_locals',()):
+                    rhs='tempScope.set('+str(dst['id'])+', '+rhs+')'
+                lines.append(space+expr(dst)+' = '+rhs+';')
                 if slot:
                     tag=slot+'.result' if 'number_arity' in value else number_kind(value)
                     lines.append(space+slot+' = '+tag+';')
@@ -555,6 +572,8 @@ def compile_js(ir):
     if 'translation' in services_used:lines.append('  const scriptLocale=new '+imp('TranslationServer')+'(config.locale_test??display?.locale,config.locale_fallback,config.translations);')
     if runner=='Game':
         viewport='new '+imp('Viewport2D')+'(display?.width??config.width,display?.height??config.height,config.sampling,config.snap,display)'
+        if cfg.get('texture_repeat'):
+            viewport='Object.assign('+viewport+',{defaultTextureRepeat:config.texture_repeat})'
         if display_server:
             lines.append('  const scriptViewport='+viewport+';')
             lines.append('  const scriptDisplay=new '+imp('DisplayServer')+'(scriptViewport);')
@@ -662,7 +681,12 @@ def compile_js(ir):
             if name=='@implicit_ready':lines.append('    super[beforeReady]();')
             if (slots or m.get('tag_return')) and not m.get('number_context'):lines.append('    const kinds = [];')
             if m['registers']:lines.append('    let '+', '.join('r'+str(k) for k in range(m['registers']))+';')
-            statements(m['body'])
+            if m.get('temporary_locals'):
+                lines.append('    const tempScope = new '+imp('TemporaryScope')+'();')
+                lines.append('    try {')
+                statements(m['body'],'      ')
+                lines.append('    } finally { tempScope.close(); }')
+            else:statements(m['body'])
             if name=='@implicit_new' and script['constructor']:
                 init_args='...initArgs' if script.get('initializer_args') else ''
                 lines.append('    if (new.target === '+cls+') this._init('+init_args+');')
@@ -674,6 +698,13 @@ def compile_js(ir):
                 lines.append('const '+variant+' = make'+cls+'('+parent+');')
                 scripts.append(q(path+'#'+ty)+':'+variant)
         else:lines.append('}')
+        if 'rpc' in script or 'sync_fields' in script:
+            from rpc_bindings import registration
+            for target in [cls,*variants.get(path,{}).values()]:
+                lines.extend(registration(script,target+'.prototype',imp,q))
+        if 'memberInfo' in script:
+            for target in [cls,*variants.get(path,{}).values()]:
+                lines.append(imp('registerMemberInfo')+'('+target+'.prototype,'+q(script['memberInfo'])+');')
         if any(f['id']=='group_actions' for f in ir['features']):
             methods=[m['name'] for m in script['functions'] if not m['name'].startswith('@') and not m.get('static')]
             for target in [cls,*variants.get(path,{}).values()]:
@@ -738,6 +769,8 @@ def compile_js(ir):
     services=[k+': new '+imp(v)+'()' for f in ir['features'] for k,v in f['services'].items()]
     services+=['jitter:config.jitter','maxSteps:config.max_steps']
     if any(f['id'] in ('ui_line_edit','ui_text_edit') for f in ir['features']):services.append('textInput:display?.textInput')
+    if any(f['id']=='ui_link_button' for f in ir['features']):services.append('openURI:display?.openURI')
+    if any(f['id']=='control_cursor' for f in ir['features']):services.append('cursorWindow:display?.windowState')
     if 'http' in services_used:services.append('network:display?.network')
     if 'engine_state' in services_used:services.append('timing:scriptEngine')
     if cfg.get('physics_interpolation'):services.append('physicsInterpolation:config.physics_interpolation')
@@ -943,6 +976,8 @@ def compile_js(ir):
         if 'resourceIndex' in ir:
             lines.append('  resources.linkIndex('+q(ir['resourceIndex'])+');')
         lines.append('  const project=new '+imp('ProjectTree')+'(resources,config.fps,{'+','.join(services)+'});')
+        if any(f['id']=='navigation' for f in ir['features']):
+            lines.append('  const scriptNavigation='+imp('NavigationServer2D')+'.forTree(project);')
         if 'resource_scope' in cfg:
             lines.append('  const resourceScope=new '+imp('ResourceScope')+'(resources,config.resource_scope);')
         # Scene loads recursively prime serialized dependencies. Only script
@@ -969,7 +1004,22 @@ def compile_js(ir):
     # ES modules keep the full public surface. A closed, linked game may use
     # the smaller implementation if no script, scene or track uses extensions.
     active={f['id'] for f in ir['features']}
+    if 'memberInfo' in ir:
+        aliases={'Object':'GDObject','SceneTree':'ProjectTree'}
+        for native,data in ir['memberInfo'].items():
+            symbol=aliases.get(native,native)
+            if symbol in imports:
+                lines.insert(0,imp('registerMemberInfo')+'('+symbol+'.prototype,'+q(data)+');')
     if 'native_names' in ir:
+        if 'MenuButton' in imports or 'ui_option_popup' in active:imp('PopupMenu')
+        if 'Tree' in imports:imp('TreeItem')
+        if 'SpinBox' in imports:
+            imp('LineEdit')
+            imp('Timer')
+        if 'ColorPickerButton' in imports:
+            imp('ColorPicker')
+            imp('PopupPanel')
+        if 'TileMap' in imports:imp('TileMapLayer')  # Internal children are visible to get_child(i, true).
         aliases={'Object':'GDObject','SceneTree':'ProjectTree'}
         tags=[]
         for name,bases in ir['native_names'].items():
@@ -978,6 +1028,7 @@ def compile_js(ir):
         if tags:lines.insert(0,imp('registerNativeTypes')+'(['+','.join(tags)+']);')
     for name,feature,subset in (('Sprite2D','sprite_sheet','WholeSprite2D'),
                                  ('CharacterBody2D','physics','EmptyCharacterBody2D')):
+        if name=='Sprite2D' and 'canvas_rect' in active:continue
         if name in imports and feature not in active:
             imports.remove(name)
             imports.update((name+' as Full'+name,subset))

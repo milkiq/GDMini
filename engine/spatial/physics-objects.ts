@@ -71,8 +71,12 @@ export class CollisionShape extends Node3D {
 accessors(CollisionShape,'shape disabled:is_disabled')
 
 type Owner={owner:any,transform:Transform3D,disabled:boolean,shapes:Shape[],child?:CollisionShape}
+// A server-owned static collider (CSG) keeps the original geometry node
+// as the query result without exposing CollisionObject3D's shape-owner API.
+export type Collider=Node3D&Pick<CollisionObject,'$area'|'$rid'|'$placed'|'$queryPose'|
+  '$velocityAt'|'$angularVelocity'|'collision_layer'|'collision_mask'>
 export interface Placed {
-  body:CollisionObject
+  body:Collider
   rid:RID
   owner:any
   index:number
@@ -199,8 +203,8 @@ accessors(CollisionObject,`collision_layer collision_mask collision_priority dis
   input_ray_pickable:is_ray_pickable:set_ray_pickable input_capture_on_drag:get_capture_input_on_drag:set_capture_input_on_drag`)
 
 type Pair=[RID,number,number]
-export type Overlaps=Map<CollisionObject,Map<string,Pair>>
-type ShapeEvent=[RID,CollisionObject,number,number]
+export type Overlaps=Map<Collider,Map<string,Pair>>
+type ShapeEvent=[RID,Collider,number,number]
 export class Area extends CollisionObject {
   audio_bus_override=false
   audio_bus_name='Master'
@@ -217,12 +221,12 @@ export class Area extends CollisionObject {
   linear_damp=.1
   angular_damp_space_override=0
   angular_damp=.1
-  readonly body_entered=new Signal<[CollisionObject]>(this)
-  readonly body_exited=new Signal<[CollisionObject]>(this)
+  readonly body_entered=new Signal<[Collider]>(this)
+  readonly body_exited=new Signal<[Collider]>(this)
   readonly body_shape_entered=new Signal<ShapeEvent>(this)
   readonly body_shape_exited=new Signal<ShapeEvent>(this)
-  readonly area_entered=new Signal<[CollisionObject]>(this)
-  readonly area_exited=new Signal<[CollisionObject]>(this)
+  readonly area_entered=new Signal<[Collider]>(this)
+  readonly area_exited=new Signal<[Collider]>(this)
   readonly area_shape_entered=new Signal<ShapeEvent>(this)
   readonly area_shape_exited=new Signal<ShapeEvent>(this)
   private $seen:Overlaps=new Map()
@@ -236,20 +240,20 @@ export class Area extends CollisionObject {
   get_overlapping_areas(){return [...this.$seen.keys()].filter(b=>b.$area)}
   has_overlapping_bodies(){return this.get_overlapping_bodies().length>0}
   has_overlapping_areas(){return this.get_overlapping_areas().length>0}
-  overlaps_body(b:CollisionObject){return !!b&&!b.$area&&this.$seen.has(b)}
-  overlaps_area(b:CollisionObject){return !!b&&b.$area&&this.$seen.has(b)}
+  overlaps_body(b:Collider){return !!b&&!b.$area&&this.$seen.has(b)}
+  overlaps_area(b:Collider){return !!b&&b.$area&&this.$seen.has(b)}
   $gravityAt(position:Vector3){
     if(!this.gravity_point)return times(this.gravity_direction,this.gravity)
     const delta=minus(this.to_global(this.gravity_point_center),position),d=length(delta)
     const unit=this.gravity_point_unit_distance
     return d?times(normalized(delta),this.gravity*(unit>0?(unit/d)**2:1)):zero
   }
-  $touch(b:CollisionObject,other:number,local:number,rid=b.$rid){
+  $touch(b:Collider,other:number,local:number,rid=b.$rid){
     let contacts=this.$next.get(b)
     if(!contacts)this.$next.set(b,contacts=new Map())
     contacts.set(rid.get_id()+':'+other+':'+local,[rid,other,local])
   }
-  $drop(b:CollisionObject){
+  $drop(b:Collider){
     this.$next.delete(b)
     const contacts=this.$seen.get(b)
     if(!contacts)return

@@ -9,6 +9,6 @@
     }
   },
   "limits": [
-    "Non-repeating in-bounds regions. Frame coordinates use integer x and y."
+    "Extended regions require canvas repeat on full textures. Atlas regions remain bounded. Frame coordinates use integer x and y."
   ]
 }

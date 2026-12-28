@@ -1,81 +1,27 @@
-// Catalogs are exported from the imported Godot resource. Gettext formulas
-// arrive as a validated expression tree. No project string becomes JS.
-type Rule=number|'n'|readonly [string,Rule,Rule?,Rule?]
+import {typedArray} from './collection-tags.js'
+import {markPacked} from './value.js'
+import {Translation} from './translation-data.js'
+import {splitLocale,evaluate,type Rule} from './locale-core.js'
+import {pluralRules} from './locale-rules.js'
+
+declare const GDMINI_RUNTIME_TRANSLATIONS:boolean
 type Message=string|readonly string[]
-type Table={locale:string;rule?:Rule;messages:ReadonlyMap<string,Message>}
+type Table={locale:string;path:string;rule?:Rule;override?:string;messages:ReadonlyMap<string,Message>;resource?:Translation}
 export interface LocaleCatalog{
   locale:string
   path:string
   messages:readonly (readonly [string,Message])[]
   rule?:Rule
-}
-
-function evaluate(rule:Rule,n:number):number{
-  if(typeof rule==='number')return rule
-  if(rule==='n')return n
-  const [op,x,y,z]=rule,a=evaluate(x,n)
-  if(op==='?')return evaluate(a?y!:z!,n)
-  if(op==='!')return Number(!a)
-  if(y===undefined)return op==='-'?-a:a
-  if(op==='&&')return Number(!!a&&!!evaluate(y,n))
-  if(op==='||')return Number(!!a||!!evaluate(y,n))
-  const b=evaluate(y,n)
-  switch(op){
-    case '==':return Number(a===b)
-    case '!=':return Number(a!==b)
-    case '<':return Number(a<b)
-    case '<=':return Number(a<=b)
-    case '>':return Number(a>b)
-    case '>=':return Number(a>=b)
-    case '%':return a%b
-    case '/':return Math.trunc(a/b)
-    case '*':return a*b
-    case '+':return a+b
-    case '-':return a-b
-    default:throw TypeError('Unknown plural expression')
-  }
-}
-// Ambiguous writing systems as reported by Godot 4.8 standardize_locale.
-// An empty region matches the first row for the language. A default
-// country is only inferred when Godot also chooses one for this script.
-const writingSystems:readonly (readonly [string,string,string,string?])[]=[
-  ['az','Latn','AZ'],['az','Arab','IR'],['bs','Latn','BA'],
-  ['ff','Latn','BF CM GH GM GN GW LR MR NE NG SL SN'],
-  ['pa','Arab','PK','PK'],['pa','Guru','IN','IN'],
-  ['sd','Arab','PK','PK'],['sd','Deva','IN','IN'],['shi','Tfng','MA'],
-  ['sr','Cyrl','BA RS XK'],['sr','Latn','ME'],['uz','Latn','UZ'],['uz','Arab','AF','AF'],
-  ['vai','Vaii','LR'],['yue','Hans','CN','CN'],['yue','Hant','HK','HK'],
-  ['zh','Hans','CN SG','CN'],['zh','Hant','TW HK MO','TW']
-]
-function splitLocale(locale:string,defaults=false){
-  const [base,extra='']=locale.replace(/-/g,'_').split('@')
-  const [language,a='',b='']=base.split('_')
-  let script=/^[A-Z][a-z]{3}$/.test(a)?a:''
-  let region=/^[A-Z]{2}$/.test(b)?b:/^[A-Z]{2}$/.test(a)?a:''
-  const lang=language==='iw'?'he':language==='in'?'id':language==='no'?'nb':language
-  region=region==='UK'?'GB':region==='BU'?'MM':region==='KV'?'XK':region==='TP'?'TL':region
-  for(const option of extra.toLowerCase().split(';')){
-    if(option==='latin'){script='Latn';break}
-    if(option==='cyrillic'){script='Cyrl';break}
-    if(option==='devanagari'){script='Deva';break}
-  }
-  if(defaults){
-    for(const [language,tag,regions,defaultRegion] of writingSystems){
-      if(language!==lang)continue
-      if(!script&&(!region||regions.split(' ').includes(region)))script=tag
-      if(!region&&script===tag&&defaultRegion)region=defaultRegion
-    }
-  }
-  return [lang,script,region]
+  override?:string
 }
 
 export class TranslationServer{
   #locale:string
-  readonly #tables:readonly Table[]
+  readonly #tables:Table[]
   #active:readonly Table[]
   onChanged?:()=>void
   constructor(language='en',private readonly fallback='en',catalogs:readonly LocaleCatalog[]=[]){
-    this.#tables=catalogs.map(({locale,messages,rule})=>({locale,rule,messages:new Map(messages)}))
+    this.#tables=catalogs.map(({locale,path,messages,rule,override})=>({locale,path,rule,override,messages:new Map(messages)}))
     this.#locale=this.standardize_locale(language||'en')
     this.#active=this.#select()
   }
@@ -109,17 +55,77 @@ export class TranslationServer{
     this.onChanged?.()
   }
   get_locale(){return this.#locale}
+  #refresh(){
+    if(typeof GDMINI_RUNTIME_TRANSLATIONS==='undefined'||GDMINI_RUNTIME_TRANSLATIONS){
+      let dirty=false
+      for(const table of this.#tables)if(table.resource&&table.resource.locale!==table.locale){
+        table.locale=table.resource.locale
+        dirty=true
+      }
+      if(dirty)this.#active=this.#select()
+    }
+  }
+  #resource(table:Table){
+    if(typeof GDMINI_RUNTIME_TRANSLATIONS==='undefined'||GDMINI_RUNTIME_TRANSLATIONS)
+      return table.resource??=Translation.catalog(table.path,table.locale,table.messages,table.rule,table.override)
+    throw Error('Runtime translations are not linked')
+  }
+  add_translation(resource:Translation){
+    if(typeof GDMINI_RUNTIME_TRANSLATIONS==='undefined'||GDMINI_RUNTIME_TRANSLATIONS){
+      if(!(resource instanceof Translation)||this.has_translation(resource))return
+      this.#tables.push({locale:resource.locale,path:resource.resource_path,messages:new Map(),resource})
+      this.#active=this.#select()
+    }
+  }
+  remove_translation(resource:Translation){
+    const index=this.#tables.findIndex(table=>table.resource===resource)
+    if(index<0)return
+    // Godot uses HashSet, which fills the removed slot from the tail.
+    const last=this.#tables.pop()!
+    if(index<this.#tables.length)this.#tables[index]=last
+    this.#active=this.#select()
+  }
+  clear(){this.#tables.length=0;this.#active=[]}
+  has_translation(resource:Translation){return !!resource&&this.#tables.some(table=>table.resource===resource)}
+  get_translation_object(locale:string){
+    this.#refresh()
+    const best=this.#rank(locale)[0]
+    return best?this.#resource(best.table):null
+  }
+  get_translations(){return typedArray(this.#tables.map(t=>this.#resource(t)),'Translation')}
+  find_translations(locale:string,exact:boolean){
+    this.#refresh()
+    const found=this.#tables.filter(t=>exact?t.locale===locale:this.compare_locales(locale,t.locale)>0)
+    return typedArray(found.map(t=>this.#resource(t)),'Translation')
+  }
+  get_plural_rules(locale:string){
+    if(typeof GDMINI_RUNTIME_TRANSLATIONS==='undefined'||GDMINI_RUNTIME_TRANSLATIONS)return pluralRules(locale)
+    return ''
+  }
   get_tool_locale(){
+    this.#refresh()
     const best=this.#rank(this.#locale)[0]
     return best?.score===10?this.#locale:best?.table.locale??this.fallback
   }
-  get_loaded_locales(){return Array.from(new Set(this.#tables.map(t=>t.locale)))}
+  get_loaded_locales(){
+    this.#refresh()
+    return markPacked(Array.from(new Set(this.#tables.map(t=>t.locale))),34)
+  }
   has_translation_for_locale(locale:string,exact:boolean){
+    this.#refresh()
     return this.#tables.some(t=>exact?t.locale===locale:this.compare_locales(locale,t.locale)!==0)
   }
   #lookup(key:string,context:string,n?:number){
+    this.#refresh()
     const qualified=context?context+'\u0004'+key:key
     for(const table of this.#active){
+      if(typeof GDMINI_RUNTIME_TRANSLATIONS==='undefined'||GDMINI_RUNTIME_TRANSLATIONS){
+        if(table.resource){
+          const value=n===undefined?table.resource.get_message(key,context):table.resource.get_plural_message(key,'',n,context)
+          if(value)return value
+          continue
+        }
+      }
       // OptimizedTranslation ignores context and uses a single form.
       const compressed=table.rule===undefined
       const forms=table.messages.get(compressed?key:qualified)

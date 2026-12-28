@@ -76,7 +76,9 @@ def uses_focus(scene,compiled):
     names={k.split('.',1)[1] for k in focus['members']}
     # Some controls consume default actions even when the project never
     # references focus properties or ui_* action names in a script.
-    automatic={kind for feature in ('ui_slider','ui_check','ui_line_edit','ui_text_edit','ui_scroll','ui_tabs','ui_option','ui_item_list')
+    automatic={kind for feature in ('ui_slider','ui_check','ui_line_edit','ui_text_edit','ui_scroll','ui_tabs',
+                                    'ui_option','ui_item_list','ui_menu','ui_popup_menu','ui_tree',
+                                    'ui_color_picker','ui_color_picker_button','ui_link_button','ui_spin_box')
                for kind in read(HOME/'features/p6'/(feature+'.json'))['types']}
     for part in scene['scenes'].values():
         if any(node.get('type') in automatic for node in part['nodes']):return True

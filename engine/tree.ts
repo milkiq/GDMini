@@ -1,12 +1,21 @@
 import {InputState,InputEventScreenTouch,InputEventScreenDrag,InputEventMouseButton,InputEventMouseMotion,InputEventKey,
-  InputEventJoypadMotion,InputEventJoypadButton,InputEventAction,copyMotion,type GameInputEvent,
+  InputEventJoypadMotion,InputEventJoypadButton,InputEventAction,InputEventShortcut,InputEventGesture,copyMotion,type GameInputEvent,
   type Services,type PointerEvent2D,type InputEvent,type DigitalMap,type KeyModifiers} from './ports.js'
 import {GDObject,Signal,alive,defer,dispose,translator,matchesClass,replaceSignalTarget} from './object.js'
 import {invokeGroupMember} from './group-actions.js'
 import {readField,missingField} from './indexed-property.js'
 import {ResourceParent} from './resource.js'
 declare const GDMINI_INDEXED_PROPERTY:boolean
-import {MultiplayerAPI} from './scene-multiplayer.js'
+declare const GDMINI_KEY_INPUT:boolean
+declare const GDMINI_SHORTCUT:boolean
+declare const GDMINI_GESTURE_INPUT:boolean
+const shortcuts=typeof GDMINI_SHORTCUT==='undefined'||GDMINI_SHORTCUT
+const keyInput=typeof GDMINI_KEY_INPUT==='undefined'||GDMINI_KEY_INPUT
+export const shortcutContext=/* @__PURE__ */ Symbol('shortcutContext')
+export const nativeShortcut=/* @__PURE__ */ Symbol('nativeShortcut')
+import {MultiplayerAPI,bindMultiplayerTree} from './scene-multiplayer.js'
+import {configureRPC,rpcConfig} from './rpc-methods.js'
+declare const GDMINI_SCENE_RPC:boolean
 declare const GDMINI_SCENE_MULTIPLAYER:boolean
 
 // Kept out of the dynamic property namespace exposed to game scripts.
@@ -15,6 +24,8 @@ export const beforeReady=Symbol('beforeReady')
 export const afterReady=Symbol('afterReady')
 export const entered=Symbol('entered')
 export const visibilityMounted=Symbol('visibilityMounted')
+export const canvasTransforms=/* @__PURE__ */Symbol('canvasTransforms')
+declare const GDMINI_CANVAS_NOTIFICATIONS:boolean
 declare const GDMINI_VISIBILITY:boolean
 declare const GDMINI_TRANSLATION:boolean
 declare const GDMINI_INSTANCE_SCOPE:boolean
@@ -74,6 +85,7 @@ export const childOrderChanged=Symbol('childOrderChanged')
 export const colliderMarker=Symbol('colliderMarker')
 export const treeColliders=Symbol('treeColliders')
 export const treeTileFields=Symbol('treeTileFields')
+export const tileMapOwner=/* @__PURE__ */Symbol('tileMapOwner')
 export const treeViewportOwner=Symbol('treeViewportOwner')
 export const queueLayoutSort=Symbol('queueLayoutSort')
 export const flushLayoutSort=Symbol('flushLayoutSort')
@@ -102,7 +114,7 @@ type State={
   // child indices and duplication normally cover only the middle segment.
   internal?:number,front?:number,back?:number,
   queued:boolean, request:boolean, ready:boolean, blocked:number, generation:number,
-  idle:boolean, physics:boolean, input:boolean, unhandled?:boolean,
+  idle:boolean, physics:boolean, input:boolean, unhandled?:boolean, shortcut?:boolean, unhandledKey?:boolean,
   hasInternal:boolean, order:number, enteredStep:number, stepMask:number, subCanvases:number, viewport?:Services['viewport']
 }
 function matches(name:string,pattern:string){
@@ -138,6 +150,12 @@ function readableName(input:string,parent:Node,child:Node){
 }
 function notifyScript(node:Node,code:number,reversed=false){
   if(notifications&&'_notification' in node)node.notification(code,reversed)
+}
+function flushCanvasTransforms(tree:SceneTree){
+  const pending=tree[canvasTransforms]
+  // Godot prepends dirty items. New changes from a callback wait for the
+  // next flush, and a callback can force or remove another pending item.
+  if(pending?.size)for(const n of [...pending].reverse())if(pending.delete(n))notifyScript(n,2000)
 }
 export function effectiveMode(node:Node){
   for(let n:Node|null=node;n;n=n.get_parent())if(n.process_mode)return n.process_mode
@@ -235,6 +253,7 @@ class IndexedNode extends GDObject {
   has_node_and_resource(path:string){return this.get_node_and_resource(path)[0]!=null}
   get_node_and_resource(path:string):[Node|null,InstanceType<typeof ResourceParent>|null,string]{
     if(typeof GDMINI_INDEXED_PROPERTY!=='undefined'&&!GDMINI_INDEXED_PROPERTY)throw Error('Node resource paths not linked')
+    if(path===':'||path.includes('::'))return [null,null,'']
     const [target,...sub]=path.split(':')
     const self=this as unknown as Node
     const node=target?self.get_node_or_null(target):sub.length?self:null
@@ -329,7 +348,8 @@ class IndexedNode extends GDObject {
     next.scene_file_path=node.scene_file_path
   }
   propagate_call(method:string,args:unknown[]=[],parentFirst=false){
-    if(groupActions)propagate(this as unknown as Node,n=>invokeGroupMember(n,false,method,args),parentFirst)
+    if(typeof GDMINI_GROUP_ACTIONS==='undefined'||GDMINI_GROUP_ACTIONS)
+      propagate(this as unknown as Node,n=>invokeGroupMember(n,false,method,args),parentFirst)
   }
   propagate_notification(what:number){
     if(notifications)propagate(this as unknown as Node,n=>notifyScript(n,what),true)
@@ -453,6 +473,7 @@ class InterpolatedNode extends OwnershipBase {
     const n=this as unknown as Node,s=n[state]
     if(!s.tree?.physics_interpolation)return
     if(this.#active)n[samplePose]?.('reset')
+    if(notifications)notifyScript(n,2001)
     for(const child of s.children)child.reset_physics_interpolation()
   }
 }
@@ -511,8 +532,14 @@ class MultiplayerNode extends LocaleNodeBase {
   get_multiplayer_authority(){return this.#authority}
   is_multiplayer_authority(){return this.multiplayer?.get_unique_id()===this.#authority}
 }
-const NetworkNodeBase=(typeof GDMINI_SCENE_MULTIPLAYER==='undefined'||GDMINI_SCENE_MULTIPLAYER?
-  MultiplayerNode:LocaleNodeBase) as typeof MultiplayerNode
+class RPCNode extends MultiplayerNode {
+  rpc(name:string,...args:unknown[]){return this.rpc_id(0,name,...args)}
+  rpc_id(id:number,name:string,...args:unknown[]){return this.get_multiplayer()?.rpc(id,this,name,args)??3}
+  rpc_config(name:string,config:unknown){configureRPC(this,name,config)}
+  get_node_rpc_config(){return rpcConfig(this)}
+}
+const NetworkNodeBase=(typeof GDMINI_SCENE_RPC==='undefined'||GDMINI_SCENE_RPC?RPCNode:
+  typeof GDMINI_SCENE_MULTIPLAYER==='undefined'||GDMINI_SCENE_MULTIPLAYER?MultiplayerNode:LocaleNodeBase) as typeof RPCNode
 const aboutToDelete=/* @__PURE__ */ new WeakSet<Node>()
 export function beforeDelete(node:Node){
   if(notifications&&!aboutToDelete.has(node)){
@@ -536,7 +563,29 @@ function releaseDetached(n:Node){
   n[dispose]()
 }
 
-export class Node extends NetworkNodeBase {
+class KeyInputNode extends NetworkNodeBase {
+  [shortcutContext]?():Node|null
+  [nativeShortcut]?(event:InputEvent):void
+  is_processing_shortcut_input(this:Node){return this[state].shortcut===true}
+  set_process_shortcut_input(this:Node,enable:boolean){
+    const s=this[state]
+    if(s.shortcut===enable)return
+    s.shortcut=enable
+    s.tree?.[syncNodeLists](this)
+  }
+  is_processing_unhandled_key_input(this:Node){return this[state].unhandledKey===true}
+  set_process_unhandled_key_input(this:Node,enable:boolean){
+    const s=this[state]
+    if(s.unhandledKey===enable)return
+    s.unhandledKey=enable
+    s.tree?.[syncNodeLists](this)
+  }
+  _shortcut_input(_event:InputEvent):void{}
+  _unhandled_key_input(_event:InputEvent):void{}
+}
+const KeyNodeBase=(typeof GDMINI_KEY_INPUT==='undefined'||GDMINI_KEY_INPUT?KeyInputNode:NetworkNodeBase) as typeof KeyInputNode
+
+export class Node extends KeyNodeBase {
   [translationChanged]?():void
   [visibilityMounted]?():void
   [childOrderChanged]?():void
@@ -736,7 +785,7 @@ export class Node extends NetworkNodeBase {
     else if(nodeGroups)releaseOwnership(child)
   }
   get_node_or_null(path:string):Node|null{
-    if(!path)return null
+    if(!path||path===':'||path.includes('::'))return null
     const sub=path.indexOf(':')
     if(sub>=0)path=path.slice(0,sub)
     let n:Node|null=this
@@ -880,11 +929,13 @@ class ActionTree extends IndexedTree {
       if(!this.#uniqueCalls.has(key))this.#uniqueCalls.set(key,()=>this.call_group(group,method,...args))
       return
     }
-    this.#each(flags,group,n=>invokeGroupMember(n,false,method,args))
+    if(typeof GDMINI_GROUP_ACTIONS==='undefined'||GDMINI_GROUP_ACTIONS)
+      this.#each(flags,group,n=>invokeGroupMember(n,false,method,args))
   }
   set_group(group:string,key:string,value:unknown){this.set_group_flags(0,group,key,value)}
   set_group_flags(flags:number,group:string,key:string,value:unknown){
-    if(groupActions)this.#each(flags,group,n=>invokeGroupMember(n,true,key,[value]))
+    if(typeof GDMINI_GROUP_ACTIONS==='undefined'||GDMINI_GROUP_ACTIONS)
+      this.#each(flags,group,n=>invokeGroupMember(n,true,key,[value]))
   }
   notify_group(group:string,what:number){this.notify_group_flags(0,group,what)}
   notify_group_flags(flags:number,group:string,what:number){
@@ -927,16 +978,19 @@ class MultiplayerTree extends TreeBase {
       if(!api)return
       const root='/'+((this as unknown as SceneTree).root?.name||'root')
       this.#default?.object_configuration_remove(null,root)
+      this.#default?.[bindMultiplayerTree]()
       this.#default=api
+      api[bindMultiplayerTree](this as unknown as SceneTree)
       api.object_configuration_add(null,root)
       return
     }
     if(!path.startsWith('/'))return
     const old=this.#overrides.get(path)
-    if(old)old.object_configuration_remove(null,path)
+    if(old){old.object_configuration_remove(null,path);old[bindMultiplayerTree]()}
     else if(api)for(const parent of this.#overrides.keys())if(path.startsWith(parent+'/'))return
     if(api){
       this.#overrides.set(path,api)
+      api[bindMultiplayerTree](this as unknown as SceneTree)
       api.object_configuration_add(null,path)
     }else this.#overrides.delete(path)
   }
@@ -950,6 +1004,7 @@ class MultiplayerTree extends TreeBase {
 const NetworkTreeBase=(typeof GDMINI_SCENE_MULTIPLAYER==='undefined'||GDMINI_SCENE_MULTIPLAYER?
   MultiplayerTree:TreeBase) as typeof MultiplayerTree
 export class SceneTree extends NetworkTreeBase {
+  declare [canvasTransforms]?:Set<Node>
   declare [processingChanged]?:Set<()=>void>
   readonly dt:number
   readonly input:InputState
@@ -1044,7 +1099,7 @@ export class SceneTree extends NetworkTreeBase {
       if(s.input)this.#inputSet.add(n);else this.#inputSet.delete(n)
       this.#inputList=null
     }
-    const wantUnhandled=emitMouse&&s.unhandled===true
+    const wantUnhandled=emitMouse&&s.unhandled===true||keyInput&&(s.shortcut===true||s.unhandledKey===true)
     if(wantUnhandled!==this.#unhandledSet.has(n)){
       if(wantUnhandled)this.#unhandledSet.add(n);else this.#unhandledSet.delete(n)
       this.#unhandledList=null
@@ -1171,6 +1226,10 @@ export class SceneTree extends NetworkTreeBase {
         s.request=false
         if(n._input!==Node.prototype._input)s.input=true
         if(emitMouse&&n._unhandled_input!==Node.prototype._unhandled_input)s.unhandled=true
+        if(keyInput){
+          if(n._shortcut_input!==Node.prototype._shortcut_input)s.shortcut=true
+          if(n._unhandled_key_input!==Node.prototype._unhandled_key_input)s.unhandledKey=true
+        }
         if(n._process!==Node.prototype._process)s.idle=true
         if(n._physics_process!==Node.prototype._physics_process)s.physics=true
         this[syncNodeLists](n)
@@ -1285,12 +1344,14 @@ export class SceneTree extends NetworkTreeBase {
         }
         this.viewport?.flushTransforms()
         for(const system of this[physicsSystems])if(!this.paused||system.whilePaused)system.flushQueries()
+        if(typeof GDMINI_CANVAS_NOTIFICATIONS==='undefined'||GDMINI_CANVAS_NOTIFICATIONS)flushCanvasTransforms(this)
         this.ticks++;this.physics_frame.emit()
         if(picking)this.services.picking?.step(this.#root)
       }
       else {
         if(typeof GDMINI_SCENE_MULTIPLAYER==='undefined'||GDMINI_SCENE_MULTIPLAYER)this.pollMultiplayer()
         this.process_frame.emit();this.#drain();this.viewport?.flushTransforms()
+        if(typeof GDMINI_CANVAS_NOTIFICATIONS==='undefined'||GDMINI_CANVAS_NOTIFICATIONS)flushCanvasTransforms(this)
       }
       const stepId=++this.#stepSerial
       let group=physics?this.#physicsList:this.#idleList
@@ -1318,10 +1379,12 @@ export class SceneTree extends NetworkTreeBase {
       }
       if(groupActions)this[flushUniqueCalls]()
       this.#drain()
+      if((typeof GDMINI_CANVAS_NOTIFICATIONS==='undefined'||GDMINI_CANVAS_NOTIFICATIONS)&&!physics)flushCanvasTransforms(this)
       if(!physics)this.finishProcess()
       if(timing)this.#advanceTimers(physics,seconds,unscaled)
       this.services.tweens?.step(physics,seconds,this.paused,unscaled)
       this.viewport?.flushTransforms()
+      if(typeof GDMINI_CANVAS_NOTIFICATIONS==='undefined'||GDMINI_CANVAS_NOTIFICATIONS)flushCanvasTransforms(this)
       this.#flush()
       this.viewport?.flushTransforms()
       // Main::iteration drains deferred callbacks after SceneTree's delete
@@ -1334,6 +1397,10 @@ export class SceneTree extends NetworkTreeBase {
   }
   #mouseTouch?:number
   inputEvent(source:GameInputEvent,viewport=this.viewport,virtual=false){
+    if(shortcuts&&source instanceof InputEventShortcut){
+      this.#dispatch(source,viewport)
+      return
+    }
     if((typeof GDMINI_EVENT_ACTIONS==='undefined'||GDMINI_EVENT_ACTIONS)&&source instanceof InputEventAction){
       this.input.actionEvent?.(source)
       this.#dispatch(source,viewport)
@@ -1415,7 +1482,13 @@ export class SceneTree extends NetworkTreeBase {
       viewport.beginInput()
       if(emitMouse&&'index' in event&&event.index===-1)viewport.mousePosition=event.position
     }
-    const dispatchList=(unhandled:boolean)=>{
+    const sendShortcut=(n:Node)=>{
+      if(event.device!==-2)n._shortcut_input(event)
+      if(n[state].tree===this&&!viewport?.is_input_handled())n[nativeShortcut]?.(event)
+    }
+    const dispatchList=(phase:'input'|'shortcut'|'key'|'unhandled')=>{
+      const unhandled=phase!=='input'
+      let globalControls:Node[]|undefined
       const set=unhandled?this.#unhandledSet:this.#inputSet
       if(!set.size)return
       let list=unhandled?this.#unhandledList:this.#inputList
@@ -1429,32 +1502,60 @@ export class SceneTree extends NetworkTreeBase {
         const n=list[i],s=n[state]
         if(s.tree!==this||((timing||typeof GDMINI_TOUCH_BUTTON==='undefined'||GDMINI_TOUCH_BUTTON)&&!n.can_process())||
            (nestedViewports&&nodeViewport(n)!==viewport))continue
-        if(emitMouse&&unhandled){
-          if(s.unhandled===true)n._unhandled_input(event)
+        if(keyInput&&phase==='shortcut'){
+          if(!s.shortcut)continue
+          // A global Control shortcut runs after regular nodes and focused contexts.
+          const context=n[shortcutContext]?.()
+          if(context===null){(globalControls??=[]).push(n);continue}
+          if(context){
+            const focus=viewport?.guiOwner?.()
+            let ancestor:Node|null=focus instanceof Node?focus:null
+            while(ancestor&&ancestor!==context)ancestor=ancestor[state].parent
+            if(!ancestor)continue
+          }
+          sendShortcut(n)
+        }else if(keyInput&&phase==='key'){
+          if(s.unhandledKey&&event.device!==-2)n._unhandled_key_input(event)
+        }else if(emitMouse&&unhandled){
+          if(s.unhandled===true&&event.device!==-2)n._unhandled_input(event)
         }else if(s.input){
           if(event.device!==-2)n._input(event)
           if((typeof GDMINI_TOUCH_BUTTON==='undefined'||GDMINI_TOUCH_BUTTON)&&s.tree===this&&!viewport?.is_input_handled())
             n[nativeInput]?.(event)
         }
       }
+      if(keyInput&&globalControls)for(const n of globalControls){
+        if(viewport?.is_input_handled())break
+        if(n[state].tree===this&&n[state].shortcut)sendShortcut(n)
+      }
     }
-    if(this.#root)dispatchList(false)
-    if(!viewport)return
-    if((typeof GDMINI_EVENT_ACTIONS==='undefined'||GDMINI_EVENT_ACTIONS)&&
-        (event instanceof InputEventJoypadMotion||event instanceof InputEventJoypadButton||event instanceof InputEventAction)){
-      if(!viewport.is_input_handled()&&this.#root)dispatchList(true)
+    if(this.#root)dispatchList('input')
+    if((typeof GDMINI_GESTURE_INPUT==='undefined'||GDMINI_GESTURE_INPUT)&&event instanceof InputEventGesture){
+      if(!trackHandled){viewport?.guiGesture?.(event);return}
+      if(viewport&&!viewport.is_input_handled()&&viewport.guiGesture?.(event))viewport.set_input_as_handled()
+      if(!viewport?.is_input_handled()&&this.#root)dispatchList('unhandled')
       return
     }
-    if(!trackHandled){viewport.guiInput?.(event as PointerEvent2D);return}
-    if((typeof GDMINI_EVENT_ACTIONS==='undefined'||GDMINI_EVENT_ACTIONS)&&event instanceof InputEventKey){
-      if(!viewport.is_input_handled()&&viewport.guiKey?.(event))viewport.set_input_as_handled()
-      if(!viewport.is_input_handled()&&this.#root)dispatchList(true)
+    // A script-only simulation can have an input map without a viewport. GUI
+    // delivery is then absent but the remaining script phases still run.
+    const actions=typeof GDMINI_EVENT_ACTIONS==='undefined'||GDMINI_EVENT_ACTIONS
+    const isKey=actions&&event instanceof InputEventKey
+    const isButton=actions&&event instanceof InputEventJoypadButton
+    const isShortcut=shortcuts&&event instanceof InputEventShortcut
+    const isPointer=!(isKey||isButton||isShortcut||
+      actions&&(event instanceof InputEventJoypadMotion||event instanceof InputEventAction))
+    if(!trackHandled){
+      if(isPointer)viewport?.guiInput?.(event as PointerEvent2D)
       return
     }
-    const pointer=event as PointerEvent2D
-    if(!viewport.is_input_handled()&&viewport.guiInput?.(pointer))viewport.set_input_as_handled()
-    if(!viewport.is_input_handled()&&this.#root)dispatchList(true)
-    if(picking)this.services.picking?.push(viewport,pointer,viewport.is_input_handled())
+    if(viewport&&!viewport.is_input_handled()){
+      if(isKey&&viewport.guiKey?.(event))viewport.set_input_as_handled()
+      if(isPointer&&viewport.guiInput?.(event as PointerEvent2D))viewport.set_input_as_handled()
+    }
+    if(keyInput&&(isKey||isButton||isShortcut)&&!viewport?.is_input_handled()&&this.#root)dispatchList('shortcut')
+    if(keyInput&&isKey&&!viewport?.is_input_handled()&&this.#root)dispatchList('key')
+    if(!viewport?.is_input_handled()&&this.#root)dispatchList('unhandled')
+    if(picking&&isPointer&&viewport)this.services.picking?.push(viewport,event as PointerEvent2D,viewport.is_input_handled())
   }
   physicsStep(unscaled=this.dt,scale=this.services.timing?.time_scale??1){this.#step(true,this.dt*scale,unscaled)}
   process(delta:number,unscaled=delta,scale=this.services.timing?.time_scale??1){this.#step(false,delta*scale,unscaled)}

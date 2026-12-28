@@ -22,6 +22,7 @@ type Grid={
   $gridVersion():string
 }
 function shapeVersion(shape:Shape){
+  if(shape.$kind==='ConcavePolygonShape3D')return shape.$facesVersion+','+shape.backface_collision
   const {size:s,plane:{normal:n,d},points}=shape
   const properties=[s.x,s.y,s.z,n.x,n.y,n.z,d,shape.radius,shape.height]
   for(const p of points)properties.push(p.x,p.y,p.z)
