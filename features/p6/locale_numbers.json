@@ -1,0 +1,10 @@
+{
+  "id":"locale_numbers",
+  "depends":["translation"],
+  "types":{},
+  "members":{
+    "TranslationServer.format_number":"locale_numbers",
+    "TranslationServer.parse_number":"locale_numbers",
+    "TranslationServer.get_percent_sign":"locale_numbers"
+  }
+}

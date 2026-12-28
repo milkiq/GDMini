@@ -16,11 +16,13 @@ PY = (sys.executable, '-B', '-X', 'utf8')
 CORE = ('web_recorder', 'web_guards', 'web_services', 'web_storage', 'web_directories', 'web_compression',
         'web_platform', 'web_timing', 'web_canvas', 'web_tree', 'web_camera_follow', 'web_remote_transform',
         'web_key_input', 'web_gestures', 'web_sensors', 'web_object_info', 'web_groups', 'web_preloader', 'web_resources', 'web_resource_saver', 'web_settings',
+        'web_uid', 'web_scene_state', 'web_class_database', 'web_performance', 'web_domains', 'web_locale_names',
+        'web_ui_containers', 'web_dialogs', 'web_playlist', 'web_texture_frames', 'joints2d', 'skeleton2d', 'tile_scenes', 'navigation_geometry',
         'animation_edit', 'web_animation_tree', 'web_tweens', 'web_values', 'spatial_math_values', 'web_nodes',
         'web_locale', 'web_translations', 'web_ui_layout', 'web_ui_link_spin', 'web_ui_tree_menu', 'web_tilemap', 'physics_queries', 'physics3d', 'physics_grid', 'tile_features',
         'astar', 'astar3d', 'navigation_agent', 'navigation_dynamic', 'navigation_link', 'spatial_navigation', 'spatial_navigation_agent', 'rigid2d', 'path_curves', 'geometry2d', 'platforms2d')
-CHROME = ('web_ui', 'web_color_picker', 'web_ui_menus', 'web_audio', 'web_audio_effects', 'web_image', 'web_rich_text',
-          'web_control', 'web_item_list', 'web_text_edit', 'web_button_group', 'web_stylebox', 'web_label', 'web_label_settings', 'web_theme')
+CHROME = ('web_midi', 'web_ui', 'web_color_picker', 'web_ui_menus', 'web_audio', 'web_audio_effects', 'web_bus_effects', 'web_image', 'web_rich_text',
+          'web_control', 'web_item_list', 'web_text_edit', 'web_button_group', 'web_stylebox', 'web_stylebox_extra', 'web_label', 'web_label_settings', 'web_theme')
 MINI = ('particle_effects', 'canvas_lights', 'rendering3d', 'spatial_animation', 'spatial_skin',
         'spatial_particles', 'spatial_sky', 'spatial_grid', 'spatial_csg', 'spatial_csg_runtime', 'spatial_sprites', 'spatial_path')
 EXTRA = {'web_input': ('--browser',), 'web_touch': ('--browser', '--mini'),
@@ -28,6 +30,8 @@ EXTRA = {'web_input': ('--browser',), 'web_touch': ('--browser', '--mini'),
          'web_canvas_items': ('--chrome', '--mini', '--native-window'),
          'spatial_visibility': ('--native-window',),
          'web_visibility': ('--chrome', '--native-window'), 'web_parallax': ('--chrome', '--native-window'),
+         'web_mesh2d': ('--chrome', '--native-window'),
+         'web_legacy_parallax': ('--chrome', '--native-window'),
          'web_custom_draw': ('--chrome', '--mini', '--native-window')}
 
 

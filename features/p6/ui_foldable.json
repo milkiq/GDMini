@@ -1,0 +1,13 @@
+{
+  "id":"ui_foldable",
+  "depends":["ui_box","ui_control","fonts","gui_focus","mouse_input"],
+  "types":{
+    "FoldableContainer":{
+      "constructible":true,
+      "properties":"folded title title_alignment title_position title_text_overrun_behavior foldable_group title_text_direction language",
+      "methods":"fold expand set_folded is_folded set_foldable_group get_foldable_group set_title get_title set_title_alignment get_title_alignment set_language get_language set_title_text_direction get_title_text_direction set_title_text_overrun_behavior get_title_text_overrun_behavior set_title_position get_title_position add_title_bar_control get_title_bar_control get_title_bar_control_count remove_title_bar_control",
+      "signals":"folding_changed"
+    }
+  },
+  "limits":["Top or bottom title with left-to-right layout, action controls, focus and single-line trimming. Direction and language values are retained within the exported font profile. No custom arrow textures or theme sounds."]
+}

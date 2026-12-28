@@ -1,4 +1,4 @@
-import {Node,entered,leaving,internalActive,internalStep,processingChanged} from './tree.js'
+import {Node,entered,leaving,internalActive,internalStep,processingChanged,nodeViewport} from './tree.js'
 import {Node2D} from './canvas.js'
 import {RefCounted,Signal,dispose} from './object.js'
 import {Resource} from './resource.js'
@@ -9,6 +9,7 @@ import type {AudioBackend,AudioBusMixer,AudioChannels,AudioMixSource,AudioOption
 declare const GDMINI_AUDIO_PLAYBACK:boolean
 declare const GDMINI_AUDIO_MIX:boolean
 declare const GDMINI_AUDIO_EFFECTS:boolean
+declare const GDMINI_AUDIO_LISTENER_2D:boolean
 declare const GDMINI_SPATIAL:boolean
 
 type Sample={
@@ -482,17 +483,43 @@ function player<Base extends new (...args:any[])=>Node>(base:Base,spatial?:Mixer
   }
 }
 
-function spatialMix(node:Node,stream:AudioStream,gain:number):Mix{
-  const player=node as AudioStreamPlayer2D
-  const view=player.get_tree().viewport
-  if(!view)throw Error('Positional audio requires a viewport')
-  const p=player.global_position,centre=view.size.times(.5)
-  const distance=p.minus(view.viewportToWorld(centre)).length()
+function listenerMix(view:NonNullable<ReturnType<typeof nodeViewport>>,player:AudioStreamPlayer2D,
+                     stream:AudioStream,gain:number,p:Vector2):Mix{
+  let distance:number,relative:number
+  if((typeof GDMINI_AUDIO_LISTENER_2D==='undefined'||GDMINI_AUDIO_LISTENER_2D)&&view.audioListener2DEnabled===false)
+    return {gain:0,pan:0}
+  if((typeof GDMINI_AUDIO_LISTENER_2D==='undefined'||GDMINI_AUDIO_LISTENER_2D)&&view.audioListener2D){
+    const listener=view.audioListener2D,delta=p.minus(listener.global_position),angle=listener.global_rotation
+    const canvas=view.canvasTransform
+    distance=delta.length()
+    relative=(delta.x*Math.cos(angle)+delta.y*Math.sin(angle))*Math.hypot(canvas[0],canvas[1])/view.size.x
+  }else{
+    const centre=view.size.times(.5)
+    distance=p.minus(view.viewportToWorld(centre)).length()
+    relative=(view.worldToViewport(p).x-centre.x)/view.size.x
+  }
   if(distance>player.max_distance)return {gain:0,pan:0}
-  const relative=(view.worldToViewport(p).x-centre.x)/view.size.x
   const pan=Math.max(-1,Math.min(1,relative))*player.panning_strength*stream.panning
   return {gain:gain*.5*(1-distance/player.max_distance)**player.attenuation,
           pan:Math.max(-1,Math.min(1,pan))}
+}
+
+function spatialMix(node:Node,stream:AudioStream,gain:number):Mix{
+  const player=node as AudioStreamPlayer2D,view=player.get_tree().viewport
+  if(!view)throw Error('Positional audio requires a viewport')
+  const p=player.global_position,main=listenerMix(view,player,stream,gain,p)
+  if((typeof GDMINI_AUDIO_LISTENER_2D==='undefined'||GDMINI_AUDIO_LISTENER_2D)&&view.audioSubViews?.size){
+    // Viewports sharing a World2D contribute their loudest value per channel.
+    let left=main.gain*(1-main.pan),right=main.gain*(1+main.pan)
+    for(const child of view.audioSubViews){
+      if(!child.audioListener2DEnabled)continue
+      const mix=listenerMix(child,player,stream,gain,p)
+      left=Math.max(left,mix.gain*(1-mix.pan))
+      right=Math.max(right,mix.gain*(1+mix.pan))
+    }
+    return {gain:(left+right)*.5,pan:left+right?(right-left)/(left+right):0}
+  }
+  return main
 }
 
 // Name the mixin interface explicitly. Emitting an inferred intersection

@@ -133,6 +133,17 @@ def factory(path, spec, imp, q):
 
 def validate_node(node, raw, parent, reg):
     kind, loc, props = node['type'], node['source'], dict(node['props'])
+    if kind in ('PinJoint2D', 'DampedSpringJoint2D', 'GrooveJoint2D'):
+        for field in ('bias', 'softness', 'angular_limit_upper', 'angular_limit_lower', 'motor_target_velocity',
+                      'length', 'rest_length', 'stiffness', 'damping', 'initial_offset'):
+            if field in props:
+                check(_number(props[field]), 'JOINT_PARAMETER', loc, field)
+        for field in ('disable_collision', 'angular_limit_enabled', 'motor_enabled'):
+            if field in props:
+                check(type(props[field]) is bool, 'JOINT_PARAMETER', loc, field)
+        for field in ('node_a', 'node_b'):
+            if field in props:
+                check(type(props[field]) is str, 'JOINT_PATH', loc, field)
     if kind in ('CollisionShape2D','CollisionPolygon2D'):
         direction=props.get('one_way_collision_direction',{'k':'Vector2','v':[0,1]})
         margin=props.get('one_way_collision_margin',1)

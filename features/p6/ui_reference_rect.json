@@ -1,0 +1,12 @@
+{
+  "id":"ui_reference_rect",
+  "depends":["control"],
+  "types":{
+    "ReferenceRect":{
+      "constructible":true,
+      "properties":"border_color border_width editor_only",
+      "methods":"get_border_color set_border_color get_border_width set_border_width get_editor_only set_editor_only"
+    }
+  },
+  "limits":["The runtime draws the border only when editor_only is false."]
+}

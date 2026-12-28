@@ -182,24 +182,31 @@ def validate(path,spec,raw,reg):
         check(not spec['dependencies'] and type(spec.get('polyphony')) is int and 0<=spec['polyphony']<=128,
               'AUDIO_POLYPHONY',path,'expected 0 to 128 voices')
         return
-    if kind in ('AudioStreamRandomizer','AudioStreamSynchronized'):
+    if kind in ('AudioStreamRandomizer','AudioStreamSynchronized','AudioStreamPlaylist'):
         randomizer=kind=='AudioStreamRandomizer'
+        playlist=kind=='AudioStreamPlaylist'
+        if playlist:
+            check(type(spec.get('loop')) is bool and type(spec.get('shuffle')) is bool and
+                  type(spec.get('fade')) in (int,float) and math.isfinite(spec['fade']),
+                  'AUDIO_PLAYLIST',path,'invalid playback flags or fade')
         if randomizer:
             check(type(spec.get('mode')) is int and spec['mode'] in (0,1,2)
                   and all(type(spec.get(k)) in (int,float) and math.isfinite(spec[k]) for k in ('pitch','volume'))
                   and spec['pitch']>0 and spec['volume']>=0,
                   'AUDIO_RANDOMIZER',path,'invalid mode or random range')
-        check(isinstance(spec.get('streams'),list) and len(spec['streams'])<=(65536 if randomizer else 32),
+        limit=65536 if randomizer else 64 if playlist else 32
+        check(isinstance(spec.get('streams'),list) and len(spec['streams'])<=limit,
               'AUDIO_GROUP',path,'invalid stream count')
         used=set()
         key='weight' if randomizer else 'db'
         for i,entry in enumerate(spec['streams']):
             loc=path+'#'+str(i)
-            check(isinstance(entry,dict) and set(entry)=={'path',key},
+            check(isinstance(entry,dict) and set(entry)==({'path'} if playlist else {'path',key}),
                   'AUDIO_GROUP',loc,'invalid layer')
-            value=entry[key]
-            check((not randomizer and value is None) or type(value) in (int,float) and math.isfinite(value),
-                  'AUDIO_GROUP',loc,key)
+            if not playlist:
+                value=entry[key]
+                check((not randomizer and value is None) or type(value) in (int,float) and math.isfinite(value),
+                      'AUDIO_GROUP',loc,key)
             child=entry['path']
             if child is None:continue
             check(isinstance(child,str) and child in spec['dependencies']
@@ -246,11 +253,18 @@ def _effect(effect,where,reg):
     check(isinstance(path,str) and (not path or path.startswith('res://')),
           'AUDIO_BUS_EFFECT',where,'invalid effect path')
     props=effect.get('properties')
-    keys={'AudioEffectAmplify':{'volume_db'},'AudioEffectPanner':{'pan'}}.get(
+    keys={'AudioEffectAmplify':{'volume_db'},'AudioEffectPanner':{'pan'},
+          'AudioEffectReverb':{'predelay_msec','predelay_feedback','room_size','damping','spread','hipass','dry','wet'},
+          'AudioEffectSpectrumAnalyzer':{'buffer_length','fft_size'},'AudioEffectCapture':{'buffer_length'}}.get(
         kind,{'cutoff_hz','resonance','gain','db'})
     check(isinstance(props,dict) and set(props)==keys and
           all((key=='volume_db' and value is None) or type(value) in (int,float) and math.isfinite(value)
               for key,value in props.items()),'AUDIO_BUS_EFFECT',where,'invalid '+kind+' properties')
+    if 'fft_size' in keys:
+        check(type(props['fft_size']) is int and 0<=props['fft_size']<5,
+              'AUDIO_BUS_EFFECT',where,'invalid spectrum size')
+    if kind=='AudioEffectCapture':
+        check(props['buffer_length']>0,'AUDIO_BUS_EFFECT',where,'invalid capture length')
     if 'db' in keys:
         check(type(props['db']) is int and 0<=props['db']<=3 and props['cutoff_hz']>=1,
               'AUDIO_BUS_EFFECT',where,'invalid filter stage count or cutoff')
@@ -329,6 +343,11 @@ def factory(path,spec,imp,q):
         return 'new '+imp(kind)+'('+q(config)+','+q(path)+',audioSource)'
     if kind=='AudioStreamPolyphonic':
         return 'new '+imp(kind)+'('+q(spec['polyphony'])+','+q(path)+','+q(spec['panning'])+')'
+    if kind=='AudioStreamPlaylist':
+        config={k:spec[k] for k in ('loop','shuffle','fade','panning')}
+        children=','.join('resources.load('+q(item['path'])+')' if item['path'] else 'null'
+                          for item in spec['streams'])
+        return 'new '+imp(kind)+'('+q(config)+',['+children+'],'+q(path)+',random,audioSource)'
     if kind in ('AudioStreamRandomizer','AudioStreamSynchronized'):
         key='weight' if kind=='AudioStreamRandomizer' else 'db'
         entries=[]

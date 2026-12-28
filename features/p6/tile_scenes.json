@@ -1,0 +1,21 @@
+{
+  "id": "tile_scenes",
+  "depends": ["tiles","resource_changed","transform_2d"],
+  "types": {
+    "TileSetScenesCollectionSource": {
+      "constructible": true,
+      "methods": "get_scene_tiles_count get_scene_tile_id has_scene_tile_id create_scene_tile set_scene_tile_id set_scene_tile_scene get_scene_tile_scene set_scene_tile_display_placeholder get_scene_tile_display_placeholder remove_scene_tile get_next_scene_tile_id"
+    }
+  },
+  "members": {
+    "TileSet.add_source": "tile_scenes",
+    "TileSet.remove_source": "tile_scenes",
+    "TileSet.set_source_id": "tile_scenes",
+    "TileSet.set_tile_size": "tile_scenes",
+    "TileSet.tile_size=": "tile_scenes"
+  },
+  "limits": [
+    "Scene alternatives use atlas coordinates (0, 0) and IDs 0..4095. Roots must be Node2D or Control. Editor placeholders do not suppress runtime instances.",
+    "Use one TileSet per source. Cell edits refresh scene instances at deferred update or update_internals()."
+  ]
+}

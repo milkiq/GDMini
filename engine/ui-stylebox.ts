@@ -1,58 +1,16 @@
-import {Resource} from './resource.js'
 import {watchDispose,type GDObject} from './object.js'
-import {Color,Vector2,type Rect2} from './value.js'
+import {Color} from './value.js'
 import type {ThemeHost} from './ui-theme.js'
+import {StyleBox,all,content,margin,paint,rgba,side,type FlatBox,type Quad,type Values} from './ui-stylebox-base.js'
+import {StyleBoxLine} from './ui-stylebox-line.js'
+export {StyleBox} from './ui-stylebox-base.js'
 
-type Quad=readonly [number,number,number,number]
-export type FlatBox={
-  margins:Quad
-  color?:Quad
-  radius?:number
-  smooth?:boolean
-  detail?:number
-  border?:number
-  widths?:Quad
-  corners?:Quad
-  expand?:Quad
-  edge?:Quad
-}
-type Values=[number,number,number,number]
+declare const GDMINI_UI_STYLEBOX_LINE:boolean
 type StyleSpec={
   content?:Quad;fill?:Quad;edge?:Quad;widths?:Quad;corners?:Quad;expand?:Quad
   center?:boolean;detail?:number;smooth?:boolean
 }
-const all=(n:number):Values=>[n,n,n,n]
-const rgba=(v:Color):Quad=>[v.r,v.g,v.b,v.a]
 const uniform=(v:Quad)=>v.every(n=>n===v[0])
-const side=(i:number)=>{if(!Number.isInteger(i)||i<0||i>3)throw RangeError('Expected a side or corner from 0 to 3');return i}
-const content=/* @__PURE__ */Symbol('style content')
-const margin=/* @__PURE__ */Symbol('default margin')
-export const paint=/* @__PURE__ */Symbol('style paint')
-
-export abstract class StyleBox extends Resource {
-  readonly [content]:Values
-  constructor(path='',spec:StyleSpec={}){
-    super(path)
-    this[content]=[...spec.content??all(-1)]
-  }
-  get content_margin_left(){return this[content][0]}
-  set content_margin_left(v:number){this.set_content_margin(0,v)}
-  get content_margin_top(){return this[content][1]}
-  set content_margin_top(v:number){this.set_content_margin(1,v)}
-  get content_margin_right(){return this[content][2]}
-  set content_margin_right(v:number){this.set_content_margin(2,v)}
-  get content_margin_bottom(){return this[content][3]}
-  set content_margin_bottom(v:number){this.set_content_margin(3,v)}
-  set_content_margin(i:number,v:number){this[content][side(i)]=Math.fround(v);this.emit_changed()}
-  get_content_margin(i:number){return this[content][side(i)]}
-  set_content_margin_all(v:number){this[content].fill(Math.fround(v));this.emit_changed()}
-  [margin](_i:number){return 0}
-  get_margin(i:number){const m=this.get_content_margin(i);return m<0?this[margin](i):m}
-  get_minimum_size(){return new Vector2(this.get_margin(0)+this.get_margin(2),this.get_margin(1)+this.get_margin(3))}
-  get_offset(){return new Vector2(this.get_margin(0),this.get_margin(1))}
-  test_mask(_point:Vector2,_rect:Rect2){return true}
-  [paint]():FlatBox{return {margins:[this.get_margin(0),this.get_margin(1),this.get_margin(2),this.get_margin(3)]}}
-}
 
 export class StyleBoxEmpty extends StyleBox {
   override duplicate(_deep=false){return new StyleBoxEmpty('',{content:this[content]})}
@@ -160,10 +118,15 @@ type Slot={local:StyleBox|null;inherited:StyleBox|null;fallback?:StyleBox}
 // Only allocate a default resource when a script actually asks for it.
 function builtin(kind:string,name:string):StyleBox|undefined{
   const gray=(v:number,a:number):Quad=>[v,v,v,a]
+  if((typeof GDMINI_UI_STYLEBOX_LINE==='undefined'||GDMINI_UI_STYLEBOX_LINE)&&
+      name==='separator'&&(kind==='HSeparator'||kind==='VSeparator'))
+    return new StyleBoxLine('',{color:gray(.5,1),vertical:kind==='VSeparator'})
+  if(name==='split_bar_background'&&['SplitContainer','HSplitContainer','VSplitContainer'].includes(kind))
+    return new StyleBoxEmpty()
   const flat=(fill:Quad,content:Quad=all(4),radius=3,detail=5,extra:StyleSpec={})=>
     new StyleBoxFlat('',{fill,content,corners:all(radius),detail,...extra})
   const focus=name==='focus'&&['Button','ColorPickerButton','CheckBox','CheckButton','OptionButton','MenuButton','Tree','LineEdit','TextEdit','Label',
-    'RichTextLabel','ItemList','ScrollContainer'].includes(kind)
+    'RichTextLabel','ItemList','ScrollContainer','LinkButton','FoldableContainer'].includes(kind)
     ||name==='scroll_focus'&&(kind==='HScrollBar'||kind==='VScrollBar')
     ||(kind==='ItemList'||kind==='Tree')&&(name==='cursor'||name==='cursor_unfocused')
   if(focus){
@@ -173,9 +136,11 @@ function builtin(kind:string,name:string):StyleBox|undefined{
   if(name==='panel'){
     if(kind==='Panel'||kind==='PanelContainer'||kind==='TabContainer')return flat(gray(.1,.6),all(0))
     if(kind==='ScrollContainer')return new StyleBoxEmpty()
-    if(kind==='ItemList')return flat(gray(.1,.6))
+    if(kind==='ItemList'||kind==='FoldableContainer')return flat(gray(.1,.6))
     if(kind==='Tree')return flat(gray(.1,.6),[4,4,4,5])
   }
+  if(kind==='FoldableContainer'&&['title_panel','title_hover_panel','title_collapsed_panel','title_collapsed_hover_panel'].includes(name))
+    return flat(gray(name.includes('hover')?.225:0,.6))
   if(name==='normal'&&(kind==='Label'||kind==='RichTextLabel'))
     return new StyleBoxEmpty('',{content:all(kind==='Label'?-1:0)})
   if(['normal','disabled','hover','pressed','hover_pressed'].includes(name)){
@@ -263,7 +228,7 @@ export class ThemeBoxes {
       if(box&&(slot.local||!inherited)){active.add(box);this.#watch(box)}
       // A script can store its own named style without altering a font,
       // scalar or other internal style field with a coincident name.
-      if(!/^(panel|normal|hover|pressed|hover_pressed|focus|disabled|read_only|background|fill|separator|slider|grabber(_area)?(_highlight|_pressed)?|scroll(_focus)?|tab_(selected|unselected|disabled|hovered)|cursor(_unfocused)?|selected(_focus)?|hovered(_selected(_focus)?)?|disabled_hovered)$/.test(name))continue
+      if(!/^(panel|normal|hover|pressed|hover_pressed|focus|disabled|read_only|background|fill|separator|slider|grabber(_area)?(_highlight|_pressed)?|scroll(_focus)?|tab_(selected|unselected|disabled|hovered)|cursor(_unfocused)?|selected(_focus)?|hovered(_selected(_focus)?)?|disabled_hovered|split_bar_background|title(_collapsed)?(_hover)?_panel|title_button_(normal|pressed|hover)|(up|down)_background(_hovered|_pressed|_disabled)?|field_and_buttons_separator|up_down_buttons_separator)$/.test(name))continue
       if(box)style[name]=box[paint]()
       else Reflect.deleteProperty(style,name)
     }

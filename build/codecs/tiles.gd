@@ -3,7 +3,7 @@ extends RefCounted
 # TileSet APIs and validated TileMapLayer decoder, never parse .tscn text.
 
 func accepts(v) -> bool:
-    return v is TileSet or v is TileMapPattern
+    return v is TileSet or v is TileMapPattern or v is TileSetScenesCollectionSource
 
 func pair(v):
     return [v.x, v.y]
@@ -149,6 +149,18 @@ func alternative(reader, data, id, spec, loc):
 
 func atlas(reader, owner, id, spec, loc):
     var source = owner.get_source(id)
+    if source is TileSetScenesCollectionSource:
+        var ref = encode(reader,source,loc)
+        if ref == null:
+            return
+        if not spec.dependencies.has(ref.path):
+            spec.dependencies.append(ref.path)
+        spec.sources.append({"id":id,"collection":ref.path})
+        for i in source.get_scene_tiles_count():
+            var tile = source.get_scene_tile_id(i)
+            if owner.has_alternative_level_tile_proxy(id,Vector2i.ZERO,tile) or owner.has_coords_level_tile_proxy(id,Vector2i.ZERO):
+                reader.problem(loc, "TileSet scene tile proxies")
+        return
     if not source is TileSetAtlasSource or source.get_script() != null or source.resource_local_to_scene:
         reader.problem(loc, "expected a shared TileSetAtlasSource")
         return
@@ -196,6 +208,21 @@ func encode(reader, v, loc):
         return ref
     if not path.contains("::"):
         reader.identity(path)
+    if v is TileSetScenesCollectionSource:
+        var pool = {"kind":"TileSetScenesCollectionSource","next":v.get_next_scene_tile_id(),"scenes":[],"dependencies":[]}
+        reader.catalog[path] = pool
+        for index in v.get_scene_tiles_count():
+            var id = v.get_scene_tile_id(index)
+            var scene = v.get_scene_tile_scene(id)
+            var key = null
+            if scene != null:
+                reader.read_scene(scene)
+                key = scene.resource_path
+                if not pool.dependencies.has(key):
+                    pool.dependencies.append(key)
+            pool.scenes.append({"id":id,"scene":key,"placeholder":v.get_scene_tile_display_placeholder(id)})
+        pool.dependencies.sort()
+        return ref
     if v is TileMapPattern:
         var cells = []
         for p in v.get_used_cells():

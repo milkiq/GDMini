@@ -10,6 +10,8 @@ const BUTTON_SLOTS = ["font", "font_size", "font_color", "font_pressed_color", "
 const SLIDER_SLOTS = ["slider", "grabber_area", "grabber_area_highlight", "center_grabber",
     "grabber_offset", "tick_offset"]
 const SCROLLBAR_SLOTS = ["scroll","scroll_focus","grabber","grabber_highlight","grabber_pressed"]
+const SPLIT_SLOTS = ["separation","minimum_grab_thickness","autohide","split_bar_background",
+    "touch_dragger_color","touch_dragger_hover_color","touch_dragger_pressed_color"]
 const TAB_SLOTS = ["font","font_size","font_selected_color","font_hovered_color","font_unselected_color",
     "font_disabled_color","font_outline_color","outline_size","tab_selected","tab_unselected",
     "tab_disabled","tab_hovered","h_separation","tab_separation","icon_max_width"]
@@ -69,6 +71,12 @@ const SUPPORTED = {
     "PanelContainer": ["panel"],
     "HBoxContainer": ["separation"],
     "GridContainer": ["h_separation","v_separation"],
+    "SplitContainer": SPLIT_SLOTS,
+    "HSplitContainer": SPLIT_SLOTS,
+    "VSplitContainer": SPLIT_SLOTS,
+    "FoldableContainer": ["font","font_size","font_color","hover_font_color","collapsed_font_color",
+        "font_outline_color","outline_size","h_separation","icon_max_width","panel","title_panel",
+        "title_hover_panel","title_collapsed_panel","title_collapsed_hover_panel","focus"],
     "FlowContainer": ["h_separation","v_separation"],
     "HFlowContainer": ["h_separation","v_separation"],
     "VFlowContainer": ["h_separation","v_separation"],
@@ -85,14 +93,42 @@ func _color(c):
     return [c.r, c.g, c.b, c.a]
 
 func _style_spec(reader,value,loc,report=true):
-    if not (value is StyleBoxFlat or value is StyleBoxEmpty) or value.get_script():
-        if report: reader.problem(loc,"expected a native StyleBoxEmpty or StyleBoxFlat")
+    if not (value is StyleBoxFlat or value is StyleBoxEmpty or value is StyleBoxLine or value is StyleBoxTexture) or value.get_script():
+        if report: reader.problem(loc,"expected a native flat, empty, line or texture style box")
         return {}
     var style={"content":[]}
     var spec={"kind":value.get_class(),"dependencies":[],"local":value.resource_local_to_scene,"style":style}
     for side in 4:
         style.content.append(value.get_content_margin(side))
     if value is StyleBoxEmpty:
+        return spec
+    if value is StyleBoxLine:
+        style.color=_color(value.color)
+        style.vertical=value.vertical
+        style.thickness=value.thickness
+        style.begin=value.grow_begin
+        style.end=value.grow_end
+        return spec
+    if value is StyleBoxTexture:
+        spec.texture=null
+        if value.texture!=null:
+            var texture=reader.value(value.texture,loc+".texture")
+            if texture==null or not texture.has("path"):
+                if report: reader.problem(loc,"expected a linked texture")
+                return {}
+            spec.texture=texture
+            spec.dependencies.append(texture.path)
+        var region=value.region_rect
+        style.region=[region.position.x,region.position.y,region.size.x,region.size.y]
+        style.center=value.draw_center
+        style.tint=_color(value.modulate_color)
+        style.horizontal=value.axis_stretch_horizontal
+        style.vertical=value.axis_stretch_vertical
+        style.slice=[]
+        style.expand=[]
+        for side in 4:
+            style.slice.append(value.get_texture_margin(side))
+            style.expand.append(value.get_expand_margin(side))
         return spec
     if value.skew != Vector2.ZERO or value.shadow_size != 0 or value.anti_aliasing_size != 1.0 or value.border_blend:
         if report: reader.problem(loc,"unsupported StyleBoxFlat shadow, skew, border blend or antialiasing width")
@@ -130,7 +166,7 @@ func _box(reader,item,value,loc,name,inherited):
     var result={"margins":[]}
     for side in 4:
         result.margins.append(value.get_margin(side))
-    if value is StyleBoxEmpty:
+    if value is StyleBoxEmpty or value is StyleBoxLine or value is StyleBoxTexture:
         return result
     var style=spec.style
     if style.widths.max()>0:
@@ -171,29 +207,6 @@ func _font(reader, value, loc):
         "disable_embedded_bitmaps":value.disable_embedded_bitmaps
     }}
 
-func _nine_patch(reader, item, value, loc):
-    if value.get_script() or value.resource_local_to_scene or value.texture == null:
-        reader.problem(loc,"expected a shared StyleBoxTexture with a texture")
-        return {}
-    if value.axis_stretch_horizontal != StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH or value.axis_stretch_vertical != StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH:
-        reader.problem(loc,"StyleBoxTexture requires stretched axes")
-        return {}
-    var texture = reader.value(value.texture,loc+".texture")
-    if texture == null:
-        return {}
-    var region = value.region_rect
-    if not region.has_area():
-        region = Rect2(Vector2.ZERO,value.texture.get_size())
-    var result = {"margins":[], "slice":[], "region":[region.position.x,region.position.y,region.size.x,region.size.y],
-        "center":value.draw_center, "tint":_color(value.modulate_color)}
-    for side in [SIDE_LEFT,SIDE_TOP,SIDE_RIGHT,SIDE_BOTTOM]:
-        if value.get_expand_margin(side) != 0.0:
-            reader.problem(loc,"expanded StyleBoxTexture")
-        result.margins.append(value.get_margin(side))
-        result.slice.append(value.get_texture_margin(side))
-    item.props.append(["gdmini_panel_texture",texture])
-    return result
-
 func _inherit(reader,item,kind,theme,loc):
     for key in SUPPORTED[kind]:
         var slot=RICH_NAMES.get(key,key) if kind=="RichTextLabel" else key
@@ -218,7 +231,8 @@ func _inherit(reader,item,kind,theme,loc):
                 "title_button_normal","title_button_pressed","title_button_hover","up_background",
                 "up_background_hovered","up_background_pressed","up_background_disabled","down_background",
                 "down_background_hovered","down_background_pressed","down_background_disabled",
-                "field_and_buttons_separator","up_down_buttons_separator"] or slot in SCROLLBAR_SLOTS:
+                "field_and_buttons_separator","up_down_buttons_separator","split_bar_background",
+                "title_panel","title_hover_panel","title_collapsed_panel","title_collapsed_hover_panel"] or slot in SCROLLBAR_SLOTS:
             group=Theme.DATA_TYPE_STYLEBOX
             category="styles"
         var setting
@@ -235,7 +249,7 @@ func _inherit(reader,item,kind,theme,loc):
             if not item.has("inheritedThemeSlots"):
                 item.inheritedThemeSlots=[]
             item.inheritedThemeSlots.append(slot)
-        elif category=="styles" and (setting is StyleBoxFlat or setting is StyleBoxEmpty) and not item.get("styleBoxes",{}).get(slot,{}).has("inherited"):
+        elif category=="styles" and setting is StyleBox and not item.get("styleBoxes",{}).get(slot,{}).has("inherited"):
             _box(reader,item,setting,loc+".theme/"+key,slot,true)
         # Keep the nearest inherited scalar even under an authored override.
         # remove_theme_*_override() must be able to reveal it later.
@@ -270,7 +284,7 @@ func finish_read(reader):
         for node in scene.nodes:
             if node.type not in ["Label","Button","RichTextLabel","ProgressBar","CheckBox","CheckButton","LineEdit",
                     "TabBar","TabContainer","OptionButton","ItemList","TextEdit","MenuButton","PopupMenu","Tree","LinkButton","SpinBox",
-                    "ColorPicker","ColorPickerButton"]:
+                    "ColorPicker","ColorPickerButton","FoldableContainer","AcceptDialog","ConfirmationDialog"]:
                 continue
             if not node.has("ui"):
                 node.ui = {}
@@ -285,7 +299,7 @@ func _theme_source(reader,value,loc):
     for group in [Theme.DATA_TYPE_FONT,Theme.DATA_TYPE_ICON,Theme.DATA_TYPE_SOUND]:
         for kind in value.get_theme_item_type_list(group):
             if not value.get_theme_item_list(group,kind).is_empty():
-                return {"problem":"runtime themes support colors, constants, font sizes and flat or empty styles"}
+                return {"problem":"runtime themes support colors, constants, font sizes and native style boxes"}
     var spec={"kind":"Theme","local":false,"dependencies":[],"entries":[],"variations":[],
         "scale":value.default_base_scale,"size":value.default_font_size}
     var boxes={}
@@ -310,7 +324,7 @@ func _theme_source(reader,value,loc):
     return {"path":value.resource_path,"spec":spec,"boxes":boxes}
 
 func accepts(value):
-    return value is Shortcut or value is ButtonGroup or value is StyleBoxFlat or value is StyleBoxEmpty or value is Theme or value is LabelSettings
+    return value is Shortcut or value is ButtonGroup or value is FoldableGroup or value is StyleBox or value is Theme or value is LabelSettings
 
 func _label_settings(reader,settings: LabelSettings,loc):
     var spec={"kind":"LabelSettings","dependencies":[],"local":settings.resource_local_to_scene}
@@ -339,6 +353,13 @@ func encode(reader,group,loc):
     if group.get_script()!=null or not path.begins_with("res://") or (not path.contains("::") and not path.ends_with(".tres")):
         reader.problem(loc,"expected a native project-local or embedded "+group.get_class())
         return null
+    if group is FoldableGroup:
+        if not reader.catalog.has(path):
+            if not path.contains("::"):
+                reader.identity(path)
+            reader.catalog[path]={"kind":"FoldableGroup","dependencies":[],"local":group.resource_local_to_scene,
+                "allow_folding_all":group.allow_folding_all}
+        return {"k":"FoldableGroup","path":path}
     if group is Shortcut:
         if not reader.catalog.has(path):
             var bindings=[]
@@ -399,7 +420,7 @@ func property(reader,item,key,value,loc,inherited=false):
             themes[loc]=value
             item.themeSource=_theme_source(reader,value,loc)
         return true
-    if item.type.is_empty() and (value is ButtonGroup or value is LabelSettings or value is Shortcut) and value.resource_local_to_scene:
+    if item.type.is_empty() and (value is ButtonGroup or value is FoldableGroup or value is LabelSettings or value is Shortcut) and value.resource_local_to_scene:
         var ref=encode(reader,value,loc+"."+key)
         if ref!=null:
             ref.override_scene=loc.trim_suffix("#"+item.path)
@@ -439,10 +460,7 @@ func property(reader,item,key,value,loc,inherited=false):
             else:
                 item.ui[name] = _color(value)
         "theme_override_styles":
-            if value is StyleBoxTexture and name == "panel" and kind in ["Panel","PanelContainer"]:
-                item.ui[name] = _nine_patch(reader,item,value,field)
-            else:
-                item.ui[name] = _box(reader,item,value,field,name,inherited)
+            item.ui[name] = _box(reader,item,value,field,name,inherited)
         _:
             reader.problem(field,"unsupported category")
     return true

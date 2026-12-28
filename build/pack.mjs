@@ -51,6 +51,7 @@ if(usesCompression)notices.push('build/Pako-MIT-Zlib.txt')
 if(plan.features.some(f=>['compression','compressed_file'].includes(f.id)))notices.push('build/FastLZ-MIT.txt')
 if(plan.features.some(f=>f.id==='noise'))notices.push('build/FastNoiseLite-MIT.txt')
 if(plan.features.some(f=>f.id==='color_ok_hsl'))notices.push('build/OkColor-MIT.txt')
+if(plan.features.some(f=>f.id==='joints2d'))notices.push('build/Chipmunk-MIT.txt')
 if(hasPhysics)notices.push(physics==='rapier'?'build/Rapier-Apache-2.0.txt':'build/Planck-MIT.txt')
 const embedded=path.join(work,'report/image-urls.json')
 const game=path.join(work,'report/generated.mjs')
@@ -59,6 +60,7 @@ const useRapier=physics==='rapier'&&hasPhysics
 const wasmFile='rapier_wasm2d_bg.wasm'
 // Keep object identity and the private lifetime symbols within one JS module.
 const moduleTypes=new Set(plan.package_manifest?['PackageManager','bootPackages','Vector2','InputEventScreenTouch']:[])
+if(plan.features.some(f=>f.id==='midi_input'))moduleTypes.add('InputEventMIDI')
 if(plan.features.some(f=>f.id==='event_actions'))
   for(const name of ['InputEventKey','InputEventAction','InputEventJoypadMotion','InputEventJoypadButton'])moduleTypes.add(name)
 if(plan.features.some(f=>f.id==='mouse_input')){
@@ -87,6 +89,7 @@ const spatialEntry=[
       'export {Vector2,Vector3,Vector4,Quaternion,Color} from "./dist/value.js"',
       'export {Basis,Transform3D,Plane,AABB} from "./dist/spatial/math.js"',
       ...(plan.features.some(f=>f.id==='projection')?['export {Projection} from "./dist/projection-math.js"']:[]),
+    ...(plan.features.some(f=>f.id==='midi_input')?['export {InputEventMIDI} from "./dist/ports.js"']:[]),
     'export {InputEventScreenTouch,InputEventScreenDrag} from "./dist/ports.js"'
   ]:[
     'import {bootSpatial} from "./hosts/spatial.mjs"',

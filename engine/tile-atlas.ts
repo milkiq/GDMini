@@ -7,6 +7,8 @@ import {TileDetails,type CustomLayer,type TileMetadata,type TileTerrain} from '.
 import type {TileMapPattern} from './tile-pattern.js'
 declare const GDMINI_TILE_ANIMATION:boolean
 declare const GDMINI_TILE_METADATA:boolean
+declare const GDMINI_TILE_SCENES:boolean
+const sourceOwner=/* @__PURE__ */Symbol('sourceOwner')
 
 // Only the low twelve bits address an alternative. Godot stores the three
 // cell transforms in the same field, independently of the tile's own flags.
@@ -30,7 +32,7 @@ type Atlas={
   id:number;margins:Pair;separation:Pair;region:Pair;padding:boolean
   tiles:readonly {coords:Pair;span:Pair;alternatives:readonly Alternative[];animation?:AnimationSpec;next?:number}[]
 }
-type SetSpec={size:Pair;clip:boolean;physics:readonly Pair[];priorities?:readonly number[];sources:readonly Atlas[];next?:number
+type SetSpec={size:Pair;clip:boolean;physics:readonly Pair[];priorities?:readonly number[];sources:readonly (Atlas|{id:number})[];next?:number
   layout?:number;axis?:number;custom?:readonly CustomLayer[];terrains?:readonly TileTerrain[]}
 type Entry={coords:Vector2i;span:Vector2i;ids:number[];variants:Map<number,TileData>;animation?:TileAnimation;next?:number}
 const white=new Color(1,1,1,1)
@@ -62,6 +64,7 @@ export class TileData extends DetailsBase {
 }
 
 export class TileSetSource extends Resource {
+  declare [sourceOwner]?:TileSet
   protected readonly entries=new Map<string,Entry>()
   protected readonly coords:Vector2i[]=[]
   get_tiles_count(){return this.coords.length}
@@ -203,20 +206,20 @@ export class TileSet extends Resource {
   readonly tile_shape=0
   readonly tile_layout:number
   readonly tile_offset_axis:number
-  readonly tile_size:Vector2i
+  #size:Vector2i
   readonly uv_clipping:boolean
-  readonly animated:boolean=false
+  animated=false
   readonly #ids:number[]=[]
-  readonly #sources=new Map<number,TileSetAtlasSource>()
+  readonly #sources=new Map<number,TileSetSource>()
   readonly #physics:readonly Pair[]
   readonly #priorities?:readonly number[]
   readonly #custom:readonly CustomLayer[]
   readonly #terrains:readonly TileTerrain[]
-  readonly #next?:number
-  readonly drawReach:number=0
-  constructor(spec?:SetSpec,textures:readonly Texture[]=[],path='',private readonly patterns:TileMapPattern[]=[]){
+  #next?:number
+  drawReach=0
+  constructor(spec?:SetSpec,textures:readonly (Texture|TileSetSource)[]=[],path='',private readonly patterns:TileMapPattern[]=[]){
     super(path)
-    this.tile_size=new Vector2i(...(spec?.size??[16,16] as const))
+    this.#size=new Vector2i(...(spec?.size??[16,16] as const))
     this.uv_clipping=spec?.clip??false
     this.tile_layout=spec?.layout??0
     this.tile_offset_axis=spec?.axis??0
@@ -227,12 +230,24 @@ export class TileSet extends Resource {
     this.#terrains=spec?.terrains??[]
     if(spec)for(const [i,source] of spec.sources.entries()){
       this.#ids.push(source.id)
-      const atlas=new TileSetAtlasSource(source,textures[i],this.uv_clipping,this.#custom)
+      const input=textures[i]
+      if((typeof GDMINI_TILE_SCENES==='undefined'||GDMINI_TILE_SCENES)&&input instanceof TileSetSource){
+        this.#sources.set(source.id,input)
+        this.#watch(input)
+        continue
+      }
+      const atlas=new TileSetAtlasSource(source as Atlas,input as Texture,this.uv_clipping,this.#custom)
       if(atlas.animated)this.animated=true
       this.#sources.set(source.id,atlas)
+      if(typeof GDMINI_TILE_SCENES==='undefined'||GDMINI_TILE_SCENES)this.#watch(atlas)
       this.drawReach=Math.max(this.drawReach,atlas.drawReach)
     }
   }
+  get tile_size(){return this.#size}
+  set tile_size(v:Vector2i){
+    if((typeof GDMINI_TILE_SCENES==='undefined'||GDMINI_TILE_SCENES)&&v.x>=1&&v.y>=1){this.#size=v;this.emit_changed()}
+  }
+  set_tile_size(v:Vector2i){this.tile_size=v}
   get_tile_size(){return this.tile_size}
   get_tile_shape(){return this.tile_shape}
   get_tile_layout(){return this.tile_layout}
@@ -248,6 +263,58 @@ export class TileSet extends Resource {
   get_source_id(i:number){return this.#ids[i]??-1}
   has_source(id:number){return this.#sources.has(id)}
   get_source(id:number){return this.#sources.get(id)??null}
+  #forward=()=>this.emit_changed()
+  #watch(source:TileSetSource){
+    if(typeof GDMINI_TILE_SCENES!=='undefined'&&!GDMINI_TILE_SCENES)return
+    const previous=source[sourceOwner]
+    if(previous&&previous!==this){
+      for(const [id,entry] of previous.#sources)if(entry===source)previous.remove_source(id)
+    }
+    source[sourceOwner]=this
+    source.changed.connect(this.#forward)
+  }
+  #reindex(){
+    if(typeof GDMINI_TILE_SCENES!=='undefined'&&!GDMINI_TILE_SCENES)return
+    this.#ids.sort((a,b)=>a-b)
+    this.#next??=0
+    while(this.#sources.has(this.#next))this.#next++
+    this.animated=false
+    this.drawReach=0
+    for(const source of this.#sources.values())if(source instanceof TileSetAtlasSource){
+      if(source.animated)this.animated=true
+      this.drawReach=Math.max(this.drawReach,source.drawReach)
+    }
+    this.emit_changed()
+  }
+  add_source(source:TileSetSource,id=-1){
+    if((typeof GDMINI_TILE_SCENES!=='undefined'&&!GDMINI_TILE_SCENES)||!source||source[sourceOwner]===this)return -1
+    if(id===-1)id=this.get_next_source_id()
+    if(!Number.isInteger(id)||id<0||id>32767||this.has_source(id))return -1
+    this.#watch(source)
+    this.#sources.set(id,source)
+    this.#ids.push(id)
+    this.#reindex()
+    return id
+  }
+  remove_source(id:number){
+    if(typeof GDMINI_TILE_SCENES!=='undefined'&&!GDMINI_TILE_SCENES)return
+    const source=this.#sources.get(id)
+    if(!source)return
+    source.changed.disconnect(this.#forward)
+    source[sourceOwner]=undefined
+    this.#sources.delete(id)
+    this.#ids.splice(this.#ids.indexOf(id),1)
+    this.#reindex()
+  }
+  set_source_id(id:number,next:number){
+    if((typeof GDMINI_TILE_SCENES!=='undefined'&&!GDMINI_TILE_SCENES)||!Number.isInteger(next)||next<0||next>32767||this.has_source(next))return
+    const source=this.#sources.get(id)
+    if(!source)return
+    this.#sources.delete(id)
+    this.#sources.set(next,source)
+    this.#ids[this.#ids.indexOf(id)]=next
+    this.#reindex()
+  }
   get_physics_layers_count(){return this.#physics.length}
   get_physics_layer_collision_layer(i:number){return this.#physics[i]?.[0]??0}
   get_physics_layer_collision_mask(i:number){return this.#physics[i]?.[1]??0}

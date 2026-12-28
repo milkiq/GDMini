@@ -3,8 +3,14 @@
 export type AudioOptions={offset:number;gain:number;pan:number;pitch:number;loop:boolean;loopOffset?:number;spatial?:boolean;
   synchronized?:boolean;server?:AudioBusMixer;route?:()=>readonly AudioStage[]|undefined;
   shelf?:{cutoff:number;db:number}}
-export type AudioStage={kind:'pan';pan:number}|
-  {kind:'lowpass'|'highpass'|'bandpass'|'notch'|'lowshelf'|'highshelf';cutoff:number;q:number;gain:number;stages:number}
+export type AudioFilterStage={kind:'lowpass'|'highpass'|'bandpass'|'notch'|'lowshelf'|'highshelf';
+  cutoff:number;q:number;gain:number;stages:number}
+export type AudioTap={kind:'capture'|'spectrum';feed(left:Float32Array,right:Float32Array):void;
+  window?:number;read?:()=>void}
+export type AudioReverbStage={kind:'reverb';wet:number;dry:number;
+  impulse(rate:number,channel:number,output:Float32Array):void}
+export type AudioStage={kind:'pan';pan:number}|AudioFilterStage|AudioTap|AudioReverbStage|
+  {kind:'level';gain:number}|{kind:'send';target:readonly AudioStage[]}
 export interface AudioBusMixer {
   readonly playback_speed_scale:number
   get_bus_index(name:string):number
@@ -37,6 +43,8 @@ export interface AudioMixSource {
   channels?(asset:string):AudioChannels|undefined
 }
 export interface AudioBackend extends AudioMixSource {
+  // Keep shared bus processors connected for silent capture and reverb tails.
+  busRoutes?(routes:readonly (readonly AudioStage[])[]):void
   // Monotonic seconds on the mixer clock. Pauses when the host is hidden
   // or its context is locked. Clockless hosts can supply deterministic dt.
   audioTime?():number

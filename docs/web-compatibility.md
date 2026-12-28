@@ -8,20 +8,24 @@ GDMini 把工程编译成 JavaScript，按实际使用情况选择渲染、音�
 
 | 需求 | 已覆盖的使用方式 | 进一步核对 |
 | --- | --- | --- |
-| 角色移动和关卡 | 角色、刚体、查询、单向平台、瓦片、A*、路径曲线和导航 | [2D 物理](physics2d.md) · [刚体](rigid2d.md) · [平台](platforms2d.md) · [TileMapLayer](tile_features.md) · [旧版 TileMap](tilemap.md) · [寻路](pathfinding2d.md) · [曲线](path_curves.md) · [几何](geometry2d.md) |
+| 角色移动和关卡 | 角色、刚体、查询、单向平台、瓦片、A*、路径曲线和导航 | [2D 物理](physics2d.md) · [关节](joints2d.md) · [刚体](rigid2d.md) · [平台](platforms2d.md) · [TileMapLayer](tile_features.md) · [旧版 TileMap](tilemap.md) · [场景瓦片](tile-scenes.md) · [寻路](pathfinding2d.md) · [曲线](path_curves.md) · [几何](geometry2d.md) |
 | 镜头、视差与显示范围 | 相机跟随、重复背景、跨节点变换、进入和离开屏幕时发信号或切换处理模式 | [相机](camera-follow.md) · [视差](parallax2d.md) · [远程变换](remote-transforms.md) · [2D 可见性](web-visibility.md) · [3D 可见性](spatial-visibility.md) |
 | 3D 场景 | 网格、灯光、雾、天空、材质、骨骼、粒子、空间查询和运动 | [3D 导出](spatial.md) · [关卡与 CSG](spatial-levels.md) · [3D 导航](spatial-navigation.md) · [3D 精灵](spatial-sprites.md) · [渲染](rendering3d.md) · [蒙皮](spatial-skin.md) · [粒子](spatial-particles.md) · [物理](physics3d.md) |
-| 界面与图片 | 容器、主题、按钮、菜单、文本、图片读写、纹理、2D 灯光与阴影 | [控件](ui2d.md) · [颜色选择器](web-color-picker.md) · [画布通知与平铺](web-canvas-items.md) · [富文本](rich-text.md) · [本地化](localization.md) · [图像](images2d.md) · [画布效果](canvas-effects.md) |
-| 动画和声音 | 运行时编辑动画、分段播放、轨道混合、补间、音频总线 | [补间](tweens.md) · [2D 动画](animation-2d.md) · [3D 动画](spatial-animation.md) · [音频](audio2d.md) |
+| 界面与图片 | 容器、主题、按钮、菜单、文本、图片读写、纹理、2D 灯光与阴影 | [控件](ui2d.md) · [颜色选择器](web-color-picker.md) · [画布通知与平铺](web-canvas-items.md) · [富文本](rich-text.md) · [本地化](localization.md) · [图像](images2d.md) · [2D 网格与实例](mesh2d.md) · [画布效果](canvas-effects.md) |
+| 动画和声音 | 运行时编辑动画、分段播放、轨道混合、补间、音频总线 | [补间](tweens.md) · [2D 动画](animation-2d.md) · [2D 骨架](skeleton2d.md) · [3D 动画](spatial-animation.md) · [音频](audio2d.md) |
 | 分关卡下载 | 静态依赖、显式资源集、异步加载、释放和切场景 | [分包与资源边界](packages.md) |
-| 游戏脚本与宿主 | 容器、节点、信号、时钟、输入、设置、存档和网络 | [空间值](spatial-values.md) · [输入](web-input.md) · [传感器](input-sensors.md) · [目录和临时文件](directories.md) · [压缩与 ZIP](compression.md) · [RPC 和同步](web-rpc.md) |
+| 游戏脚本与宿主 | 容器、节点、信号、时钟、输入、设置、存档和网络 | [资源与状态查询](web-introspection.md) · [空间值](spatial-values.md) · [输入](web-input.md) · [传感器](input-sensors.md) · [目录和临时文件](directories.md) · [压缩与 ZIP](compression.md) · [RPC 和同步](web-rpc.md) |
 
 ## 本轮变更概览
 
-相对 `6f47d0f`，2D 编译器注册的名称从 **6,121 项增至 7,353 项**，增加了 979 个类方法、201 个属性、50 个信号和 2 个内建类型方法。清单按名称去重。3D 独立统计，可进入编译流程的有 73 类场景节点、116 个其他原生类型和 17 个单例。具体方法和限制见 [ClassDB 对照清单](web-api.md) 和各分项文档。
+相对 `6f47d0f`，2D 编译器注册的名称从 **6,121 项增至 8,095 项**，增加了 1,488 个类方法、422 个属性、62 个信号和 2 个内建类型方法。清单按名称去重。3D 独立统计，可进入编译流程的有 73 类场景节点、122 个其他原生类型和 20 个单例。具体方法和限制见 [ClassDB 对照清单](web-api.md) 和各分项文档。
 
-- **界面、输入和语言**支持焦点范围、按钮快捷键、弹出菜单、树控件、颜色选择器、`LinkButton`、`SpinBox` 和动态语言包。脚本可构造和投递平移及缩放手势。传感器可由宿主或脚本提供，支持范围和单位需按平台核对。
-- **2D 关卡和动画**增加多层 TileMap、动态导航区域、跨岛连接与障碍、视差重复、相机跟随、状态机、混合空间及播放中的动画图编辑。
+抽查 301 个常用类，290 个已有登记，11 个仍整类缺失。整类缺失项包括 `BackBufferCopy`、`VideoStreamPlayer`、`VideoStreamTheora`、`TextServer`、`FontVariation`、`SystemFont`、`GraphEdit`、`FileDialog`、`ResourceFormatLoader`、`JavaScriptBridge` 和 `JavaScriptObject`。已登记类仍有未覆盖的方法或参数组合。不能用类登记比例估计工程通过率。
+
+- **界面、输入和语言**支持焦点范围、快捷键、菜单、树控件、颜色选择器、分割与折叠容器、嵌入式确认框和九宫格样式。语言包可分域，支持伪本地化和数字转换。平移、缩放手势和 MIDI 可由脚本投递。浏览器的 MIDI 设备与传感器需要宿主支持。
+- **2D 关卡和动画**增加多层 TileMap、场景瓦片、导航几何数据、动态区域、跨岛连接、障碍、物理关节、骨骼蒙皮、两代视差节点、相机跟随和播放中的动画图编辑。
+- **绘制与音频**覆盖单网格与多实例、动态纹理、占位纹理、离线解码的便携压缩纹理、播放列表、2D 监听器、混响、总线采集与频谱分析。
+- **脚本查询**可读取已链接资源的持久 UID、打包场景原始布局和受支持类型的 ClassDB 信息。性能监视器可读帧率、节点数等指标并注册自定义回调。
 - **3D 场景**新增动画精灵、网格地图导航、跨岛连接、地面代理避障、运行时 CSG 修改与静态网格碰撞。2D 和 3D 都可以远程同步节点变换、监听进出屏幕事件。
 - **存档和联网**支持按名称预载资源、多存档路径、嵌套脚本资源、共享引用和虚拟临时文件。WebSocket 客户端可以与原版服务端互调 RPC，生成远端节点并同步属性。小游戏需按目标平台复核网络权限、后台行为和存储配额。
 
@@ -32,7 +36,7 @@ GDMini 把工程编译成 JavaScript，按实际使用情况选择渲染、音�
 - **脚本与资源**。可读取已链接脚本的基类、全局名、方法和信号信息。`duplicate_deep` 支持三种子资源模式。同一次深复制中，多次引用同一脚本资源会指向同一份副本。脚本的存储字段参与复制，普通运行时计数器重新初始化。导出产物没有运行时 GDScript 编译器。
 - **信号与方法**。可用 `has_signal`、`get_signal_list` 和 `get_method_argument_count` 查询声明。参数数量包含可省略的参数，未知方法返回 0。信号描述的 `args` 可以直接遍历，返回的字典可独立修改。运行时可以用 `add_user_signal` 和 `remove_user_signal` 注册、移除实例信号。移除时释放全部引用计数连接。2D 编译器把计算得到的信号名称限制在用户信号表中，原生与脚本信号的连接和发射需使用已链接的名字。参见[双链路样例](../tests/web_object_info.py)。
 - **属性路径**。`get_node("Player:position:x")` 只查找 Player 节点。此处子路径写在字面量中，2D 导出时传入的动态节点路径仍需省略冒号后的部分。读写分量可用 `player.get_indexed("position:x")` 和 `player.set_indexed("modulate:r8", 128)`。可访问范围为登记的原生属性、脚本字段、字典键及支持的值类型分量。路径不会执行方法或读取宿主对象。
-- **资源查询**。`ResourceLoader.list_directory`、`get_resource_type`、`get_dependencies` 查询的是已链接资源。依赖字符串由原版加载器提供，可含 UID。`get_cached_ref` 区分缓存对象与尚未加载的条目。项目中的其他文件不会因目录扫描自动进入包内。
+- **资源查询**。`ResourceLoader.list_directory`、`get_resource_type`、`get_dependencies` 查询的是已链接资源。依赖字符串由原版加载器提供，可含 UID。`get_cached_ref` 区分缓存对象与尚未加载的条目。项目中的其他文件不会因目录扫描自动进入包内。持久 UID、场景属性与类信息的打包规则见[资源、场景和运行状态](web-introspection.md)。
 - **画布与视口**。2D 画布可通过 32 位可见层和视口遮罩控制绘制，位号从 0 开始。遮罩不会更改节点的可见标志。输入换算使用视口坐标，屏幕变换包含宿主缩放和留边。
 - **节点与生命周期**。支持节点路径、内部子节点、组调用、延迟与逆序通知、场景树信号、`replace_by`、暂停、时间缩放、帧计时和定时器。组调用只能访问已链接的脚本成员。`quit` 会请求宿主结束游戏循环，浏览器标签页或小游戏容器由平台控制。
 - **输入与时钟**。InputMap 支持运行时动作映射、死区与模拟量。鼠标、触控、键盘及手柄事件由宿主投递。手柄识别、震动、剪贴板和后台回调取决于平台。Time 提供日期、Unix 时间和单调计时，Engine 提供帧计数、暂停相关时间控制与运行时信息。

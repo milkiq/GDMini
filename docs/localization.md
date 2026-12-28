@@ -47,10 +47,31 @@ func remove_language():
 - 2D 导出预先收集已配置的译文及各个复数形式，交给 Godot 生成字体图集。默认可在缺字时使用宿主字体。若项目用 `gdmini/ui_text` 启用严格词表，所有语言都需要字体覆盖，缺字会触发 `FONT_GLYPH`。项目自带字体应包含目标语种所需字形。
 - 3D 配置下的画布标签、按钮和三维标签使用相同的语言服务与宿主字体。
 
+## 翻译域和本地化检查
+
+可以让一个子树使用独立的语言包。下例把菜单固定为法语，主游戏继续使用当前语言。节点默认继承父级翻译域，调用 `set_translation_domain(&"")` 可明确选择主域，调用 `set_translation_domain_inherited()` 可重新跟随父级。
+
+```gdscript
+func install_menu_language():
+    var book := Translation.new()
+    book.locale = "fr"
+    book.add_message("PLAY", "Jouer")
+    var menu := TranslationServer.get_or_add_domain(&"menu")
+    menu.add_translation(book)
+    menu.set_locale_override("fr")
+    $Menu.set_translation_domain(&"menu")
+    print($Menu.tr("PLAY"))
+```
+
+`TranslationDomain.new()` 可以创建不注册到服务器的独立域。已注册的域可查询、移除，按域设置启用状态、区域覆盖和伪本地化。移除域后，脚本先前保存的引用仍然有效。
+
+- `pseudolocalize` 可加前后缀、重音、双元音、填充、替换字符和模拟双向文本。可跳过 `%s`、`%d` 等占位符。单侧填充上限为 1,048,576 个字符。模拟双向文本只插入方向控制字符。
+- `TranslationServer` 的语言、文字和地区列表及名称来自锁定的 Godot 4.8 数据。可用 `format_number`、`parse_number`、`get_percent_sign` 转换本地数字和百分号。名称表与数字表分别按需打包。更新上游版本时可用 [生成脚本](../scripts/generate_locale_tables.py) 和该版本的 `locales.h` 重新校验。
+
 ## 边界与排查
 
 - 压缩 CSV 导出的资源不保留原键。请让 CSV 和对应导入设置一同进入项目。导出器从 CSV 恢复键名，再从 Godot 已导入的资源读取译文。缺少源键时报告 `TRANSLATION_CATALOG`。
-- 支持常见语言、文字和区域代码。暂不处理自定义翻译域、伪本地化、完整的地区变体和双向文字排版。图片、音频等按语种切换的资源映射会报告 `TRANSLATION_REMAP`。
+- 支持常见语言、文字和区域代码。尚未实现所有地区变体和完整双向文字排版。图片、音频等按语种切换的资源映射会报告 `TRANSLATION_REMAP`。
 - 复数规则支持基于 `n` 的整数运算、比较、逻辑运算和条件表达式。导入时无法解析的表达式会报告 `TRANSLATION_PLURAL`。运行时设置的重载规则解析失败会回退到语言默认值，未知语言采用英语规则。
 
 ## 验证
@@ -61,4 +82,6 @@ func remove_language():
 node --test tests/web-locale.test.mjs
 python -B -X utf8 tests/web_locale.py
 python -B -X utf8 tests/web_translations.py
+python -B -X utf8 tests/web_domains.py
+python -B -X utf8 tests/web_locale_names.py
 ```

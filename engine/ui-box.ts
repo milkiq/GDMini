@@ -1,14 +1,16 @@
 import {Color,Vector2} from './value.js'
 import {compose} from './affine.js'
 import type {Affine,DrawCommand} from './ports.js'
-import {paint,type FlatBox,type StyleBox} from './ui-stylebox.js'
-export type {FlatBox,StyleBox} from './ui-stylebox.js'
+import {paint,type FlatBox,type StyleBox} from './ui-stylebox-base.js'
+import {drawNinePatch} from './ui-nine-patch.js'
+export type {FlatBox,StyleBox} from './ui-stylebox-base.js'
 
+declare const GDMINI_UI_STYLEBOX_LINE:boolean
+declare const GDMINI_UI_STYLEBOX_TEXTURE:boolean
 // Share the Control painter with CanvasItem without depending on Control.
 // The drawing list records geometry and colours at the time of the call.
-export function drawStyleBox(out:DrawCommand[],matrix:Affine,size:Vector2,style:StyleBox){
-  const box=style[paint]()
-  if(box.color||box.edge)drawBox(out,matrix,size,box)
+export function drawStyleBox(out:DrawCommand[],matrix:Affine,size:Vector2,style:StyleBox,origin:Vector2){
+  drawBox(out,matrix,size,style[paint](),origin)
 }
 
 // The stock rounded rectangle uses a polygonal arc with two concentric
@@ -98,8 +100,24 @@ function drawSides(box:FlatBox,w:number,h:number,fill:Color,paint:BoxPaint){
 }
 
 // Non-overlapping strips keep translucent boxes single blended.
-export function drawBox(out:DrawCommand[],m:Affine,size:Vector2,box:FlatBox){
+export function drawBox(out:DrawCommand[],m:Affine,size:Vector2,box:FlatBox,origin?:Vector2){
   let {x:w,y:h}=size
+  if((typeof GDMINI_UI_STYLEBOX_LINE==='undefined'||GDMINI_UI_STYLEBOX_LINE)&&box.line){
+    // StyleBoxLine converts the local rectangle to integer coordinates
+    // before applying its along-axis extensions. A transform stays fractional.
+    const {vertical,thickness,begin,end}=box.line
+    const x=origin?.x??0,y=origin?.y??0
+    const left=Math.trunc(Math.trunc(x)-(vertical?0:begin))-x
+    const top=Math.trunc(Math.trunc(y)-(vertical?begin:0))-y
+    const span=Math.trunc(Math.trunc(vertical?h:w)+Math.fround(begin+end))
+    if(thickness>0&&span>0&&box.color?.[3])out.push({kind:'rect',color:new Color(...box.color),
+      transform:compose(m,[1,0,0,1,left,top]),size:vertical?new Vector2(thickness,span):new Vector2(span,thickness)})
+    return
+  }
+  if((typeof GDMINI_UI_STYLEBOX_TEXTURE==='undefined'||GDMINI_UI_STYLEBOX_TEXTURE)&&box.patch){
+    drawNinePatch(out,m,size,box.patch.texture,box.patch,box.expand)
+    return
+  }
   const color=new Color(...(box.color??[0,0,0,0]))
   if(typeof GDMINI_UI_ASYMMETRIC==='undefined'||GDMINI_UI_ASYMMETRIC){
     if(box.expand){

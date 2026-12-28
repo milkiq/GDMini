@@ -192,12 +192,12 @@ def expected_frame():
     return bytes(data)
 
 
-def observe(work,project,window):
+def observe(work,project,window,driver_source=DRIVER):
     src,user=work/'native',work/'profile'
     stage(project,src)
     invoke(STOCK,src,user,['--editor','--import'])
     driver=work/'driver.gd'
-    driver.write_text(DRIVER,'utf8')
+    driver.write_text(driver_source,'utf8')
     args=['--script',str(driver),'--fixed-fps','60','--quit-after','20']
     if window:
         cmd=[STOCK,'--path',src,'--position','-12000,-12000','--resolution','320x180',
@@ -213,13 +213,13 @@ def observe(work,project,window):
     return json.loads((src/'.godot/probe.json').read_text('utf8'))
 
 
-def check_frame(name,frame,expected):
+def check_frame(name,frame,expected,kind='Parallax2D'):
     assert len(frame)==len(expected),(name,len(frame))
     if frame!=expected:
         first=next(i for i,c in enumerate(frame) if c!=expected[i])//4
         span=slice(4*first,4*first+4)
         raise AssertionError((name,first%320,first//320,frame[span].hex(),expected[span].hex()))
-    print('PASS',name,'320x180 Parallax2D pixels')
+    print('PASS',name,'320x180',kind,'pixels')
 
 
 def fixture(work):
@@ -269,6 +269,7 @@ def run(work,args):
         used=json.loads((dest/'report/modules.json').read_text('utf8'))
         assert (modules&used.keys())==(modules if name=='module' else set()),used.keys()
         assert 'dist/camera-follow.js' not in used
+        assert not {'dist/legacy-parallax.js','dist/mesh-2d.js','dist/multimesh-2d.js'} & used.keys()
     compare(replay(work/'module/payload/game.mjs',REPLAY),expected,tolerance=1e-4)
     print('PASS Parallax2D scene, copy, camera, repetition, limits, autoscroll and feature stripping')
     if args.chrome:

@@ -14,6 +14,12 @@ _NATIVE={
                 'position_smoothing_speed rotation_smoothing_enabled rotation_smoothing_speed '
                 'drag_horizontal_enabled drag_vertical_enabled drag_horizontal_offset drag_vertical_offset '
                 'drag_left_margin drag_top_margin drag_right_margin drag_bottom_margin editor_draw_limits'),
+    'CanvasLayer':'layer visible offset rotation scale follow_viewport_enabled follow_viewport_scale',
+    'ParallaxBackground':('scroll_offset scroll_base_offset scroll_base_scale scroll_limit_begin '
+                          'scroll_limit_end scroll_ignore_camera_zoom'),
+    'ParallaxLayer':'motion_scale motion_offset motion_mirroring',
+    'MeshInstance2D':'mesh texture',
+    'MultiMeshInstance2D':'multimesh texture',
     'Parallax2D':('scroll_scale scroll_offset repeat_size autoscroll repeat_times limit_begin limit_end '
                   'follow_viewport ignore_camera_scroll screen_offset'),
     'TouchScreenButton':'texture_normal texture_pressed bitmask shape shape_centered shape_visible passby_press action visibility_mode',
@@ -72,6 +78,12 @@ _NATIVE={
     'BoxContainer':'alignment reverse_sort',
     'GridContainer':'columns',
     'CenterContainer':'use_top_left',
+    'SplitContainer':('split_offsets collapsed dragging_enabled dragger_visibility vertical touch_dragger_enabled '
+                      'drag_nested_intersections drag_area_margin_begin drag_area_margin_end drag_area_offset'),
+    'HSplitContainer':'','VSplitContainer':'',
+    'FoldableContainer':('folded title title_alignment title_position title_text_overrun_behavior '
+                         'foldable_group title_text_direction language'),
+    'ReferenceRect':'border_color border_width editor_only',
     'AspectRatioContainer':'ratio stretch_mode alignment_horizontal alignment_vertical',
     'FlowContainer':'alignment last_wrap_alignment vertical reverse_fill',
     'HFlowContainer':'','VFlowContainer':'','HSeparator':'','VSeparator':'',

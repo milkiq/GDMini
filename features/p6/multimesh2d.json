@@ -1,0 +1,18 @@
+{
+  "id":"multimesh2d",
+  "depends":["mesh2d"],
+  "types":{
+    "MultiMeshInstance2D":{
+      "constructible":true,
+      "properties":"multimesh texture",
+      "methods":"set_multimesh get_multimesh set_texture get_texture",
+      "signals":"texture_changed"
+    },
+    "MultiMesh":{
+      "constructible":true,
+      "properties":"transform_format use_colors use_custom_data instance_count visible_instance_count mesh buffer",
+      "methods":"set_mesh get_mesh set_use_colors is_using_colors set_use_custom_data is_using_custom_data set_transform_format get_transform_format set_instance_count get_instance_count set_visible_instance_count get_visible_instance_count set_instance_transform_2d get_instance_transform_2d set_instance_color get_instance_color set_instance_custom_data get_instance_custom_data get_buffer set_buffer get_aabb"
+    }
+  },
+  "limits":["2D instance transforms and optional half-precision colors/custom data. No instance interpolation, 3D transforms or INSTANCE_CUSTOM shader access."]
+}

@@ -1,0 +1,9 @@
+{
+  "id":"resource_uid",
+  "depends":["resources"],
+  "types":{
+    "ResourceUID":{"abstract":true,"methods":"id_to_text text_to_id has_id get_id_path","statics":"uid_to_path path_to_uid ensure_path"}
+  },
+  "members":{"ResourceLoader.get_resource_uid":"resource_uid"},
+  "limits":["Read-only persistent UIDs of linked resources. Wide numeric IDs require a host with BigInt. Text path conversions need no BigInt."]
+}

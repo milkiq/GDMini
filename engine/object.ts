@@ -29,6 +29,7 @@ type Listener = (...args:any[])=>void
 declare const GDMINI_SCRIPT_CLASSES:boolean
 declare const GDMINI_SCRIPT_SERVICES:boolean
 declare const GDMINI_TRANSLATION:boolean
+declare const GDMINI_TRANSLATION_DOMAINS:boolean
 declare const GDMINI_NODE_DUPLICATE:boolean
 declare const GDMINI_SIGNAL_INFO:boolean
 declare const GDMINI_CALLABLE_INFO:boolean
@@ -124,20 +125,34 @@ const ScriptBase=(typeof GDMINI_SCRIPT_CLASSES==='undefined'||GDMINI_SCRIPT_CLAS
   ScriptObject:CoreObject) as typeof ScriptObject
 export const translator=/* @__PURE__ */Symbol('translator')
 export interface TranslationSource {
+  get_or_add_domain?(name:string):TranslationSource
   translate(message:string,context?:string):string
   translate_plural(message:string,plural:string,n:number,context?:string):string
   onChanged?:()=>void
 }
-class LocalizedObject extends ScriptBase {
+class DomainObject extends ScriptBase {
+  #domainName=''
+  set_translation_domain(name:string){this.#domainName=name}
+  get_translation_domain():string{return this.#domainName}
+}
+const DomainBase=(typeof GDMINI_TRANSLATION_DOMAINS==='undefined'||GDMINI_TRANSLATION_DOMAINS?
+  DomainObject:ScriptBase) as typeof DomainObject
+class LocalizedObject extends DomainBase {
   declare [translator]?:TranslationSource
   #enabled=true
   set_message_translation(enabled:boolean){this.#enabled=enabled}
   can_translate_messages(){return this.#enabled}
   tr(message:string,context='',service=this[translator]){
-    return this.#enabled&&service?service.translate(message,context):message
+    if(!this.#enabled||!service)return message
+    if(typeof GDMINI_TRANSLATION_DOMAINS==='undefined'||GDMINI_TRANSLATION_DOMAINS)
+      service=service.get_or_add_domain?.(this.get_translation_domain())??service
+    return service.translate(message,context)
   }
   tr_n(message:string,plural:string,n:number,context='',service=this[translator]){
-    return this.#enabled&&service?service.translate_plural(message,plural,n,context):n===1?message:plural
+    if(!this.#enabled||!service)return n===1?message:plural
+    if(typeof GDMINI_TRANSLATION_DOMAINS==='undefined'||GDMINI_TRANSLATION_DOMAINS)
+      service=service.get_or_add_domain?.(this.get_translation_domain())??service
+    return service.translate_plural(message,plural,n,context)
   }
 }
 const LocaleBase=(typeof GDMINI_TRANSLATION==='undefined'||GDMINI_TRANSLATION?LocalizedObject:ScriptBase) as typeof LocalizedObject

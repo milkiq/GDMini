@@ -1,0 +1,10 @@
+{
+  "id":"audio_spectrum",
+  "depends":["audio_effect_instances"],
+  "types":{
+    "AudioEffectSpectrumAnalyzer":{"constructible":true,"properties":"buffer_length fft_size",
+      "methods":"set_buffer_length get_buffer_length set_fft_size get_fft_size"},
+    "AudioEffectSpectrumAnalyzerInstance":{"abstract":true,"methods":"get_magnitude_for_frequency_range"}
+  },
+  "limits":["Latest complete stereo Hann window from Web Audio processor callbacks or time-domain analyzer snapshots."]
+}

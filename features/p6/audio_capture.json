@@ -1,0 +1,9 @@
+{
+  "id":"audio_capture",
+  "depends":["audio_effect_instances"],
+  "types":{
+    "AudioEffectCapture":{"constructible":true,"properties":"buffer_length",
+      "methods":"can_get_buffer get_buffer clear_buffer set_buffer_length get_buffer_length get_frames_available get_discarded_frames get_buffer_length_frames get_pushed_frames"}
+  },
+  "limits":["Stereo bus PCM requires continuous Web Audio processor callbacks. This is not a microphone source."]
+}

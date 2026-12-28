@@ -40,14 +40,23 @@ func _ready():
 * `repeat_times` 最小为 1。每个启用的轴会绘制原件和指定数量的副本。取值 1 时偏移为 0、1 个周期，取值 2 时偏移为 −1、0、1 个周期。双轴按先行后列的顺序排列。缩放和旋转使用视差层的坐标轴。
 * 子树继承最近的有效重复设置。普通 Node、画布边界、子视口和 `top_level` 会中断继承。重复只作用于绘制。脚本、输入目标、碰撞体和节点本身保持一份。
 * `Control.clip_contents` 先合并重复区域的包围盒，再与父级剪裁区相交。普通绘制命令会估算可见副本范围。含顶点着色器位移的命令保留全部候选副本，过大的重复次数可能造成高内存开销。
-* 暂不支持把重复项本身作为 `clip_children` 遮罩。能从场景里判定时，导出器报告 `MASK_PARALLAX`。运行中动态引入这种组合也会报错。旧版 `ParallaxBackground` 与 `ParallaxLayer` 未接入。
+* 暂不支持把重复项本身作为 `clip_children` 遮罩。能从场景里判定时，导出器报告 `MASK_PARALLAX`。运行中动态引入这种组合也会报错。
+
+## 旧场景的 ParallaxBackground 和 ParallaxLayer
+
+这两个节点也可以从场景读取或由脚本创建。背景是独立的 `CanvasLayer`，默认层号为 −100。把 `ParallaxLayer` 直接放在背景下面。它在进入树时记录初始位置和缩放，离开时恢复，其他类型的直接子节点不会收到视差运动。
+
+背景根据同一视口的相机变换更新 `scroll_offset`。先逐轴乘 `scroll_base_scale`、加 `scroll_base_offset`，再以视口尺寸应用 `scroll_limit_begin` 和 `scroll_limit_end`。图层按 `motion_scale` 调整位移，再叠加 `motion_offset` 和初始位置。相机两个轴缩放不同的时候取其平均值。开启 `scroll_ignore_camera_zoom` 后，下一次背景更新会以相机锚点校正位移，并保留图层原缩放。
+
+`motion_mirroring` 为每个正值轴绘制一个额外副本。镜像间隔先乘图层初始缩放，再经当前绘制变换。图层自身的位置回绕则使用镜像值和相机缩放。不要把它等同于新节点的 `repeat_size`。两种视差公用绘制和视口通知，未使用的节点实现会被裁剪。
 
 ## 验证
 
-在完成引擎编译后运行以下命令。第二条对照原版状态与生成的游戏模块。最后一条还会检查 Godot Compatibility、Canvas2D 和 WebGL2 的完整 320×180 画面。
+在完成引擎编译后运行以下命令。第二条对照原版状态与生成的游戏模块。后两条还会检查 Godot Compatibility、Canvas2D 和 WebGL2 的完整 320×180 画面。
 
 ```powershell
 node --test tests/parallax.test.mjs
 python -B -X utf8 tests/web_parallax.py
 python -B -X utf8 tests/web_parallax.py --chrome --native-window
+python -B -X utf8 tests/web_legacy_parallax.py --chrome --native-window
 ```

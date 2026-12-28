@@ -77,6 +77,10 @@ export const heldCamera=/* @__PURE__ */Symbol('heldCamera')
 declare const GDMINI_CAMERA_VIEWPORT:boolean
 export type ViewProjection={viewMatrix():Affine;force_update_scroll():void;flushTransforms?():void;[heldCamera]?():ViewProjection|null}
 export class Viewport2D {
+  declare audioListener2D?:{readonly global_position:Vector2;readonly global_rotation:number;current:boolean
+    make_current():void;clear_current():void;is_current():boolean}
+  declare audioListener2DEnabled?:boolean
+  declare audioSubViews?:Set<Viewport2D>
   canvasCullMask=0xffffffff
   declare defaultTextureRepeat?:number
   windowEvent?:(event:WindowEvent)=>void
@@ -141,6 +145,13 @@ export class Viewport2D {
   guiInput?: (event:PointerEvent2D)=>boolean|void
   declare guiGesture?: (event:InputEventGesture)=>boolean|void
   guiPopup?:{input(event:PointerEvent2D):boolean;key?(event:InputEventKey):boolean;draw(out:DrawCommand[]):void;close():void}
+  // Embedded child windows have their own GUI router and input coordinates.
+  // Unlike a menu, a modal window intercepts events before parent _input().
+  declare guiDialogs?:{
+    exclusive:boolean
+    guiDialogInput(event:GameInputEvent):boolean
+    guiDialogDraw(out:DrawCommand[],paint:(owner:object,view:Viewport2D)=>DrawCommand[]):void
+  }[]
   guiKey?: (event:InputEventKey)=>boolean|void
   guiOwner?:()=>object|null
   guiRelease?:(candidate?:object)=>void

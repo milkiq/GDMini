@@ -4,6 +4,8 @@ import {AudioEffectRack,type AudioEffect,type EffectConfig,type EffectSlot,type 
 import type {AudioBackend,AudioBusMixer,AudioMixSource} from './audio-port.js'
 
 declare const GDMINI_AUDIO_EFFECTS:boolean
+declare const GDMINI_AUDIO_BUS_DSP:boolean
+declare const GDMINI_AUDIO_EFFECT_INSTANCES:boolean
 
 export function db_to_linear(db:number){return Math.exp(db*Math.LN10/20)}
 export function linear_to_db(linear:number){return Math.log(linear)*(20/Math.LN10)}
@@ -93,12 +95,18 @@ export class AudioServer extends GDObject implements AudioBusMixer,AudioMixSourc
       for(let j=i;!active.has(j);j=routes[j])active.add(j)
     }
     this.#gains.length=buses.length
-    this._rack?.watch(buses)
+    this._rack?.watch(buses,this.get_mix_rate())
     for(let i=0;i<buses.length;i++){
       const bus=buses[i]
       const silent=active.size?!active.has(i):bus.mute
-      const effects=this._rack?.apply(i,routes[i],bus.bypass?[]:bus.effects)??1
-      this.#gains[i]=silent?0:effects*db_to_linear(bus.db)*(i?this.#gains[routes[i]]:1)
+      const volume=silent?0:db_to_linear(bus.db)
+      const effects=this._rack?.apply(i,routes[i],bus.effects,bus.bypass,volume)??1
+      this.#gains[i]=volume*effects*(i?this.#gains[routes[i]]:1)
+    }
+    if((typeof GDMINI_AUDIO_BUS_DSP==='undefined'||GDMINI_AUDIO_BUS_DSP)&&this._rack){
+      const routes=this._rack.routes()
+      if(routes)this.#gains.fill(1)
+      this.audio?.busRoutes?.(routes??[])
     }
     this.#notify()
   }
@@ -187,19 +195,27 @@ export class AudioServer extends GDObject implements AudioBusMixer,AudioMixSourc
   }
   get_bus_effect_count(index:number){return this.#buses[index]?.effects.length??0}
   get_bus_effect(index:number,slot:number){return this.#buses[index]?.effects[slot]?.effect??null}
+  get_bus_effect_instance(index:number,slot:number,channel=0){
+    return channel===0?this.#buses[index]?.effects[slot]?.instance??null:null
+  }
+  #rebuildEffects(entries:EffectSlot[]){
+    if(typeof GDMINI_AUDIO_EFFECT_INSTANCES==='undefined'||GDMINI_AUDIO_EFFECT_INSTANCES)
+      for(const entry of entries)entry.instance=undefined
+    this.#refresh()
+  }
   add_bus_effect(index:number,effect:AudioEffect,at=-1){
     const bus=this.#buses[index]
     if(!bus||!effect)return
     if(!effect._listeners)throw TypeError('Expected AudioEffect')
     const entries=bus.effects
     entries.splice(at<0?entries.length:at,0,{effect,enabled:true})
-    this.#refresh()
+    this.#rebuildEffects(entries)
   }
   remove_bus_effect(index:number,slot:number){
     const entries=this.#buses[index]?.effects
     if(!entries?.[slot])return
     entries.splice(slot,1)
-    this.#refresh()
+    this.#rebuildEffects(entries)
   }
   swap_bus_effects(index:number,a:number,b:number){
     const entries=this.#buses[index]?.effects
@@ -207,7 +223,7 @@ export class AudioServer extends GDObject implements AudioBusMixer,AudioMixSourc
     const first=entries[a]
     entries[a]=entries[b]
     entries[b]=first
-    this.#refresh()
+    this.#rebuildEffects(entries)
   }
   set_bus_effect_enabled(index:number,slot:number,enabled:boolean){
     const entry=this.#buses[index]?.effects[slot]

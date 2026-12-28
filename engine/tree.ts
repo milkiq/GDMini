@@ -1,5 +1,5 @@
 import {InputState,InputEventScreenTouch,InputEventScreenDrag,InputEventMouseButton,InputEventMouseMotion,InputEventKey,
-  InputEventJoypadMotion,InputEventJoypadButton,InputEventAction,InputEventShortcut,InputEventGesture,copyMotion,type GameInputEvent,
+  InputEventJoypadMotion,InputEventJoypadButton,InputEventAction,InputEventShortcut,InputEventGesture,InputEventMIDI,copyMotion,type GameInputEvent,
   type Services,type PointerEvent2D,type InputEvent,type DigitalMap,type KeyModifiers} from './ports.js'
 import {GDObject,Signal,alive,defer,dispose,translator,matchesClass,replaceSignalTarget} from './object.js'
 import {invokeGroupMember} from './group-actions.js'
@@ -9,6 +9,7 @@ declare const GDMINI_INDEXED_PROPERTY:boolean
 declare const GDMINI_KEY_INPUT:boolean
 declare const GDMINI_SHORTCUT:boolean
 declare const GDMINI_GESTURE_INPUT:boolean
+declare const GDMINI_MIDI_INPUT:boolean
 const shortcuts=typeof GDMINI_SHORTCUT==='undefined'||GDMINI_SHORTCUT
 const keyInput=typeof GDMINI_KEY_INPUT==='undefined'||GDMINI_KEY_INPUT
 export const shortcutContext=/* @__PURE__ */ Symbol('shortcutContext')
@@ -24,10 +25,14 @@ export const beforeReady=Symbol('beforeReady')
 export const afterReady=Symbol('afterReady')
 export const entered=Symbol('entered')
 export const visibilityMounted=Symbol('visibilityMounted')
+export const postEntered=/* @__PURE__ */Symbol('postEntered')
+declare const GDMINI_POST_ENTER_2D:boolean
 export const canvasTransforms=/* @__PURE__ */Symbol('canvasTransforms')
 declare const GDMINI_CANVAS_NOTIFICATIONS:boolean
 declare const GDMINI_VISIBILITY:boolean
 declare const GDMINI_TRANSLATION:boolean
+declare const GDMINI_TRANSLATION_DOMAINS:boolean
+declare const GDMINI_PERFORMANCE:boolean
 declare const GDMINI_INSTANCE_SCOPE:boolean
 export const translationChanged=/* @__PURE__ */Symbol('translationChanged')
 export const leaving=Symbol('leaving')
@@ -72,6 +77,7 @@ const emitMouse=typeof GDMINI_MOUSE_INPUT==='undefined'||GDMINI_MOUSE_INPUT
 const picking=typeof GDMINI_PICKING==='undefined'||GDMINI_PICKING
 const inheritPose=Symbol('inheritPose')
 declare const GDMINI_VIEWPORTS:boolean
+declare const GDMINI_UI_DIALOG:boolean
 export const nestedViewports=typeof GDMINI_VIEWPORTS==='undefined'||GDMINI_VIEWPORTS
 export const canvasViewport=Symbol('canvasViewport')
 export const viewportInput=Symbol('viewportInput')
@@ -496,7 +502,34 @@ function retranslate(node:Node){
   notifyScript(node,2010)
   for(const child of childrenOf(node))retranslate(child)
 }
-class LocalizedNode extends DuplicateBase {
+class DomainNode extends DuplicateBase {
+  #inheritDomain=true
+  get_translation_domain():string{
+    return this.#inheritDomain?(this as unknown as Node).get_parent()?.get_translation_domain()??'':super.get_translation_domain()
+  }
+  set_translation_domain(name:string){
+    if(!this.#inheritDomain&&this.get_translation_domain()===name)return
+    this.#inheritDomain=false
+    super.set_translation_domain(name)
+    this.#refreshDomain()
+  }
+  set_translation_domain_inherited(){
+    if(this.#inheritDomain)return
+    this.#inheritDomain=true
+    this.#refreshDomain()
+  }
+  #refreshDomain(){
+    const self=this as unknown as Node
+    for(const child of childrenOf(self))if(child.#inheritDomain)child.#refreshDomain()
+    if(self.is_inside_tree()&&self.auto_translate_mode!==2){
+      self[translationChanged]?.()
+      notifyScript(self,2010)
+    }
+  }
+}
+const DomainNodeBase=(typeof GDMINI_TRANSLATION_DOMAINS==='undefined'||GDMINI_TRANSLATION_DOMAINS?
+  DomainNode:DuplicateBase) as typeof DomainNode
+class LocalizedNode extends DomainNodeBase {
   #mode=0
   get auto_translate_mode(){return this.#mode}
   set auto_translate_mode(mode:number){
@@ -588,6 +621,7 @@ const KeyNodeBase=(typeof GDMINI_KEY_INPUT==='undefined'||GDMINI_KEY_INPUT?KeyIn
 export class Node extends KeyNodeBase {
   [translationChanged]?():void
   [visibilityMounted]?():void
+  [postEntered]?():void
   [childOrderChanged]?():void
   [samplePose]?(phase:'reset'|'tick'|'pause'):void
   [reparentPose]?(parent:Node):(()=>void)|undefined
@@ -676,7 +710,11 @@ export class Node extends KeyNodeBase {
     }
     return this[state].tree?.root??null
   }
-  get_window(){return this[state].tree?.root??null}
+  get_window(){
+    if(typeof GDMINI_UI_DIALOG==='undefined'||GDMINI_UI_DIALOG)
+      for(let p:Node|null=this;p;p=p[state].parent)if(canvasViewport in p&&'guiDialogDraw' in p)return p
+    return this[state].tree?.root??null
+  }
   create_tween(){return this.get_tree().create_tween().bind_node(this)}
   is_inside_tree(){return this[state].tree!==null}
   is_node_ready(){return this[state].ready}
@@ -1221,6 +1259,7 @@ export class SceneTree extends NetworkTreeBase {
       s.blocked++
       try{for(const child of s.children)ready(child)}finally{s.blocked--}
       notifyScript(n,2010)
+      if(typeof GDMINI_POST_ENTER_2D==='undefined'||GDMINI_POST_ENTER_2D)n[postEntered]?.()
       notifyScript(n,27)
       if(s.request){
         s.request=false
@@ -1331,6 +1370,8 @@ export class SceneTree extends NetworkTreeBase {
     if(this.quitRequested)return
     if(this.#phase!=='idle')throw Error('Reentrant scene step')
     if(!Number.isFinite(seconds+unscaled)||seconds<0||unscaled<0)throw Error('Invalid delta')
+    const monitor=typeof GDMINI_PERFORMANCE==='undefined'||GDMINI_PERFORMANCE?this.services.performance:undefined
+    const started=monitor?.ticks()
     if(physics)this.physicsDelta=seconds
     else {this.#processDelta=seconds;this.services.timing?.recordDelta?.(unscaled)}
     this.#phase=physics?'physics':'process'
@@ -1393,10 +1434,18 @@ export class SceneTree extends NetworkTreeBase {
       this.#phase=physics?'physics':'process'
       this.#drain()
       if(physics)for(const system of this[physicsSystems])if(!this.paused||system.whilePaused)system.step()
-    } finally {this.input.endStep(physics);this.#phase='idle'}
+    } finally {
+      this.input.endStep(physics)
+      this.#phase='idle'
+      if(started!==undefined)monitor!.record(physics,started)
+    }
   }
   #mouseTouch?:number
   inputEvent(source:GameInputEvent,viewport=this.viewport,virtual=false){
+    if((typeof GDMINI_MIDI_INPUT==='undefined'||GDMINI_MIDI_INPUT)&&source instanceof InputEventMIDI){
+      this.#dispatch(source,viewport)
+      return
+    }
     if(shortcuts&&source instanceof InputEventShortcut){
       this.#dispatch(source,viewport)
       return
@@ -1466,7 +1515,8 @@ export class SceneTree extends NetworkTreeBase {
       }
     }
     if(emitMouse&&event instanceof InputEventMouseMotion)this.input.motion?.(event)
-    if(nestedViewports&&event.device!==-2&&viewport?.windowInput){
+    if(nestedViewports&&event.device!==-2&&viewport?.windowInput&&
+       !((typeof GDMINI_UI_DIALOG==='undefined'||GDMINI_UI_DIALOG)&&viewport.guiDialogs?.some(dialog=>dialog.exclusive))){
       if(typeof GDMINI_EVENT_ACTIONS==='undefined'||GDMINI_EVENT_ACTIONS)
         source.actionMap=(this.input as InputState&{map?:DigitalMap}).map
       viewport.windowInput(source)
@@ -1481,6 +1531,13 @@ export class SceneTree extends NetworkTreeBase {
     if(trackHandled&&viewport){
       viewport.beginInput()
       if(emitMouse&&'index' in event&&event.index===-1)viewport.mousePosition=event.position
+      if((typeof GDMINI_UI_DIALOG==='undefined'||GDMINI_UI_DIALOG)&&viewport.guiDialogs?.length){
+        const layers=viewport.guiDialogs
+        for(let i=layers.length-1;i>=0;i--)if(layers[i].guiDialogInput(event)){
+          viewport.set_input_as_handled()
+          return
+        }
+      }
     }
     const sendShortcut=(n:Node)=>{
       if(event.device!==-2)n._shortcut_input(event)
@@ -1543,6 +1600,7 @@ export class SceneTree extends NetworkTreeBase {
     const isButton=actions&&event instanceof InputEventJoypadButton
     const isShortcut=shortcuts&&event instanceof InputEventShortcut
     const isPointer=!(isKey||isButton||isShortcut||
+      (typeof GDMINI_MIDI_INPUT==='undefined'||GDMINI_MIDI_INPUT)&&event instanceof InputEventMIDI||
       actions&&(event instanceof InputEventJoypadMotion||event instanceof InputEventAction))
     if(!trackHandled){
       if(isPointer)viewport?.guiInput?.(event as PointerEvent2D)

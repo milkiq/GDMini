@@ -69,6 +69,28 @@ func hit() -> int:
 - 可用 `stream.instantiate_playback()` 创建脱离播放器的实例，调用 `start()` 和 `mix_audio(rate_scale, frames)` 获取 `PackedVector2Array`。该路径使用 128 帧的分块三次插值，跟随当前游戏的 `AudioServer.playback_speed_scale`，不会另开输出设备。手动混音不可与同一实例的设备播放并用。交互流的独立实例会在混音时处理片段切换，切换和淡变按块推进。
 - WAV 播放实例的 `get_loop_count()` 与原版一样始终返回 0。解码器可能已经按设备频率重采样素材。普通外部 WAV 默认保留源文件的 PCM，原生导入器可能启用有损 QOA，逐样本对照时可使用内嵌的无损 `AudioStreamWAV`。
 
+## 播放列表和 2D 监听器
+
+`AudioStreamPlaylist` 支持独立资源、场景内嵌资源以及脚本构造。2D 与 3D 项目共用播放列表和 `AudioStreamPlaybackPlaylist`。例如，在 `AudioStreamPlayer2D` 上连接两个已加载的音源。
+
+```gdscript
+extends AudioStreamPlayer2D
+
+func play_pair(first: AudioStream, second: AudioStream):
+    var queue := AudioStreamPlaylist.new()
+    queue.stream_count = 2
+    queue.set_list_stream(0, first)
+    queue.set_list_stream(1, second)
+    queue.fade_time = 0.2
+    queue.loop = false
+    stream = queue
+    play()
+```
+
+- 最多 64 个槽位。调整 `stream_count` 会保留暂时隐藏的条目。替换条目会停止使用该列表的播放实例。`shuffle` 在开始、跳转和每轮循环时重新排列。列表跳过空槽与没有有限正时长的子流，适合已解码素材。
+- 有有效 BPM 和拍数的片段按拍数计时，其余按素材长度计时。下一条按正常音量进入，`fade_time` 只淡出前一条尚未结束的尾音。列表遵循设备混音时钟，局部 `pitch_scale` 不改变切换时刻。设备播放在游戏更新时补偿切换偏移，低帧率下可能跳过很短的片段。独立实例的 `mix_audio` 使用已解码 PCM，可逐样本检查过渡。
+- `AudioListener2D.make_current()` 为所在视口选择监听器，`clear_current()` 恢复视口中心。监听器的全局位置决定距离，全局旋转与画布缩放影响声像。主窗口默认参与监听，子视口需启用 `audio_listener_enable_2d`。共享二维世界的多个监听视口按左右声道分别取最大值。
+
 ## 设置面板
 
 把音乐播放器的 `bus` 设为 `Music`，在 Godot 的总线面板中创建同名总线。以下方法可以直接连接到范围为 0 至 1 的滑块与静音复选框。
@@ -127,9 +149,25 @@ func dim_effects():
 
 解码音源和生成器均按照发送路径通过效果链。振幅增益与总线音量相乘，声像按左右声道交叉发送。滤波优先使用 Web Audio 的 `IIRFilterNode`，仅有 `BiquadFilterNode` 的宿主使用近似滤波。共享同一路由的声音使用同一组效果节点。单纯调整音量保留滤波历史。替换滤波参数、切换路由或结束最后一个声音时会重建或释放节点，过渡和滤波尾音与原生音频线程有差异。
 
+## 混响、频谱与总线捕获
+
+`AudioEffectReverb` 将预延迟反馈、高通、房间大小、阻尼和左右扩散转换成立体声脉冲响应。宿主需要 `createConvolver`、`createBuffer` 和可写的声道数据。响应保留前四秒，因此长尾可能提早结束。改变 `dry`、`wet` 和总线音量会保留现有卷积节点。其余房间参数变化会重新计算响应。
+
+```gdscript
+func bass_level(bus: int, slot: int) -> Vector2:
+    var meter := AudioServer.get_bus_effect_instance(bus, slot) as AudioEffectSpectrumAnalyzerInstance
+    if meter:
+        return meter.get_magnitude_for_frequency_range(40.0, 160.0)
+    return Vector2.ZERO
+```
+
+- `AudioEffectSpectrumAnalyzer` 对左右声道分别使用周期 Hann 窗，收齐两倍 FFT 档位的样本后刷新。频段包含两端，默认取每声道最大值，也可传入 `MAGNITUDE_AVERAGE` 取均值。只能查询最近完整窗口，`buffer_length` 保留资源设置。增删或交换总线槽位后需要重新查询实例，单独禁用效果时实例仍可用。
+- `AudioEffectCapture` 捕获所在槽位的立体声总线信号，不访问麦克风。首次安装前设置 `buffer_length`，之后用 `get_buffer_length_frames()` 查看实际分配量。环形缓冲区保留一个空位。用 `can_get_buffer(n)` 检查后调用 `get_buffer(n)` 取出 `PackedVector2Array`。空间不足时整块丢弃，`clear_buffer()` 保留累计计数。
+- 启用这些效果时，多个发送到同一父总线的信号先汇合，再按槽位顺序处理，因此 `AudioEffectAmplify` 所在位置会影响频谱和捕获。总线音量在本总线效果之后生效。浏览器与小游戏宿主使用 `createScriptProcessor` 旁路读取 512 帧 PCM。主线程繁忙时回调可能延迟。只有频谱时也可使用 `createAnalyser`、`getFloatTimeDomainData` 与声道拆分读取当前窗口。缺少所需音频节点的 SDK 会报告能力错误。游戏隐藏期间跳过新的采样。
+
 ## 边界与验证
 
-当前输出是一对立体声声道。`mix_target` 的三种选择在立体声设备上都使用这一对声道。播放器保留 `playback_type`，宿主用 Web Audio 的缓冲音源播放已解码素材。尚不提供峰值测量、输入捕获、区域总线或额外监听器。混响、延时、压缩器等未支持效果在布局导出时会产生 `AUDIO_BUS_EFFECT` 诊断。内置播放器的解码格式、自动播放权限和平台能力限制仍然有效。
+当前输出是一对立体声声道。`mix_target` 的三种选择在立体声设备上都使用这一对声道。播放器保留 `playback_type`，宿主用 Web Audio 的缓冲音源播放已解码素材。尚不提供峰值测量、输入捕获或区域总线。延时、压缩器等未支持效果在布局导出时会产生 `AUDIO_BUS_EFFECT` 诊断。内置播放器的解码格式、自动播放权限和平台能力限制仍然有效。
 
 生成器使用 `createBuffer`、`createBufferSource`、`createGain`、可写的声道数据以及单调的 `currentTime`。变速和自定义采样率依赖 `playbackRate`，空间声像和总线声像还要求通道拆分与合并。只用生成器时不需要文件系统、素材解码器、独立 Worklet 文件或共享内存。实际设备采用宿主的重采样算法，帧调度有别于原生音频线程。小游戏测试使用 SDK 模拟接口，真机的可用节点与延迟取决于平台版本。
 
@@ -139,7 +177,9 @@ func dim_effects():
 
 ```powershell
 npm.cmd run build
-node --test tests/web-audio.test.mjs tests/web-audio-streams.test.mjs tests/web-audio-effects.test.mjs
+node --test tests/web-audio.test.mjs tests/web-audio-streams.test.mjs tests/web-audio-effects.test.mjs tests/playlist.test.mjs tests/bus-effects.test.mjs
+python -B -X utf8 tests/web_playlist.py
+python -B -X utf8 tests/web_bus_effects.py --chrome
 python -B -X utf8 tests/web_audio.py --chrome
 python -B -X utf8 tests/web_audio_streams.py --chrome
 python -B -X utf8 tests/web_audio_effects.py --chrome

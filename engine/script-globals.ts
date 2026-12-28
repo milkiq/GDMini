@@ -256,6 +256,7 @@ export function gdType(value:unknown,tag='Variant'):number {
   if(tag==='RID'||isRID(value))return 23
   if(value==null)return tag==='Callable'?25:tag==='Signal'?26:0
   if(typeof value==='boolean')return 1
+  if(typeof value==='bigint')return 2
   if(typeof value==='number'){
     if(tag==='int')return 2
     if(tag==='float'||!Number.isInteger(value))return 3

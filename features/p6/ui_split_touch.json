@@ -1,0 +1,10 @@
+{
+  "id":"ui_split_touch",
+  "depends":["ui_split"],
+  "types":{},
+  "members":{
+    "SplitContainer.touch_dragger_enabled":"ui_split_touch",
+    "SplitContainer.set_touch_dragger_enabled":"ui_split_touch",
+    "SplitContainer.is_touch_dragger_enabled":"ui_split_touch"
+  }
+}

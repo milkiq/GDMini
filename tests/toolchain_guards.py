@@ -74,7 +74,9 @@ class Packaging(Tools):
         write(self.plugin / 'plugin.cfg', '[plugin]\nname="GDMini"\nversion="0"\n')
         for name in ('plugin.gd', 'sdk_locator.gd', 'workbench.gd', 'dependency_dialog.gd', 'platform.gd'):
             write(self.plugin / name)
-        for name in ('Godot-MIT.txt', 'dist/index.js', 'build/cli.py', 'docs/spatial-editor.md', 'docs/packages.md',
+        for name in ('engine/index.ts', 'engine/packages.ts', 'engine/scene-change.ts', 'engine/spatial/runtime.ts',
+                     'engine/types/ambient.d.ts',
+                     'Godot-MIT.txt', 'dist/index.js', 'build/cli.py', 'docs/spatial-editor.md', 'docs/packages.md',
                      'dist/packages.js', 'dist/scene-change.js', 'build/spatial_dependencies.py',
                      'dist/spatial/runtime.js', 'hosts/spatial.mjs', 'build/spatial_read.gd',
                      'node_modules/acorn/package.json', 'node_modules/acorn/dist/acorn.mjs', 'node_modules/acorn/LICENSE',
@@ -85,6 +87,19 @@ class Packaging(Tools):
                      'node_modules/@dimforge/rapier2d/dist/rapier2d.mjs',
                      'node_modules/@dimforge/rapier2d/rapier_wasm2d_bg.wasm'):
             write(self.home / name)
+
+    def test_package_includes_current_compiled_modules_only(self):
+        write(self.home / 'dist/removed.js', 'old build')
+        write(self.home / 'dist/spatial/old-name.js', 'renamed module')
+        self.package()
+        runtime = self.out / 'addons/gdmini/sdk/dist'
+        self.assertEqual({p.relative_to(runtime).as_posix() for p in runtime.rglob('*') if p.is_file()},
+                         {'index.js', 'packages.js', 'scene-change.js', 'spatial/runtime.js'})
+        original = snapshot(self.out)
+        write(self.home / 'engine/needs-build.ts', 'export {}')
+        with self.assertRaisesRegex(FileNotFoundError, 'dist/needs-build.js'):
+            self.package()
+        self.assertEqual(snapshot(self.out), original)
 
     def test_spatial_files_and_optional_pure_python_fonttools(self):
         deps = self.tools / 'spatial-tools'

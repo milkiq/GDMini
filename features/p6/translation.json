@@ -1,7 +1,7 @@
 {
   "id":"translation",
   "depends":["script_services"],
-  "types":{"TranslationServer":{"abstract":true,"methods":"get_locale set_locale get_tool_locale get_loaded_locales translate translate_plural compare_locales standardize_locale has_translation_for_locale add_translation remove_translation has_translation clear get_translation_object get_translations find_translations get_plural_rules"}},
+  "types":{"TranslationServer":{"abstract":true,"properties":"pseudolocalization_enabled","methods":"get_all_languages get_all_scripts get_all_countries get_language_name get_script_name get_country_name get_locale_name format_number parse_number get_percent_sign has_domain get_or_add_domain remove_domain is_pseudolocalization_enabled set_pseudolocalization_enabled reload_pseudolocalization pseudolocalize get_locale set_locale get_tool_locale get_loaded_locales translate translate_plural compare_locales standardize_locale has_translation_for_locale add_translation remove_translation has_translation clear get_translation_object get_translations find_translations get_plural_rules"}},
   "members":{
     "Object.tr":"translation","Object.tr_n":"translation",
     "Object.set_message_translation":"translation","Object.can_translate_messages":"translation",
@@ -9,5 +9,5 @@
     "Node.set_auto_translate_mode":"translation","Node.get_auto_translate_mode":"translation",
     "TranslationServer.get_loaded_locales":"packed_strings"
   },
-  "limits":["Project-local imported CSV and gettext catalogs with context, plurals and project fallback. Common language, script and region codes. No translation domains, pseudo-localization or asset remaps."]
+  "limits":["Project-local imported CSV and gettext catalogs with context, plurals and project fallback. Common language, script and region codes. Translation domains and pseudo-localization are optional. No asset remaps."]
 }

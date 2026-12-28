@@ -1,9 +1,10 @@
 import {Node2D,observeTransform} from './canvas.js'
-import {entered} from './tree.js'
+import {entered,leaving} from './tree.js'
 import {Signal} from './object.js'
 import type {Affine, DrawCommand} from './ports.js'
 import {Vector2,Vector2i,Rect2i,markPacked,type Color} from './value.js'
-import {TileSet,TileData,H,V,T,none,key,cellAt,centre} from './tile-atlas.js'
+import {TileSet,TileData,H,V,T,none,key,cellAt,centre,type TileSetAtlasSource} from './tile-atlas.js'
+import {TileSceneInstances,TileSetScenesCollectionSource} from './tile-scenes.js'
 import {TileMapPattern,neighborCell} from './tile-pattern.js'
 import {tileClock} from './tile-animation.js'
 import {issueRID} from './variants.js'
@@ -11,12 +12,14 @@ import type {TileOutline} from './tile-details.js'
 import type {TileSurface} from './tile-surface.js'
 export {TileSet,TileSetSource,TileSetAtlasSource,TileData} from './tile-atlas.js'
 export {TileMapPattern} from './tile-pattern.js'
+export {TileSetScenesCollectionSource} from './tile-scenes.js'
 
 declare const GDMINI_TILE_ANIMATION:boolean
 declare const GDMINI_TILE_PATTERNS:boolean
 declare const GDMINI_TILE_POLYGONS:boolean
 declare const GDMINI_TILE_BODIES:boolean
 declare const GDMINI_TILE_SURFACES:boolean
+declare const GDMINI_TILE_SCENES:boolean
 
 type Cell={p:Vector2i;source:number;uv:Vector2i;alt:number}
 type Stamp={x:number;y:number;w:number;h:number;offset:Vector2;transpose:boolean;
@@ -78,11 +81,24 @@ export class TileMapLayer extends Node2D {
   #order?:Quadrant[]
   #bounds?:Rect2i
   #colliders?:Collision[]
+  #scenes?:TileSceneInstances
 
   override [entered](){
     super[entered]()
     this.#syncClock()
+    if(typeof GDMINI_TILE_SCENES==='undefined'||GDMINI_TILE_SCENES){
+      this.#scenes??=new TileSceneInstances(this,this.#cells)
+      this.#set?.changed.connect(this.#sourceChanged)
+      this.#scenes.request()
+    }
     if(this.#pending)this.#flushLater(this.#pending)
+  }
+  override [leaving](){
+    if(typeof GDMINI_TILE_SCENES==='undefined'||GDMINI_TILE_SCENES){
+      this.#set?.changed.disconnect(this.#sourceChanged)
+      this.#scenes?.flush(true)
+    }
+    super[leaving]()
   }
   #syncClock(){
     if(typeof GDMINI_TILE_ANIMATION==='undefined'||GDMINI_TILE_ANIMATION)
@@ -90,7 +106,12 @@ export class TileMapLayer extends Node2D {
   }
 
   get enabled(){return this.#enabled}
-  set enabled(value:boolean){if(this.#enabled!==value){this.#enabled=value;this.changed.emit()}}
+  set enabled(value:boolean){
+    if(this.#enabled===value)return
+    this.#enabled=value
+    if(typeof GDMINI_TILE_SCENES==='undefined'||GDMINI_TILE_SCENES)this.#scenes?.request(undefined,false)
+    this.changed.emit()
+  }
   is_enabled(){return this.enabled}
   set_enabled(v:boolean){this.enabled=v}
   get collision_enabled(){return this.#collision}
@@ -101,11 +122,19 @@ export class TileMapLayer extends Node2D {
   set tile_set(value:TileSet|null){
     if(value===this.#set)return
     if(value)for(const cell of this.#used())this.#resolve(cell,value)
+    if((typeof GDMINI_TILE_SCENES==='undefined'||GDMINI_TILE_SCENES)&&this.is_inside_tree()){
+      this.#set?.changed.disconnect(this.#sourceChanged)
+      value?.changed.connect(this.#sourceChanged)
+    }
     this.#set=value
+    this.#sourceChanged()
+  }
+  #sourceChanged=()=>{
     this.#syncClock()
     this.#bodies.clear();this.#coords.clear()
     this.#colliders=undefined
     for(const q of this.#quadrants.values())q.stamps=undefined
+    if(typeof GDMINI_TILE_SCENES==='undefined'||GDMINI_TILE_SCENES)this.#scenes?.request()
     this.changed.emit()
   }
   get_tile_set(){return this.tile_set}
@@ -150,8 +179,11 @@ export class TileMapLayer extends Node2D {
     this.#bounds=undefined
     this.#colliders=undefined
   }
-  #resolve(c:Cell,set:TileSet){
-    const data=set.get_source(c.source)?.get_tile_data(c.uv,c.alt)
+  #resolve(c:Cell,set:TileSet,strict=true){
+    const source=set.get_source(c.source)
+    if((typeof GDMINI_TILE_SCENES==='undefined'||GDMINI_TILE_SCENES)&&source instanceof TileSetScenesCollectionSource)return null
+    const data=(source as TileSetAtlasSource|null)?.get_tile_data(c.uv,c.alt)
+    if((typeof GDMINI_TILE_SCENES==='undefined'||GDMINI_TILE_SCENES)&&!strict&&!data)return null
     if(!data)throw RangeError('Unknown cell '+key(c.p)+': source '+c.source+
       ', atlas '+key(c.uv)+', alternative '+(c.alt&4095))
     return data
@@ -165,12 +197,14 @@ export class TileMapLayer extends Node2D {
     if(this.#set)this.#resolve(cell,this.#set)
     this.#cells.set(id,cell)
     this.#edit(id,p,cell)
+    if(typeof GDMINI_TILE_SCENES==='undefined'||GDMINI_TILE_SCENES)this.#scenes?.request(id)
   }
   erase_cell(p:Vector2i){
     const id=key(p),cell=this.#cells.get(id)
     if(!cell||cell.source===-1)return
     this.#markErased(id,cell)
     this.#edit(id,p)
+    if(typeof GDMINI_TILE_SCENES==='undefined'||GDMINI_TILE_SCENES)this.#scenes?.request(id)
   }
   // Godot immediately removes an erased cell from get_used_cells(), but
   // keeps its slot (and insertion order on re-paint) until deferred update.
@@ -196,6 +230,7 @@ export class TileMapLayer extends Node2D {
     this.get_tree().defer(()=>{if(this.#pending===entries)this.#flush()})
   }
   clear(){
+    if(typeof GDMINI_TILE_SCENES==='undefined'||GDMINI_TILE_SCENES)this.#scenes?.request()
     for(const [id,c] of this.#cells)if(c.source!==-1)this.#markErased(id,c)
     this.#quadrants.clear()
     this.#order=undefined
@@ -207,7 +242,11 @@ export class TileMapLayer extends Node2D {
     for(const {p,source,uv,alt} of this.#used())
       if(!this.#set?.get_source(source)?.has_alternative_tile(uv,alt))this.erase_cell(p)
   }
-  update_internals(){this.#flush();this.staticRectangles()}
+  update_internals(){
+    this.#flush()
+    this.staticRectangles()
+    if(typeof GDMINI_TILE_SCENES==='undefined'||GDMINI_TILE_SCENES)this.#scenes?.flush()
+  }
   notify_runtime_tile_data_update(){
     this.#colliders=undefined
     for(const q of this.#quadrants.values())q.stamps=undefined
@@ -217,7 +256,7 @@ export class TileMapLayer extends Node2D {
   get_cell_alternative_tile(p:Vector2i){return this.#cells.get(key(p))?.alt??-1}
   get_cell_tile_data(p:Vector2i){
     const cell=this.#cells.get(key(p))
-    return cell&&cell.source!==-1&&this.#set?this.#resolve(cell,this.#set):null
+    return cell&&cell.source!==-1&&this.#set?this.#resolve(cell,this.#set,false):null
   }
   is_cell_flipped_h(p:Vector2i){return !!(this.get_cell_alternative_tile(p)&H)}
   is_cell_flipped_v(p:Vector2i){return !!(this.get_cell_alternative_tile(p)&V)}
@@ -359,7 +398,8 @@ export class TileMapLayer extends Node2D {
       result.push(item)
     }
     for(const cell of this.#used()){
-      const data=this.#resolve(cell,set)
+      const data=this.#resolve(cell,set,false)
+      if(!data)continue
       if(!data.rectangles.length&&!((typeof GDMINI_TILE_POLYGONS==='undefined'||GDMINI_TILE_POLYGONS)&&data.outlines?.length))continue
       const p=this.map_to_local(cell.p)
       let contour=0
@@ -408,8 +448,13 @@ export class TileMapLayer extends Node2D {
     for(const q of this.#order){
       // Include overhanging multi-cell and offset textures in coarse bounds.
       if(!visible(m,view,q.x*w-r,q.y*h-r,w+r*2,h+r*2))continue
-      q.stamps??=Array.from(q.members.values()).sort((a,b)=>a.p.x-b.p.x||a.p.y-b.p.y)
-        .map(c=>stamp(c,this.#resolve(c,set),set.tile_size))
+      if(!q.stamps){
+        q.stamps=[]
+        for(const c of Array.from(q.members.values()).sort((a,b)=>a.p.x-b.p.x||a.p.y-b.p.y)){
+          const data=this.#resolve(c,set,false)
+          if(data)q.stamps.push(stamp(c,data,set.tile_size))
+        }
+      }
       for(const s of q.stamps){
         if(!visible(m,view,s.x,s.y,s.w,s.h))continue
         const {z_index:z,region}=s.data

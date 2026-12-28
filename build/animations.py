@@ -2,11 +2,12 @@
 from math import isfinite
 from source import check
 from registry import symbol
+from sprites import TEXTURE_TYPES
 
 FIELDS={'Vector2':'xy','Color':'rgba'}
 NUMBERS=('int','float')
 SAMPLES=('AudioStreamWAV','AudioStreamOggVorbis','AudioStreamMP3')
-REFERENCES=('Texture2D','AtlasTexture','AudioStreamInteractive',*SAMPLES)
+REFERENCES=(*TEXTURE_TYPES,'AudioStreamInteractive',*SAMPLES)
 TEXT=('String','StringName')
 def number(v):return type(v) in (int,float) and isfinite(v)
 def valid_name(v):return isinstance(v,str) and not any(c in v for c in '/:,[')

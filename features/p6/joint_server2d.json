@@ -1,0 +1,18 @@
+{
+  "id": "joint_server2d",
+  "depends": ["joints2d"],
+  "members": {
+    "PhysicsServer2D.joint_get_type": "joint_server2d",
+    "PhysicsServer2D.joint_set_param": "joint_server2d",
+    "PhysicsServer2D.joint_get_param": "joint_server2d",
+    "PhysicsServer2D.joint_disable_collisions_between_bodies": "joint_server2d",
+    "PhysicsServer2D.joint_is_disabled_collisions_between_bodies": "joint_server2d",
+    "PhysicsServer2D.pin_joint_set_param": "joint_server2d",
+    "PhysicsServer2D.pin_joint_get_param": "joint_server2d",
+    "PhysicsServer2D.pin_joint_set_flag": "joint_server2d",
+    "PhysicsServer2D.pin_joint_get_flag": "joint_server2d",
+    "PhysicsServer2D.damped_spring_joint_set_param": "joint_server2d",
+    "PhysicsServer2D.damped_spring_joint_get_param": "joint_server2d"
+  },
+  "limits": ["Queries and parameter updates on scene-owned Joint2D RIDs only."]
+}

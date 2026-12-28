@@ -3,8 +3,8 @@
   "types": {
     "Polygon2D": {
       "constructible": true,
-      "properties": "offset antialiased texture texture_offset texture_scale texture_rotation invert_enabled invert_border uv vertex_colors polygons internal_vertex_count",
-      "methods": "set_polygon get_polygon set_uv get_uv set_color get_color set_polygons get_polygons set_vertex_colors get_vertex_colors set_texture get_texture set_texture_offset get_texture_offset set_texture_rotation get_texture_rotation set_texture_scale get_texture_scale set_invert_enabled get_invert_enabled set_antialiased get_antialiased set_invert_border get_invert_border set_offset get_offset set_internal_vertex_count get_internal_vertex_count"
+      "properties": "offset antialiased texture texture_offset texture_scale texture_rotation invert_enabled invert_border uv vertex_colors polygons internal_vertex_count skeleton bones",
+      "methods": "set_polygon get_polygon set_uv get_uv set_color get_color set_polygons get_polygons set_vertex_colors get_vertex_colors set_texture get_texture set_texture_offset get_texture_offset set_texture_rotation get_texture_rotation set_texture_scale get_texture_scale set_invert_enabled get_invert_enabled set_antialiased get_antialiased set_invert_border get_invert_border set_offset get_offset set_internal_vertex_count get_internal_vertex_count add_bone get_bone_count get_bone_path get_bone_weights erase_bone clear_bones set_bone_path set_bone_weights set_skeleton get_skeleton"
     }
   }
 }

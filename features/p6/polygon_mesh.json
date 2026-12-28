@@ -37,6 +37,6 @@
     "Polygon2D.get_internal_vertex_count": "polygon_mesh"
   },
   "limits": [
-    "Indexed faces, invert border, UVs and vertex colors. The antialiased flag is stored. Coverage follows the active canvas backend. Skeleton2D deformation is unavailable."
+    "Indexed faces, invert border, UVs and vertex colors. The antialiased flag is stored. Coverage follows the active canvas backend."
   ]
 }

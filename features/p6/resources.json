@@ -1,8 +1,8 @@
 {
   "id":"resources",
   "types":{
-    "ResourceLoader":{"methods":"load_threaded_request load_threaded_get_status load_threaded_get get_cached_ref get_resource_type get_dependencies list_directory"},
-    "PackedScene":{"methods":"can_instantiate"},
+    "ResourceLoader":{"methods":"load_threaded_request load_threaded_get_status load_threaded_get get_cached_ref get_resource_type get_resource_uid get_dependencies list_directory"},
+    "PackedScene":{"methods":"can_instantiate get_state"},
     "Resource":{"methods":"duplicate duplicate_deep get_rid emit_changed get_path is_built_in get_name set_name","properties":"resource_name","signals":"changed"},
     "Texture2D":{"methods":"get_width get_height get_size get_image get_format has_alpha has_mipmaps get_mipmap_count"}
   }

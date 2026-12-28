@@ -1,0 +1,12 @@
+{
+  "id":"midi_input",
+  "depends":["event_actions"],
+  "types":{
+    "InputEventMIDI":{
+      "constructible":true,
+      "properties":"channel message pitch velocity instrument pressure controller_number controller_value",
+      "methods":"set_channel get_channel set_message get_message set_pitch get_pitch set_velocity get_velocity set_instrument get_instrument set_pressure get_pressure set_controller_number get_controller_number set_controller_value get_controller_value"
+    }
+  },
+  "limits":["MIDI events enter the input and unhandled phases. They are not mouse events or InputMap actions."]
+}

@@ -8,5 +8,5 @@
       "methods":"set_scroll_scale get_scroll_scale set_scroll_offset get_scroll_offset set_repeat_size get_repeat_size set_autoscroll get_autoscroll set_repeat_times get_repeat_times set_limit_begin get_limit_begin set_limit_end get_limit_end set_follow_viewport get_follow_viewport set_ignore_camera_scroll is_ignore_camera_scroll set_screen_offset get_screen_offset"
     }
   },
-  "limits":["Viewport-local Camera2D and idle autoscroll. CanvasItem repetition uses the nearest active Parallax2D. No legacy ParallaxLayer or ParallaxBackground. Repeated clip_children masks require separate handling."]
+  "limits":["Viewport-local Camera2D and idle autoscroll. CanvasItem repetition uses the nearest active Parallax2D. Repeated clip_children masks require separate handling."]
 }

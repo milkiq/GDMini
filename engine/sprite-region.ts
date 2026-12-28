@@ -3,6 +3,7 @@ import {Vector2} from './value.js'
 declare const GDMINI_GRADIENT_TEXTURE:boolean
 declare const GDMINI_CANVAS_TEXTURE:boolean
 declare const GDMINI_CANVAS_REPEAT:boolean
+declare const GDMINI_PORTABLE_TEXTURE:boolean
 
 export function spriteOrigin(offset:Vector2,size:Vector2,centered:boolean,snap=false){
   const p=centered?offset.minus(size.times(.5)):offset
@@ -12,7 +13,9 @@ export function spriteOrigin(offset:Vector2,size:Vector2,centered:boolean,snap=f
 // A sprite, a child atlas or both can cut an existing texture. Crop in its
 // logical coordinates, then map both edges once into backing-image pixels.
 export function cropSprite(texture:Texture,x:number,y:number,w:number,h:number,clip:boolean,mode?:number):Texture {
-  const {width,height,asset}=texture
+  const {asset}=texture
+  const region=typeof GDMINI_PORTABLE_TEXTURE==='undefined'||GDMINI_PORTABLE_TEXTURE?texture.regionSize:undefined
+  const width=region?.[0]??texture.width,height=region?.[1]??texture.height
   // Match the import check for decimal real_t origins and extents. Keep
   // the logical destination untouched, clamp just the sampled far edge.
   const right=x+w,bottom=y+h
@@ -26,12 +29,15 @@ export function cropSprite(texture:Texture,x:number,y:number,w:number,h:number,c
     mode||(texture.texture_repeat??texture.repeat):GDMINI_CANVAS_REPEAT)
   if(!(w>0&&h>0&&Number.isFinite(right+bottom)&&(inside||extended)))
     throw RangeError('Sprite region outside its texture')
-  const [u,v,sw,sh]=texture.source??[0,0,width,height]
+  const [u,v,sw,sh]=texture.source??[0,0,texture.width,texture.height]
   const l=u+sw*x/width,t=v+sh*y/height
   const r=u+sw*Math.min(right,width)/width,b=v+sh*Math.min(bottom,height)/height
   const result:Texture={asset,width:w,height:h,source:extended?[x,y,w,h]:[l,t,r-l,b-t],filterClip:texture.filterClip??clip}
   if(typeof GDMINI_CANVAS_REPEAT==='undefined'||GDMINI_CANVAS_REPEAT){
-    if(extended)result.wrapSize=[width,height]
+    if(extended){
+      result.wrapSize=[texture.width,texture.height]
+      if(region)result.source=[l,t,sw*w/width,sh*h/height]
+    }
     const override=texture.texture_repeat??texture.repeat
     if(override&&!texture.canvasMaps)result.texture_repeat=override
   }

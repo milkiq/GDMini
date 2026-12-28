@@ -11,6 +11,7 @@ import {browserArea,safePixels} from './handheld.mjs'
 import {bufferMotion} from './pointer-details.mjs'
 import {pollGamepads} from './gamepads.mjs'
 import {browserSensors,miniSensors} from './sensors.mjs'
+import {browserMIDI} from './midi.mjs'
 import {networkPort} from './network.mjs'
 import {saveStorage} from './storage.mjs'
 
@@ -74,6 +75,7 @@ export async function bootSpatial(data,createGame,sdk){
     unschedule()
     clearSplash()
     sensors?.dispose()
+    if(typeof GDMINI_MIDI_BROWSER!=='undefined'&&GDMINI_MIDI_BROWSER)host?.midi?.close()
     for(const remove of off)remove()
     packages?.dispose()
     if(typeof GDMINI_NETWORK==='undefined'||GDMINI_NETWORK)host?.network?.dispose()
@@ -235,6 +237,8 @@ export async function bootSpatial(data,createGame,sdk){
       host.windowState=events.state
       if(hidden)events.visible(false)
     }
+    if(typeof GDMINI_MIDI_BROWSER!=='undefined'&&GDMINI_MIDI_BROWSER&&!sdk)
+      host.midi=browserMIDI(window.navigator,event=>game.dispatch(event))
     game=createGame(host)
     resize()
     events?.onWindowEvent(event=>{

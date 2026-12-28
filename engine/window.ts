@@ -1,10 +1,11 @@
-import {Node,canvasViewport,viewportInput} from './tree.js'
+import {Node,canvasViewport,viewportInput,entered,leaving} from './tree.js'
 import {canvasMaskAccess} from './accessors.js'
 declare const GDMINI_CANVAS_MASK:boolean
 declare const GDMINI_CANVAS_REPEAT:boolean
 import {sceneWorld2D} from './world.js'
 declare const GDMINI_WORLD_2D:boolean
 declare const GDMINI_WINDOW_INPUT:boolean
+declare const GDMINI_AUDIO_LISTENER_2D:boolean
 import {Viewport2D} from './viewport.js'
 import {Vector2i} from './value.js'
 import {Texture2D} from './resources.js'
@@ -23,10 +24,28 @@ abstract class RepeatViewport extends Node {
   set_default_canvas_item_texture_repeat(mode:number){this.canvas_item_default_texture_repeat=mode}
 }
 const ViewportBase=(typeof GDMINI_CANVAS_REPEAT==='undefined'||GDMINI_CANVAS_REPEAT?RepeatViewport:Node) as typeof RepeatViewport
+abstract class ListeningViewport extends ViewportBase {
+  override [entered](){
+    super[entered]()
+    const root=this.get_tree().viewport,view=this[canvasViewport]
+    if(root&&view!==root)(root.audioSubViews??=new Set()).add(view)
+  }
+  override [leaving](){
+    this.get_tree().viewport?.audioSubViews?.delete(this[canvasViewport])
+    super[leaving]()
+  }
+  get audio_listener_enable_2d(){return this[canvasViewport].audioListener2DEnabled!==false}
+  set audio_listener_enable_2d(enabled:boolean){this[canvasViewport].audioListener2DEnabled=enabled}
+  set_as_audio_listener_2d(enabled:boolean){this.audio_listener_enable_2d=enabled}
+  is_audio_listener_2d(){return this.audio_listener_enable_2d}
+  get_audio_listener_2d(){return this[canvasViewport].audioListener2D??null}
+}
+const ListeningBase=(typeof GDMINI_AUDIO_LISTENER_2D==='undefined'||GDMINI_AUDIO_LISTENER_2D?
+  ListeningViewport:ViewportBase) as typeof ListeningViewport
 
 // A Viewport is a scene node. Viewport2D remains the small service used by
 // standalone and single-canvas projects, including builds without Window.
-export abstract class Viewport extends ViewportBase {
+export abstract class Viewport extends ListeningBase {
   readonly [canvasViewport]:Viewport2D
   readonly size_changed=new Signal(this)
   readonly gui_focus_changed=new Signal<[Node]>(this)
@@ -147,6 +166,7 @@ export class SubViewport extends Viewport {
   #texture?:ViewportTexture
   constructor(){
     super(new Viewport2D(512,512))
+    if(typeof GDMINI_AUDIO_LISTENER_2D==='undefined'||GDMINI_AUDIO_LISTENER_2D)this.audio_listener_enable_2d=false
     this.physics_object_picking=false
   }
   get size(){return this.get_size()}

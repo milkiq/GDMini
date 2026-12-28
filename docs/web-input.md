@@ -87,6 +87,26 @@ func zoom_at(center: Vector2, factor: float) -> void:
 - `xformed_by()` 和 `make_input_local()` 只变换位置，保留平移量或缩放因子。控件按手势位置命中，无需按下鼠标。手势可以越过 `MOUSE_FILTER_STOP` 向父控件传播，调用 `accept_event()` 后停止传播和未处理输入回调。
 - 原版 Web 没有自动生成这两种手势。普通滚轮继续产生鼠标按钮事件，Ctrl/Meta 加滚轮按本项目约定留给浏览器缩放。多指触摸保持独立的触点和拖动事件。小游戏宿主也不从触点距离猜测平移或捏合。
 
+### MIDI 控制器输入
+
+2D 与 3D 均可构造 `InputEventMIDI`，使用 `Input.parse_input_event()` 或视口输入入口投递。事件经过 `_input`，未消费时继续进入 `_unhandled_input`，不触发指针拾取或控件点击。通道编号为 0 到 15，弯音值由两个数据字节拼成 14 位数。
+
+浏览器只有在游戏调用 `OS.open_midi_inputs()` 后才会请求 Web MIDI 输入权限。授权是异步的，未授权或浏览器没有提供接口时，`OS.get_connected_midi_inputs()` 返回空列表。按打开时的设备列表顺序设置 `event.device`。设备更换后请关闭并重新打开。
+
+```gdscript
+func enable_controller():
+    OS.open_midi_inputs()
+
+func _input(event: InputEvent):
+    if event is InputEventMIDI and event.message == MIDI_MESSAGE_CONTROL_CHANGE:
+        print(event.device, event.channel, event.controller_number, event.controller_value)
+
+func _exit_tree():
+    OS.close_midi_inputs()
+```
+
+当前接收设备输入，不请求 SysEx 权限，也不向硬件发送消息。小游戏没有内置 MIDI 设备桥接，可由脚本投递事件。Chrome 测试用模拟输入端口检查两条编译链的注册、接收和关闭流程，未连接实体设备。
+
 ### 窗口事件与视口事件
 
 `Window.window_input` 接收窗口像素坐标。视口推送给 `_input` 的鼠标或触摸事件经过缩放和留黑偏移换算，具有独立的对象身份。按原版行为，鼠标的 `is_action_just_pressed_by_event` 应在窗口事件上查询。在 `_input` 内可用 `event.is_action_pressed("dash")` 判断动作匹配。键盘和 `InputEventAction` 保持原对象。
@@ -114,6 +134,8 @@ python -B -X utf8 tests/web_touch.py --browser --mini
 python -B -X utf8 tests/web_key_input.py
 node --test tests/gestures.test.mjs
 python -B -X utf8 tests/web_gestures.py
+node --test tests/midi.test.mjs
+python -B -X utf8 tests/web_midi.py --chrome
 python -B -X utf8 tests/web_platform.py
 python -B -X utf8 tests/web_browser.py
 python -B -X utf8 tests/web_locale.py

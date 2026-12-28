@@ -1,0 +1,19 @@
+{
+  "id":"ui_dialog",
+  "depends":["viewports","ui","ui_button","ui_box","ui_label_layout","node_groups","visibility",
+             "gui_focus","gui_router","key_input","mouse_input","fonts"],
+  "types":{
+    "AcceptDialog":{
+      "constructible":true,
+      "properties":"ok_button_text dialog_text dialog_hide_on_ok dialog_close_on_escape dialog_autowrap",
+      "methods":"get_ok_button get_label set_hide_on_ok get_hide_on_ok set_close_on_escape get_close_on_escape add_button add_cancel_button remove_button register_text_enter set_text get_text set_autowrap has_autowrap set_ok_button_text get_ok_button_text",
+      "signals":"confirmed canceled custom_action"
+    },
+    "ConfirmationDialog":{
+      "constructible":true,
+      "properties":"cancel_button_text",
+      "methods":"get_cancel_button set_cancel_button_text get_cancel_button_text"
+    }
+  },
+  "limits":["Embedded dialogs use a child viewport, local focus and input, title drag and close, and default panel metrics. No operating system windows or platform-specific decorations. The default button order places Cancel before OK."]
+}

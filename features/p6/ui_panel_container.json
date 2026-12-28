@@ -2,5 +2,5 @@
   "id":"ui_panel_container",
   "depends":["ui","ui_box"],
   "types":{"PanelContainer":{"constructible":true}},
-  "limits":["Panel content margins, child minimum sizes and shrink/fill flags. StyleBoxTexture supports stretched axes, no expansion."]
+  "limits":["Panel content margins, child minimum sizes and shrink/fill flags. Texture style boxes support independent axis modes and expansion."]
 }

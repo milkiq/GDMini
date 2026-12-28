@@ -60,7 +60,10 @@ def static_call(reg,event,args,where,path,name,body=()):
     reg.uses[link]=dict(owner=owner,name=method,kind='static',hash=sig['hash'],required=required,maximum=len(params))
     ty=sig.get('return_value',{}).get('type','Nil')
     result=dict(kind='call',base=dict(kind='native_type',name=owner),name=method,args=args,link=link,type=ty)
-    if owner=='Image':
+    if owner=='ResourceUID':
+        check(args[0]['type'] in ('String','StringName','Variant'),'STATIC_ARGUMENT',where,key)
+        result['base']=dict(kind='singleton',name=owner)
+    elif owner=='Image':
         from image_files import image_arguments
         check(all(a['type'] in ('int','Variant') for a in args[:2]) and
               args[2]['type'] in ('bool','Variant') and args[3]['type'] in ('int','Variant','enum::Image.Format')

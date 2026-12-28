@@ -1,0 +1,25 @@
+{
+  "id":"translation_domains",
+  "depends":["runtime_translations"],
+  "types":{
+    "TranslationDomain":{
+      "constructible":true,
+      "properties":"enabled pseudolocalization_enabled pseudolocalization_accents_enabled pseudolocalization_double_vowels_enabled pseudolocalization_fake_bidi_enabled pseudolocalization_override_enabled pseudolocalization_skip_placeholders_enabled pseudolocalization_expansion_ratio pseudolocalization_prefix pseudolocalization_suffix",
+      "methods":"get_translation_object add_translation remove_translation clear get_translations has_translation_for_locale has_translation find_translations translate translate_plural get_locale_override set_locale_override is_enabled set_enabled is_pseudolocalization_enabled set_pseudolocalization_enabled is_pseudolocalization_accents_enabled set_pseudolocalization_accents_enabled is_pseudolocalization_double_vowels_enabled set_pseudolocalization_double_vowels_enabled is_pseudolocalization_fake_bidi_enabled set_pseudolocalization_fake_bidi_enabled is_pseudolocalization_override_enabled set_pseudolocalization_override_enabled is_pseudolocalization_skip_placeholders_enabled set_pseudolocalization_skip_placeholders_enabled get_pseudolocalization_expansion_ratio set_pseudolocalization_expansion_ratio get_pseudolocalization_prefix set_pseudolocalization_prefix get_pseudolocalization_suffix set_pseudolocalization_suffix pseudolocalize"
+    }
+  },
+  "members":{
+    "Object.get_translation_domain":"translation_domains",
+    "Object.set_translation_domain":"translation_domains",
+    "Node.set_translation_domain_inherited":"translation_domains",
+    "TranslationServer.has_domain":"translation_domains",
+    "TranslationServer.get_or_add_domain":"translation_domains",
+    "TranslationServer.remove_domain":"translation_domains",
+    "TranslationServer.pseudolocalization_enabled":"translation_domains",
+    "TranslationServer.is_pseudolocalization_enabled":"translation_domains",
+    "TranslationServer.set_pseudolocalization_enabled":"translation_domains",
+    "TranslationServer.reload_pseudolocalization":"translation_domains",
+    "TranslationServer.pseudolocalize":"translation_domains"
+  },
+  "limits":["Runtime domains, per-node inheritance and project pseudolocalization. Editor translation catalogs and translated file remaps are not exported."]
+}

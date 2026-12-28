@@ -1,0 +1,17 @@
+{
+  "id":"ui_foldable_group",
+  "depends":["ui_foldable","resources"],
+  "types":{
+    "FoldableGroup":{
+      "constructible":true,
+      "properties":"allow_folding_all",
+      "methods":"get_expanded_container get_containers set_allow_folding_all is_allow_folding_all",
+      "signals":"expanded"
+    }
+  },
+  "members":{
+    "FoldableContainer.foldable_group":"ui_foldable_group",
+    "FoldableContainer.set_foldable_group":"ui_foldable_group",
+    "FoldableContainer.get_foldable_group":"ui_foldable_group"
+  }
+}

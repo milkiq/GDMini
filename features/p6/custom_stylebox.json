@@ -3,5 +3,5 @@
   "depends":["custom_draw","ui_stylebox"],
   "types":{},
   "members":{"CanvasItem.draw_style_box":"custom_stylebox"},
-  "limits":["StyleBoxFlat and StyleBoxEmpty use the same geometry, border, corner and expansion rules as the Control painter."]
+  "limits":["Flat, Empty, Line and Texture style boxes share the Control painter and are recorded in the CanvasItem draw list."]
 }

@@ -1,0 +1,11 @@
+{
+  "id":"midi_devices",
+  "depends":["midi_input","engine_state","packed_strings"],
+  "types":{},
+  "members":{
+    "OS.open_midi_inputs":"midi_devices",
+    "OS.close_midi_inputs":"midi_devices",
+    "OS.get_connected_midi_inputs":"midi_devices"
+  },
+  "limits":["Browser Web MIDI input requires permission and a supporting host. No output, SysEx or direct mini-game hardware access."]
+}

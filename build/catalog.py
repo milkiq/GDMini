@@ -5,35 +5,43 @@ from source import check
 # Resource and node codecs may share validations but never instantiate a game.
 UI_NODES=('Label','RichTextLabel','TextureRect','Button','TextureButton','Panel','PanelContainer',
           'HBoxContainer','VBoxContainer','MarginContainer','CenterContainer','GridContainer',
+          'SplitContainer','HSplitContainer','VSplitContainer','FoldableContainer','ReferenceRect',
           'AspectRatioContainer','FlowContainer','HFlowContainer','VFlowContainer','HSeparator','VSeparator',
           'HSlider','VSlider','ProgressBar','CheckBox','CheckButton','LineEdit','TextEdit',
           'ScrollContainer','HScrollBar','VScrollBar','TabBar','TabContainer','OptionButton','ItemList',
-          'MenuButton','PopupMenu','Tree','ColorPicker','ColorPickerButton','LinkButton','SpinBox')
+          'MenuButton','PopupMenu','AcceptDialog','ConfirmationDialog','Tree','ColorPicker','ColorPickerButton','LinkButton','SpinBox')
 RESOURCE_CODECS={'AtlasTexture':'sprites','SpriteFrames':'sprites','TileSet':'tiles','CircleShape2D':'physics'}
 RESOURCE_CODECS['TileMapPattern']='tiles'
+RESOURCE_CODECS.update(dict.fromkeys(('AnimatedTexture','PlaceholderTexture2D'),'sprites'))
+RESOURCE_CODECS['TileSetScenesCollectionSource']='tiles'
 RESOURCE_CODECS['BitMap']='bitmap'
 RESOURCE_CODECS['SceneReplicationConfig']='rpc_bindings'
 RESOURCE_CODECS['ButtonGroup']='ui'
+RESOURCE_CODECS['FoldableGroup']='ui'
 RESOURCE_CODECS['Shortcut']='shortcuts'
-RESOURCE_CODECS.update(dict.fromkeys(('StyleBoxEmpty','StyleBoxFlat'),'ui_stylebox'))
+RESOURCE_CODECS.update(dict.fromkeys(('StyleBoxEmpty','StyleBoxFlat','StyleBoxLine','StyleBoxTexture'),'ui_stylebox'))
 RESOURCE_CODECS['Theme']='ui_theme'
 RESOURCE_CODECS['LabelSettings']='ui_label_settings'
 RESOURCE_CODECS.update(dict.fromkeys(('Animation','AnimationLibrary'),'animations'))
 RESOURCE_CODECS.update(dict.fromkeys(('AnimationNodeBlendTree','AnimationNodeAnimation','AnimationNodeStateMachine',
                                       'AnimationNodeStateMachineTransition','AnimationNodeBlendSpace1D','AnimationNodeBlendSpace2D'),'blend_tree'))
 AUDIO_TYPES=('AudioStreamWAV','AudioStreamMP3','AudioStreamOggVorbis','AudioStreamInteractive',
-             'AudioStreamGenerator','AudioStreamPolyphonic','AudioStreamRandomizer','AudioStreamSynchronized')
+             'AudioStreamGenerator','AudioStreamPolyphonic','AudioStreamRandomizer','AudioStreamSynchronized','AudioStreamPlaylist')
 RESOURCE_CODECS.update(dict.fromkeys(AUDIO_TYPES,'audio'))
 AUDIO_EFFECT_TYPES=('AudioEffectAmplify','AudioEffectPanner','AudioEffectFilter','AudioEffectLowPassFilter',
                     'AudioEffectHighPassFilter','AudioEffectBandPassFilter','AudioEffectNotchFilter',
-                    'AudioEffectLowShelfFilter','AudioEffectHighShelfFilter')
+                    'AudioEffectLowShelfFilter','AudioEffectHighShelfFilter','AudioEffectReverb',
+                    'AudioEffectCapture','AudioEffectSpectrumAnalyzer')
 RESOURCE_CODECS.update(dict.fromkeys(AUDIO_EFFECT_TYPES,'audio'))
 RESOURCE_CODECS['AudioBusLayout']='audio'
 RESOURCE_CODECS['CanvasItemMaterial']='materials'
 RESOURCE_CODECS['OccluderPolygon2D']='lights'
+RESOURCE_CODECS['SkeletonModificationStack2D']='skeleton_bindings'
 RESOURCE_CODECS.update(dict.fromkeys(('ParticleProcessMaterial','CurveTexture','CurveXYZTexture'),'gpu_particles'))
 RESOURCE_CODECS.update(dict.fromkeys(('Shader','ShaderMaterial'),'shaders'))
 RESOURCE_CODECS['NavigationPolygon']='navigation'
+RESOURCE_CODECS['NavigationMeshSourceGeometryData2D']='navigation_source'
+RESOURCE_CODECS.update(dict.fromkeys(('PlaneMesh','QuadMesh','ArrayMesh','MultiMesh'),'mesh2d'))
 RESOURCE_CODECS.update(dict.fromkeys(('Curve','Gradient','Curve2D'),'curves'))
 RESOURCE_CODECS.update(dict.fromkeys(('CapsuleShape2D','SegmentShape2D','ConvexPolygonShape2D','ConcavePolygonShape2D',
                                       'WorldBoundaryShape2D','SeparationRayShape2D','PhysicsMaterial'),'physics'))

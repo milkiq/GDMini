@@ -1,0 +1,7 @@
+{
+  "id":"animated_texture",
+  "depends":["resources","canvas"],
+  "types":{"AnimatedTexture":{"constructible":true,"properties":"frames current_frame pause one_shot speed_scale",
+      "methods":"set_frames get_frames set_current_frame get_current_frame set_pause get_pause set_one_shot get_one_shot set_speed_scale get_speed_scale set_frame_texture get_frame_texture set_frame_duration get_frame_duration"}},
+  "limits":["Up to 256 frames, driven by unscaled 2D draw intervals. Shared texture identity and frame state per game."]
+}

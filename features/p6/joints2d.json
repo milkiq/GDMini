@@ -1,0 +1,30 @@
+{
+  "id": "joints2d",
+  "depends": ["rigid"],
+  "types": {
+    "Joint2D": {
+      "abstract": true,
+      "properties": "node_a node_b bias disable_collision",
+      "methods": "get_rid get_node_a set_node_a get_node_b set_node_b get_bias set_bias get_exclude_nodes_from_collision set_exclude_nodes_from_collision"
+    },
+    "PinJoint2D": {
+      "constructible": true,
+      "properties": "softness angular_limit_enabled angular_limit_lower angular_limit_upper motor_enabled motor_target_velocity",
+      "methods": "get_softness set_softness is_angular_limit_enabled set_angular_limit_enabled get_angular_limit_lower set_angular_limit_lower get_angular_limit_upper set_angular_limit_upper is_motor_enabled set_motor_enabled get_motor_target_velocity set_motor_target_velocity"
+    },
+    "DampedSpringJoint2D": {
+      "constructible": true,
+      "properties": "length rest_length stiffness damping",
+      "methods": "get_length set_length get_rest_length set_rest_length get_stiffness set_stiffness get_damping set_damping"
+    },
+    "GrooveJoint2D": {
+      "constructible": true,
+      "properties": "length initial_offset",
+      "methods": "get_length set_length get_initial_offset set_initial_offset"
+    }
+  },
+  "limits": [
+    "Joint nodes require two distinct PhysicsBody2D nodes. Anchor geometry is captured when the joint binds.",
+    "The sequential solver shares impulses with rigid contacts. Dense connected systems may differ in iteration order."
+  ]
+}

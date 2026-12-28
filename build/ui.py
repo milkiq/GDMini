@@ -6,6 +6,7 @@ import tempfile
 from pathlib import Path
 
 import source as _source
+from sprites import TEXTURE_TYPES
 from source import HERE, check, invoke, read, save, settings, sha
 from ui_text import collect_text, constructor_sources, TEXT_CONSTRUCTORS
 from ui_rich import RichFonts, hints as rich_hints
@@ -13,10 +14,11 @@ from custom_draw_bindings import add_jobs as add_draw_jobs
 
 TEXT_TYPES = TEXT_CONSTRUCTORS
 BUTTON_TYPES = ('Button', 'CheckBox', 'CheckButton','OptionButton','MenuButton','ColorPickerButton')
+DIALOG_TYPES = ('AcceptDialog','ConfirmationDialog')
 FLOW_TYPES = ('FlowContainer', 'HFlowContainer', 'VFlowContainer')
 STYLE_TYPES = (*TEXT_TYPES, 'Panel', 'PanelContainer', 'HBoxContainer', 'VBoxContainer', 'MarginContainer',
                'GridContainer', *FLOW_TYPES, 'HSeparator', 'VSeparator', 'HSlider', 'VSlider',
-               'ScrollContainer', 'HScrollBar', 'VScrollBar')
+               'ScrollContainer', 'HScrollBar', 'VScrollBar','SplitContainer','HSplitContainer','VSplitContainer')
 BUILTIN_FONT_SHA = '55809808749613ed9ef9ad4f61424a14d2aa265d74369ad43403b9761aa6bac4'
 MODES = {
     'Label': {'horizontal_alignment': (0, 1, 2), 'vertical_alignment': (0, 1, 2),
@@ -29,6 +31,9 @@ MODES = {
     'LinkButton': {'underline':(0,1,2),'action_mode':(0,1),'text_overrun_behavior':tuple(range(7)),
                    'text_direction':(-1,0,1,2,3)},
     'SpinBox': {'alignment':(0,1,2,3),'format_auto_translate_mode':(0,1,2)},
+    'FoldableContainer': {'title_alignment':(0,1,2),'title_position':(0,1),
+                          'title_text_overrun_behavior':tuple(range(7)),'title_text_direction':(0,1,2,3)},
+    **dict.fromkeys(('SplitContainer','HSplitContainer','VSplitContainer'),{'dragger_visibility':(0,1,2)}),
     'LineEdit': {'alignment': (0, 1, 2, 3), 'virtual_keyboard_type': tuple(range(8))},
     'ItemList': {'select_mode': (0,1,2), 'icon_mode': (0,1)},
     'Tree': {'select_mode': (0,1,2)},
@@ -109,12 +114,13 @@ def _text_targets(events, scripts):
         for e in row['events']:
             op = e['op']
             method = e.get('method')
-            if op == 'write_set_named' and e.get('name') == 'text':
+            if op == 'write_set_named' and e.get('name') in ('text','title','dialog_text','ok_button_text','cancel_button_text'):
                 kind = e['target'].get('t')
-            elif op == 'write_set_member' and e.get('name') == 'text':
+            elif op == 'write_set_member' and e.get('name') in ('text','title','dialog_text','ok_button_text','cancel_button_text'):
                 kind = (scripts or {}).get(row.get('path'), {}).get('base', 'UnlinkedScript')
-            elif isinstance(method, dict) and method.get('name') in ('set_text', 'append_text','add_tab',
+            elif isinstance(method, dict) and method.get('name') in ('set_text','set_title', 'append_text','add_tab',
                     'set_tab_title','add_item','add_icon_item','add_separator','set_item_text','set_placeholder',
+                    'add_cancel_button','add_button','set_ok_button_text','set_cancel_button_text',
                     'set_column_title','set_suffix','set_prefix','set_format','set_plural_format','add_check_item','add_icon_check_item','add_radio_check_item',
                     'add_icon_radio_check_item','add_multistate_item','add_submenu_item','add_submenu_node_item',
                     'add_shortcut','add_icon_shortcut','add_check_shortcut','add_icon_check_shortcut',
@@ -127,7 +133,9 @@ def _text_targets(events, scripts):
                 # source code) is not a runtime text widget.
                 kind = (scripts or {}).get(kind[7:], {}).get('base', 'UnlinkedScript')
             if kind == 'Button':
-                targets.setdefault(row.get('path'), set()).update(BUTTON_TYPES)
+                targets.setdefault(row.get('path'), set()).update((*BUTTON_TYPES,*DIALOG_TYPES))
+            elif kind in (*DIALOG_TYPES,'Window','Label'):
+                targets.setdefault(row.get('path'), set()).update((kind,*DIALOG_TYPES))
             elif kind == 'PopupMenu':
                 targets.setdefault(row.get('path'), set()).update(('MenuButton','OptionButton','PopupMenu'))
             elif kind == 'LineEdit':
@@ -326,11 +334,12 @@ def prepare(project, raw, reg, events=(), package_owners=None):
     for path, scene in raw['scenes'].items():
         for node in scene['nodes']:
             if not node['type'] and (node.get('ui') or 'label_settings' in dict(node['props'])
-                                     or not node.get('instance') and 'text' in dict(node['props'])):
+                                     or not node.get('instance') and {'text','title'} & dict(node['props']).keys()):
                 views[id(node)] = effective(path,node['path'])
                 continue
             if 'instance' in node:
-                text = dict(node['props']).get('text')
+                props = dict(node['props'])
+                text = props.get('text',props.get('title'))
                 if isinstance(text, str):
                     overrides.setdefault(node['instance'], []).append((owners.get(path,'main'),node,text))
     # Allocate startup IDs first, even when a later room sorts before the menu.
@@ -352,6 +361,8 @@ def prepare(project, raw, reg, events=(), package_owners=None):
                 style.pop('themeKeys',None)
                 style.pop('themeBase',None)
             check('gdmini_ui' not in props, 'UI_FIELD', where, 'private style slot')
+            if any(isinstance(v,dict) and 'line' in v for v in style.values()):
+                reg.feature('ui_line_paint',where)
             if any(isinstance(v,dict) and ('widths' in v or 'corners' in v or 'expand' in v)
                    for v in style.values()):
                 reg.feature('ui_asymmetric',where)
@@ -369,7 +380,7 @@ def prepare(project, raw, reg, events=(), package_owners=None):
                 key = (owners.get(path, 'main'), spec.get('path'), size, outline)
                 job = jobs.setdefault(key, dict(spec, id=len(jobs), size=size, outline=outline, where=where, required={''}))
                 kinds.setdefault(key, set()).add(kind)
-                texts = [(job, props.get('text', ''))]
+                texts = [(job, props.get('title' if kind=='FoldableContainer' else 'text', ''))]
                 if kind=='Label':
                     settings_ref=props.get('label_settings')
                     assigned=settings_ref.get('path') if isinstance(settings_ref,dict) else None
@@ -384,6 +395,8 @@ def prepare(project, raw, reg, events=(), package_owners=None):
                     texts.extend((job,s) for s in collect_items(node,scene,kind,where))
                 if kind=='SpinBox':
                     texts.extend((job,props.get(name,'')) for name in ('prefix','suffix','format','plural_format'))
+                if kind in DIALOG_TYPES:
+                    texts.extend((job,props.get(name,'')) for name in ('title','dialog_text','ok_button_text','cancel_button_text'))
                 if kind in ('LineEdit','TextEdit'):
                     texts.append((job, props.get('placeholder_text', '')))
                     if props.get('secret'):
@@ -483,7 +496,10 @@ def prepare(project, raw, reg, events=(), package_owners=None):
             if 'SpinBox' in kinds[key]:
                 job['required'].update('0123456789.W+- ,e%()*/=<>Invalid')
                 job['clusters']=True
-            if 'LinkButton' in kinds[key]:
+            if set(DIALOG_TYPES) & kinds[key]:
+                job['required'].update(('OK','Cancel','Alert!','Please Confirm...','…'))
+                job['clusters']=True
+            if {'LinkButton','FoldableContainer'} & kinds[key]:
                 job['required'].add('…')
                 job['clusters']=True
             if 'LineEdit' in kinds[key]:
@@ -532,12 +548,18 @@ def prepare(project, raw, reg, events=(), package_owners=None):
 
 
 def validate(path, spec, raw, reg):
+    if spec.get('kind')=='FoldableGroup':
+        check(spec.get('dependencies')==[] and type(spec.get('allow_folding_all')) is bool and
+              type(spec.get('local')) is bool,'FOLDABLE_GROUP',path,'expected a native foldable group')
+        return
     check(spec.get('kind')=='ButtonGroup' and spec.get('dependencies')==[] and
           type(spec.get('allow_unpress')) is bool and type(spec.get('local')) is bool,
           'BUTTON_GROUP',path,'expected a native button group')
 
 
 def factory(path,spec,imp,q):
+    if spec['kind']=='FoldableGroup':
+        return 'new '+imp('FoldableGroup')+'('+q(path)+','+q(spec['allow_folding_all'])+')'
     return 'new '+imp('ButtonGroup')+'('+q(path)+','+q(spec['allow_unpress'])+')'
 
 
@@ -596,8 +618,8 @@ def validate_node(node, raw):
     for key in ('texture', 'texture_normal', 'texture_pressed', 'texture_disabled', 'texture_hover', 'texture_focused', 'gdmini_panel_texture', 'icon'):
         value = props.get(key)
         if value is not None:
-            check(isinstance(value, dict) and value.get('k') in ('Texture2D', 'AtlasTexture'), 'UI_TEXTURE', loc,
-                  'expected PNG or atlas')
+            check(isinstance(value, dict) and value.get('k') in TEXTURE_TYPES, 'UI_TEXTURE', loc,
+                  'expected a linked texture')
     if kind in ('Panel', 'PanelContainer'):
         box = props.get('gdmini_ui', {}).get('v', {}).get('panel', {})
         if 'slice' in box:
@@ -605,7 +627,8 @@ def validate_node(node, raw):
             x, y, width, height = box['region']
             check('gdmini_panel_texture' in props and min(left, top, right, bottom, x, y) >= 0 and
                   width >= left + right and height >= top + bottom, 'UI_SLICE', loc, 'invalid texture margins')
-    for key,expected in (('texture_click_mask','BitMap'),('button_group','ButtonGroup'),('label_settings','LabelSettings'),('shortcut','Shortcut')):
+    for key,expected in (('texture_click_mask','BitMap'),('button_group','ButtonGroup'),('foldable_group','FoldableGroup'),
+                         ('label_settings','LabelSettings'),('shortcut','Shortcut')):
         value=props.get(key)
         if value is not None:
             check(isinstance(value,dict) and value.get('k')==expected and

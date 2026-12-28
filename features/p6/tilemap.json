@@ -24,7 +24,7 @@
     "TileMap.get_coords_for_body_rid": "tile_bodies"
   },
   "limits": [
-    "Godot 4.x TileMap format 2, up to 4096 serialized layers, shared square atlas TileSets and static collision. No per-cell Y sorting, animated bodies, tile navigation, proxies or terrain painting.",
+    "Godot 4.x TileMap format 2, up to 4096 serialized layers, shared orthogonal TileSets and static atlas collision. No per-cell Y sorting, animated bodies, tile navigation, proxies or terrain painting.",
     "Legacy type tests require a TileMap scene, script base or constructor. Projects migrated to TileMapLayer retain the existing guarded fallback."
   ]
 }

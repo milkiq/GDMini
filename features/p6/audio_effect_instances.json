@@ -1,0 +1,6 @@
+{
+  "id":"audio_effect_instances",
+  "depends":["audio_effects"],
+  "types":{"AudioEffectInstance":{"abstract":true}},
+  "limits":["One stereo instance per bus effect. Editing the slot list recreates all instances on that bus."]
+}

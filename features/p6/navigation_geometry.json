@@ -1,0 +1,14 @@
+{
+  "id": "navigation_geometry",
+  "depends": ["resources"],
+  "types": {
+    "NavigationMeshSourceGeometryData2D": {
+      "constructible": true,
+      "properties": "traversable_outlines obstruction_outlines projected_obstructions",
+      "methods": "clear has_data set_traversable_outlines get_traversable_outlines set_obstruction_outlines get_obstruction_outlines append_traversable_outlines append_obstruction_outlines add_traversable_outline add_obstruction_outline merge add_projected_obstruction clear_projected_obstructions set_projected_obstructions get_projected_obstructions get_bounds"
+    }
+  },
+  "limits": [
+    "Source geometry data, merge and bounds only. No general runtime navigation mesh baking."
+  ]
+}

@@ -1,25 +1,23 @@
-import {Resource} from './resource.js'
-import type {AudioStage} from './audio-port.js'
+import {AudioEffect,AudioEffectInstance,finite} from './audio-effect-core.js'
+import {AudioEffectCapture,AudioEffectSpectrumAnalyzer} from './audio-bus-taps.js'
+import {AudioEffectReverb} from './audio-reverb.js'
+import type {AudioStage,AudioFilterStage} from './audio-port.js'
+export {AudioEffect,AudioEffectInstance} from './audio-effect-core.js'
+export {AudioEffectCapture,AudioEffectSpectrumAnalyzer,AudioEffectSpectrumAnalyzerInstance} from './audio-bus-taps.js'
+export {AudioEffectReverb} from './audio-reverb.js'
 
-type FilterKind=Exclude<AudioStage['kind'],'pan'>
-type Settings={volume_db?:number|null;pan?:number;cutoff_hz?:number;resonance?:number;gain?:number;db?:number}
+declare const GDMINI_AUDIO_EFFECT_INSTANCES:boolean
+declare const GDMINI_AUDIO_BUS_DSP:boolean
+declare const GDMINI_AUDIO_REVERB:boolean
+declare const GDMINI_AUDIO_CAPTURE:boolean
+declare const GDMINI_AUDIO_SPECTRUM:boolean
+type FilterKind=AudioFilterStage['kind']
+type Settings={volume_db?:number|null;pan?:number;cutoff_hz?:number;resonance?:number;gain?:number;db?:number;
+  buffer_length?:number;fft_size?:number;predelay_msec?:number;predelay_feedback?:number;room_size?:number;
+  damping?:number;spread?:number;hipass?:number;dry?:number;wet?:number}
 export type EffectSpec={kind:string;properties:Settings;path?:string}
-export type EffectSlot={effect:AudioEffect;enabled:boolean}
+export type EffectSlot={effect:AudioEffect;enabled:boolean;instance?:AudioEffectInstance}
 export type EffectConfig={effect:AudioEffect|EffectSpec;enabled:boolean}
-function finite(value:number){
-  value=Math.fround(value)
-  if(!Number.isFinite(value))throw RangeError('Invalid audio effect value')
-  return value
-}
-export class AudioEffect extends Resource {
-  readonly _listeners=new Set<()=>void>()
-  _stage?:AudioStage
-  _notify(stage?:AudioStage){
-    this._stage=stage
-    // Refresh can replace a bus and update the effect subscriptions.
-    for(const listener of [...this._listeners])listener()
-  }
-}
 
 export class AudioEffectAmplify extends AudioEffect {
   #volume=0
@@ -120,12 +118,19 @@ export class AudioEffectHighShelfFilter extends AudioEffectFilter {
 
 const constructors:Record<string,new(data?:Settings,path?:string)=>AudioEffect>={
   AudioEffectAmplify,AudioEffectPanner,AudioEffectFilter,AudioEffectLowPassFilter,AudioEffectHighPassFilter,
-  AudioEffectBandPassFilter,AudioEffectNotchFilter,AudioEffectLowShelfFilter,AudioEffectHighShelfFilter
+  AudioEffectBandPassFilter,AudioEffectNotchFilter,AudioEffectLowShelfFilter,AudioEffectHighShelfFilter,
+  ...(typeof GDMINI_AUDIO_SPECTRUM==='undefined'||GDMINI_AUDIO_SPECTRUM?{AudioEffectSpectrumAnalyzer}:{}),
+  ...(typeof GDMINI_AUDIO_REVERB==='undefined'||GDMINI_AUDIO_REVERB?{AudioEffectReverb}:{}),
+  ...(typeof GDMINI_AUDIO_CAPTURE==='undefined'||GDMINI_AUDIO_CAPTURE?{AudioEffectCapture}:{})
 }
+type Level={kind:'level';gain:number}
 export class AudioEffectRack {
   #resources=new Map<string,AudioEffect>()
   #watched=new Set<AudioEffect>()
   #chains:(readonly AudioStage[]|undefined)[]=[]
+  #ordered=false
+  #levels?:WeakMap<object,Level>
+  #sends?:WeakMap<readonly AudioStage[],AudioStage>
   constructor(private readonly refresh:()=>void){}
   resource(spec:EffectSpec){
     const existing=spec.path&&this.#resources.get(spec.path)
@@ -136,10 +141,17 @@ export class AudioEffectRack {
     if(spec.path)this.#resources.set(spec.path,effect)
     return effect
   }
-  watch(buses:readonly {effects:EffectSlot[]}[]){
+  watch(buses:readonly {effects:EffectSlot[]}[],rate:number){
     const next=new Set<AudioEffect>()
     this.#chains.length=buses.length
-    for(const bus of buses)for(const {effect} of bus.effects){
+    this.#ordered=false
+    for(const bus of buses)for(const slot of bus.effects){
+      const {effect}=slot
+      if(typeof GDMINI_AUDIO_EFFECT_INSTANCES==='undefined'||GDMINI_AUDIO_EFFECT_INSTANCES)
+        slot.instance??=effect._instantiate?.(rate)??new AudioEffectInstance(undefined,
+          (Object.keys(constructors).find(name=>effect.constructor===constructors[name])??'AudioEffect')+'Instance')
+      if((typeof GDMINI_AUDIO_BUS_DSP==='undefined'||GDMINI_AUDIO_BUS_DSP)&&
+         (slot.instance?._stage||effect._stage?.kind==='reverb'))this.#ordered=true
       if(!this.#watched.has(effect))effect._listeners.add(this.refresh)
       next.add(effect)
     }
@@ -147,16 +159,37 @@ export class AudioEffectRack {
     this.#watched=next
   }
   route(index:number){return this.#chains[index]}
-  // Amplification commutes with every supported stage. Fold it into the
-  // existing per-voice gain. Preserve the order of stereo and filter stages.
-  apply(index:number,parent:number,slots:readonly EffectSlot[]){
+  routes(){return this.#ordered?this.#chains as (readonly AudioStage[])[]:undefined}
+  #level(owner:object,gain:number){
+    const levels=this.#levels??=new WeakMap()
+    let stage=levels.get(owner)
+    if(!stage)levels.set(owner,stage={kind:'level',gain})
+    stage.gain=gain
+    return stage
+  }
+  // Only linear, unobserved routes can fold amplification into the voice.
+  // A capture or an analyzer sees the level at its exact slot. Share each
+  // parent bus so that its inputs sum before its processors run.
+  apply(index:number,parent:number,slots:readonly EffectSlot[],bypass:boolean,volume:number){
     let gain=1
     const next:AudioStage[]=[]
-    for(const {effect,enabled} of slots)if(enabled){
-      if(effect instanceof AudioEffectAmplify)gain*=effect.volume_linear
+    if(!bypass)for(const {effect,enabled,instance} of slots)if(enabled){
+      if((typeof GDMINI_AUDIO_BUS_DSP==='undefined'||GDMINI_AUDIO_BUS_DSP)&&this.#ordered&&effect instanceof AudioEffectAmplify)
+        next.push(this.#level(effect,effect.volume_linear))
+      else if(effect instanceof AudioEffectAmplify)gain*=effect.volume_linear
+      else if((typeof GDMINI_AUDIO_BUS_DSP==='undefined'||GDMINI_AUDIO_BUS_DSP)&&instance?._stage)
+        next.push(instance._stage)
       else if(effect._stage)next.push(effect._stage)
     }
-    if(index&&this.#chains[parent])next.push(...this.#chains[parent]!)
+    if((typeof GDMINI_AUDIO_BUS_DSP==='undefined'||GDMINI_AUDIO_BUS_DSP)&&this.#ordered){
+      next.push(this.#level(slots,volume))
+      if(index){
+        const target=this.#chains[parent]!,sends=this.#sends??=new WeakMap()
+        let stage=sends.get(target)
+        if(!stage)sends.set(target,stage={kind:'send',target})
+        next.push(stage)
+      }
+    }else if(index&&this.#chains[parent])next.push(...this.#chains[parent]!)
     const prior=this.#chains[index]
     if(!next.length)this.#chains[index]=undefined
     else if(prior?.length!==next.length||next.some((stage,i)=>stage!==prior[i]))this.#chains[index]=next

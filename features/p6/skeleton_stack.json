@@ -1,0 +1,19 @@
+{
+  "id": "skeleton_stack",
+  "depends": ["skeleton2d","resource_changed"],
+  "types": {
+    "SkeletonModificationStack2D": {
+      "constructible": true,
+      "properties": "enabled strength",
+      "methods": "get_enabled set_enabled get_strength set_strength get_is_setup get_skeleton"
+    }
+  },
+  "members": {
+    "Skeleton2D.set_modification_stack": "skeleton_stack",
+    "Skeleton2D.get_modification_stack": "skeleton_stack",
+    "Skeleton2D.execute_modifications": "skeleton_stack"
+  },
+  "limits": [
+    "Empty stacks and manual local pose overrides. Individual SkeletonModification2D resources are unsupported."
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "id":"class_database",
+  "depends":["packed_strings","collections"],
+  "types":{
+    "ClassDB":{"abstract":true,"methods":"get_class_list get_inheriters_from_class get_parent_class class_exists is_parent_class can_instantiate class_get_api_type class_has_signal class_get_signal class_get_signal_list class_get_property_getter class_get_property_setter class_has_method class_get_method_argument_count class_get_integer_constant_list class_has_integer_constant class_get_integer_constant class_has_enum class_get_enum_list class_get_enum_constants class_get_integer_constant_enum is_class_enum_bitfield is_class_enabled is_class_exposed"}
+  },
+  "limits":["Read-only metadata of supported native types and their ancestry. Methods and signals report registered names. No dynamic constructor, object property access or host dispatch."]
+}

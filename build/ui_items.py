@@ -1,6 +1,7 @@
 """Lower Godot's indexed scene properties without widening script property access."""
 import re
 from source import check
+from sprites import TEXTURE_TYPES
 
 _MENU={'text':str,'id':int,'separator':bool,'disabled':bool,'icon':dict,
        'checkable':int,'checked':bool,'indeterminate':bool}
@@ -39,7 +40,7 @@ def collect_items(node,scene,kind,where):
         if field=='checkable':
             check(value in (0,1,2),'UI_ITEMS',where,key,'expected none, checkbox or radio button')
         if field=='icon' and value is not None:
-            check(value.get('k') in ('Texture2D','AtlasTexture'),'UI_ITEMS',where,key,'expected a linked texture')
+            check(value.get('k') in TEXTURE_TYPES,'UI_ITEMS',where,key,'expected a linked texture')
         if field in ('title','text'):
             check('\n' not in value,'UI_ITEMS',where,key,'expected single-line item text')
             words.append(value)

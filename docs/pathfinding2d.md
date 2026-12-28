@@ -148,6 +148,26 @@ func apply_velocity(safe: Vector2):
 
 当前实现按单线程顺序处理邻居。密集人群、相交边缘、轮廓拐角、等代价路线和重合区域的归属可能与原版不同。暂不支持动态网格雕刻或任意场景几何的实时烘焙。`bake_navigation_polygon()` 仅能使用导出时验证的静态源快照。
 
+## 导航源几何数据
+
+`NavigationMeshSourceGeometryData2D` 可以在脚本中创建，或从项目中的共享、无脚本 `.tres` 和内嵌资源加载。它收集可通行轮廓、阻挡轮廓及带 `carve` 标记的投影障碍。单独使用时只引入 `navigation_geometry`，无需寻路服务器。
+
+```gdscript
+var data := NavigationMeshSourceGeometryData2D.new()
+data.add_traversable_outline(PackedVector2Array([
+    Vector2(0, 0), Vector2(64, 0), Vector2(64, 48), Vector2(0, 48)
+]))
+data.add_projected_obstruction(PackedVector2Array([
+    Vector2(4, 6), Vector2(12, 6), Vector2(8, 14)
+]), true)
+var area := data.get_bounds()
+```
+
+- `has_data()` 只检查是否存在可通行轮廓条目。`get_bounds()` 包含三类数据的所有顶点，修改数据后重新计算。只有障碍时仍可能得到非空包围盒。
+- `add_traversable_outline()` 和 `add_obstruction_outline()` 至少需要两个点。属性和获取方法返回独立快照。投影障碍字典包含 `version = 1`、按 x、y 交替排列的 `PackedFloat32Array` 和 `carve` 布尔值。
+- Godot 4.8 的两个 `append_*_outlines()` 方法按目标索引读取输入。例如已有 `[a]` 时，追加 `[b, c]` 得到 `[a, c, []]`。要保留全部轮廓，可逐条添加，或用 `merge(other)` 合并另一份数据的三类条目。
+- 数据变更不会直接更新导航地图或路径。动态网格雕刻和任意运行时源几何烘焙仍不支持。已有的静态烘焙快照约束保持不变。
+
 ## 验证
 
 ```sh
@@ -158,6 +178,8 @@ python -B -X utf8 tests/astar3d.py
 python -B -X utf8 tests/navigation_agent.py
 python -B -X utf8 tests/navigation_dynamic.py
 python -B -X utf8 tests/navigation_link.py
+node --test tests/navigation_geometry.test.mjs
+python -B -X utf8 tests/navigation_geometry.py
 ```
 
 原生回放覆盖 1,024 条二维有向图路径、512 条三维路径、1,024 条跳点路径、双区域导航和两个并行游戏实例中的动态地图、路径更新及安全速度。还可用 `python -B -X utf8 tests/pathfinding_export.py .work/routes-check` 在新的输出目录执行已有的 960 条普通网格路径回归。

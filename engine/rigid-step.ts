@@ -13,7 +13,10 @@ import {RigidBody2D,rigidState,type PhysicsDirectBodyState2D,type RigidContact} 
 import type {SceneTree} from './tree.js'
 import {Vector2} from './value.js'
 import {objectRID} from './variants.js'
+import {prepareJoints} from './joint-step.js'
 
+declare const GDMINI_JOINTS_2D:boolean
+declare const GDMINI_JOINT_ITERATIONS:number
 declare const GDMINI_ONE_WAY:boolean
 declare const GDMINI_WORLD_BOUNDARY:boolean
 declare const GDMINI_TILE_SURFACES:boolean
@@ -277,7 +280,13 @@ export function stepRigid(tree:SceneTree,actors:Set<Node2D>,fields:(actor:RigidB
       for(const {b,other,at} of swept)register(contacts,a,b,fixture,other,at,surface,first)
     }
   }
-  for(let i=0;i<16;i++)for(const c of contacts)solve(c)
+  const joints=typeof GDMINI_JOINTS_2D==='undefined'||GDMINI_JOINTS_2D?
+    prepareJoints(tree,bodies,dt,velocity,impulse):undefined
+  const iterations=joints?.length&&typeof GDMINI_JOINT_ITERATIONS!=='undefined'?GDMINI_JOINT_ITERATIONS:16
+  for(let i=0;i<iterations;i++){
+    if(joints)for(const apply of joints)apply()
+    for(const c of contacts)solve(c)
+  }
   for(const c of contacts){
     const j=c.normal.times(c.normalImpulse).plus(c.tangent.times(c.tangentImpulse))
     if(c.recordA)c.recordA.nextImpulse=j

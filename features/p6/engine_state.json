@@ -3,6 +3,6 @@
   "depends":["script_services"],
   "types":{
     "Engine":{"abstract":true,"methods":"is_editor_hint get_main_loop get_version_info get_frames_per_second get_process_frames get_physics_frames is_in_physics_frame get_physics_interpolation_fraction get_frames_drawn get_physics_ticks_per_second get_max_physics_steps_per_frame get_time_scale set_time_scale has_singleton get_singleton register_singleton unregister_singleton get_physics_jitter_fix set_physics_jitter_fix","properties":"physics_jitter_fix time_scale","readonly":"physics_ticks_per_second max_physics_steps_per_frame"},
-    "OS":{"abstract":true,"methods":"has_feature get_name get_locale get_locale_language get_preferred_locales is_debug_build get_keycode_string find_keycode_from_string is_keycode_unicode"}
+    "OS":{"abstract":true,"methods":"has_feature get_name get_locale get_locale_language get_preferred_locales is_debug_build get_keycode_string find_keycode_from_string is_keycode_unicode open_midi_inputs close_midi_inputs get_connected_midi_inputs"}
   }
 }

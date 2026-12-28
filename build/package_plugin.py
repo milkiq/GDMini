@@ -139,10 +139,18 @@ def assemble_plugin(stage_addon: Path, version: str, api_path: Path | None) -> N
         copy_file(HOME / 'THIRD_PARTY_NOTICES.md', sdk / 'THIRD_PARTY_NOTICES.md')
 
     # Runtime JS, hosts, feature manifests
-    dist_dir = HOME / 'dist'
-    if not (dist_dir / 'index.js').is_file():
-        raise FileNotFoundError('Missing compiled dist/index.js. Run `npm run build` first.')
-    copy_dir(dist_dir, sdk / 'dist', skip_suffixes=('.ts', '.map'))
+    # tsc leaves outputs from deleted or renamed modules in dist. Publish
+    # exactly the current engine/**/*.ts entry set from tsconfig.json.
+    engine = HOME / 'engine'
+    sources = {p.relative_to(engine).with_suffix('.js') for p in engine.rglob('*.ts')
+               if p.is_file() and not p.name.endswith('.d.ts')}
+    if Path('index.js') not in sources:
+        raise FileNotFoundError('Missing engine/index.ts. Package the plugin from a source checkout.')
+    for relative in sorted(sources):
+        compiled = HOME / 'dist' / relative
+        if not compiled.is_file():
+            raise FileNotFoundError(f'Missing compiled dist/{relative.as_posix()}. Run `npm run build` first.')
+        copy_file(compiled, sdk / 'dist' / relative)
     copy_dir(HOME / 'hosts', sdk / 'hosts')
     copy_dir(HOME / 'features', sdk / 'features')
     copy_dir(HOME / 'skills/gdmini-adapt', sdk / 'skills/gdmini-adapt')

@@ -64,6 +64,7 @@ function textOf(value:unknown,depth=0,hint=''):string{
       return handleOwner(callableObject(fn))+'::'+name
     }
   }
+  if(typeof value==='bigint')return String(value)
   if(typeof value==='string')return depth?JSON.stringify(value):value
   if(typeof value==='boolean'||(hint!=='float'&&Number.isSafeInteger(value)))return String(value)
   if(typeof value==='number')return formatReal(value)

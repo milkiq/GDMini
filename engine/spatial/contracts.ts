@@ -5,6 +5,7 @@ import type {ActionConfig} from '../actions.js'
 import type {SaveStorage,WindowState} from '../ports.js'
 import type {DataFiles} from '../files.js'
 import type {NetworkPort} from '../network-port.js'
+import type {MidiInputPort} from '../platform.js'
 import type {LocaleCatalog,TranslationServer} from '../translation.js'
 import type {PackageManager,PackageManifest} from '../packages.js'
 import type {Camera3D,SpatialNode,SpatialWindow} from './nodes.js'
@@ -22,6 +23,7 @@ export interface SpatialHost {
   args?:string[]
   mobile?:boolean
   platformFeatures?:readonly string[]
+  midi?:MidiInputPort
   windowState?:WindowState
   touchscreen?:boolean
   dpi?:number
@@ -103,6 +105,7 @@ export interface ProjectData {
     ramps3d?:boolean,
       sky3d?:boolean,
     translations?:readonly LocaleCatalog[],locale_fallback?:string,locale_test?:string,
+    pseudolocalization?:import('../pseudolocalization.js').PseudoConfig,
     name?:string,seed?:number,emulate_touch_from_mouse?:boolean,emulate_mouse_from_touch?:boolean,
     ignore_joypad_on_unfocused_application?:boolean}
   autoloads:{name:string,path:string,script?:string,singleton:boolean}[]
@@ -110,8 +113,12 @@ export interface ProjectData {
   catalog:Record<string,any>
   textures:Record<string,{width:number,height:number,file:string,alpha_file?:string,rgb9e5_height?:number}>
   aliases:Record<string,string>
+  resourceUIDs?:Record<string,string>
   dataFiles:DataFiles
   resourceIndex?:import('../resource-index.js').ResourceInfo
+  sceneStates?:Record<string,import('../scene-state.js').StateLayout>
+  classDB?:import('../class-database.js').ClassTable
+  singletons?:readonly string[]
   saveSlots?:readonly import('../resource-saver.js').ResourceSlot[]
   fileProbes?:string[]
   actions?:ActionConfig

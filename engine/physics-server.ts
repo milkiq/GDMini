@@ -8,6 +8,8 @@ import {PhysicsDirectBodyState2D,RigidBody2D,rigidState} from './rigid-body.js'
 import {Vector2} from './value.js'
 import {objectRID,ridOwner} from './variants.js'
 import {World2D} from './world.js'
+import {JointServer} from './joint-server.js'
+declare const GDMINI_JOINT_SERVER_2D:boolean
 
 type Handle=object|null
 const zero=/* @__PURE__ */ new Vector2()
@@ -87,8 +89,10 @@ export class PhysicsTestMotionResult2D extends RefCounted {
 
 // RIDs here are issued by scene objects. Standalone bodies and custom
 // spaces require independent lifetimes, which this runtime does not expose.
-export class PhysicsServer2D {
-  private constructor(){}
+const PhysicsBase=(typeof GDMINI_JOINT_SERVER_2D==='undefined'||GDMINI_JOINT_SERVER_2D?
+  JointServer:class {}) as typeof JointServer
+export class PhysicsServer2D extends PhysicsBase {
+  private constructor(){super()}
   static space_get_direct_state(id:Handle){
     const world=ridOwner(id)
     return world instanceof World2D?world.direct_space_state:null

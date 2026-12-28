@@ -1,0 +1,9 @@
+{
+  "id":"portable_texture",
+  "depends":["resources"],
+  "types":{
+    "PortableCompressedTexture2D":{"abstract":true,"properties":"size_override",
+      "methods":"get_compression_mode set_size_override get_size_override"}
+  },
+  "limits":["Saved portable textures decoded to base-level PNG by Godot. No runtime compression or compressed-buffer retention."]
+}

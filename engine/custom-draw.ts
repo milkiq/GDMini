@@ -13,7 +13,7 @@ export function textureSize(texture:Texture){return new Vector2(texture.width,te
 export const styleMethods={
   draw_style_box(this:DrawTarget,style:StyleBox,rect:Rect2){
     const out=this[recording](),{x,y}=rect.position
-    drawStyleBox(out.commands,compose(out.transform,[1,0,0,1,x,y]),rect.size,style)
+    drawStyleBox(out.commands,compose(out.transform,[1,0,0,1,x,y]),rect.size,style,rect.position)
   }
 }
 

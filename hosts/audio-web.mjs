@@ -215,6 +215,7 @@ export function webAudio(ctx,read,cleanup,callbacks=false,syncLoops=false){
   }
   return {
     load,play,
+    busRoutes:typeof GDMINI_AUDIO_BUS_DSP==='undefined'||GDMINI_AUDIO_BUS_DSP?effects?.sync:undefined,
     sampleRate:ctx.sampleRate||44100,
     outputLatency:()=>Math.max(0,(ctx.baseLatency||0)+(ctx.outputLatency||0)),
     stream:typeof GDMINI_AUDIO_GENERATOR==='undefined'||GDMINI_AUDIO_GENERATOR?options=>{
@@ -234,18 +235,21 @@ export function webAudio(ctx,read,cleanup,callbacks=false,syncLoops=false){
       if(suspended||disposed)return
       frozen=ctx.currentTime
       suspended=true
+      if(typeof GDMINI_AUDIO_BUS_DSP==='undefined'||GDMINI_AUDIO_BUS_DSP)effects?.pause?.(true)
       for(const v of voices)v.pause()
     },
     resume(){
       if(!suspended||disposed)return
       hiddenSeconds+=ctx.currentTime-frozen
       suspended=false
+      if(typeof GDMINI_AUDIO_BUS_DSP==='undefined'||GDMINI_AUDIO_BUS_DSP)effects?.pause?.(false)
       for(const v of voices)v.start()
     },
     dispose(){
       if(disposed)return
       disposed=true
       for(const v of voices)v.dispose?v.dispose():v.pause()
+      if(typeof GDMINI_AUDIO_BUS_DSP==='undefined'||GDMINI_AUDIO_BUS_DSP)effects?.sync?.([])
       for(const job of loading.values())job.reject(Error('Audio has been disposed'))
       voices.clear();buffers.clear();waiting.clear();loading.clear()
       cleanup()

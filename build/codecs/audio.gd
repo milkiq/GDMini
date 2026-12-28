@@ -16,6 +16,14 @@ func _effect(v):
         info.properties.volume_db = null if v.volume_db == -INF else v.volume_db
     elif v is AudioEffectPanner:
         info.properties.pan = v.pan
+    elif v is AudioEffectReverb:
+        info.properties = {"predelay_msec":v.predelay_msec, "predelay_feedback":v.predelay_feedback,
+            "room_size":v.room_size, "damping":v.damping, "spread":v.spread,
+            "hipass":v.hipass, "dry":v.dry, "wet":v.wet}
+    elif v is AudioEffectSpectrumAnalyzer:
+        info.properties = {"buffer_length":v.buffer_length, "fft_size":v.fft_size}
+    elif v is AudioEffectCapture:
+        info.properties.buffer_length = v.buffer_length
     elif v is AudioEffectFilter:
         info.properties = {"cutoff_hz":v.cutoff_hz, "resonance":v.resonance, "gain":v.gain, "db":v.db}
     return info
@@ -148,17 +156,26 @@ func encode(reader, v, loc):
     if v is AudioStreamPolyphonic:
         reader.catalog[path] = {"kind":ref.k, "dependencies":[], "panning":pan, "polyphony":v.polyphony}
         return ref
-    if v is AudioStreamRandomizer or v is AudioStreamSynchronized:
+    if v is AudioStreamRandomizer or v is AudioStreamSynchronized or v is AudioStreamPlaylist:
         var group = {"kind":ref.k, "dependencies":[], "panning":pan, "streams":[]}
         reader.catalog[path] = group
         var randomizer = v is AudioStreamRandomizer
+        var playlist = v is AudioStreamPlaylist
         if randomizer:
             group.mode = v.playback_mode
             group.pitch = v.random_pitch
             group.volume = v.random_volume_offset_db
+        elif playlist:
+            group.loop = v.loop
+            group.shuffle = v.shuffle
+            group.fade = v.fade_time
         var count = v.streams_count if randomizer else v.stream_count
         for i in range(count):
-            var child = v.get_stream(i) if randomizer else v.get_sync_stream(i)
+            var child
+            if playlist:
+                child = v.get_list_stream(i)
+            else:
+                child = v.get_stream(i) if randomizer else v.get_sync_stream(i)
             var item = {"path":null}
             if child != null:
                 var substream = reader.value(child, path + "#stream_" + str(i))
@@ -169,7 +186,7 @@ func encode(reader, v, loc):
                     group.dependencies.append(item.path)
             if randomizer:
                 item.weight = v.get_stream_probability_weight(i)
-            else:
+            elif not playlist:
                 var db = v.get_sync_stream_volume(i)
                 item.db = null if db == -INF else db
             group.streams.append(item)

@@ -9,7 +9,8 @@ from posixpath import normpath
 
 TEXT_CONSTRUCTORS = ('Label', 'RichTextLabel', 'Button', 'CheckBox', 'CheckButton', 'ProgressBar', 'LineEdit',
                      'TabBar', 'TabContainer', 'OptionButton', 'ItemList', 'TextEdit', 'MenuButton', 'PopupMenu', 'Tree',
-                     'ColorPicker', 'ColorPickerButton', 'LinkButton', 'SpinBox')
+                     'ColorPicker', 'ColorPickerButton', 'LinkButton', 'SpinBox', 'FoldableContainer',
+                     'AcceptDialog', 'ConfirmationDialog')
 _ROW_TEXT = {'set_text':1,'set_suffix':1,'set_column_title':1,'set_item_text':1,
              'add_item':0,'add_icon_item':1,'add_separator':0,'add_multistate_item':0,
              'add_check_item':0,'add_icon_check_item':1,'add_radio_check_item':0,'add_icon_radio_check_item':1,
@@ -71,14 +72,14 @@ def _bindings(events, scripts):
             args = e.get('arguments', [])
             row_text = (_ROW_TEXT.get(name) if name and method.get('class') in
                         ('Tree','TreeItem','PopupMenu','OptionButton','ItemList') else None)
-            if row_text is not None or op in ('write_set_member', 'write_set_named') or name in ('set_text', 'append_text','add_text','parse_bbcode'):
-                if op == 'write_set_member' and e.get('name') == 'text':
+            if row_text is not None or op in ('write_set_member', 'write_set_named') or name in ('set_text', 'set_title', 'append_text','add_text','parse_bbcode'):
+                if op == 'write_set_member' and e.get('name') in ('text','title'):
                     widget, value = {'m':'self'}, e.get('value')
-                elif op == 'write_set_named' and e.get('name') == 'text':
+                elif op == 'write_set_named' and e.get('name') in ('text','title'):
                     widget, value = target, e.get('source')
                 elif row_text is not None and row_text < len(args):
                     widget, value = e.get('base', {}), args[row_text]
-                elif args and name in ('set_text', 'append_text','add_text','parse_bbcode'):
+                elif args and name in ('set_text','set_title', 'append_text','add_text','parse_bbcode'):
                     widget, value = e.get('base', {}), args[0]
                 else:
                     continue

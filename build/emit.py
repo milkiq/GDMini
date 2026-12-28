@@ -17,6 +17,9 @@ def compile_js(ir):
         imports.add(key)
         return key
     direct_textures={path:'tex'+str(i) for i,path in enumerate(sorted(ir['textures']))}
+    def portable_texture(path,image):
+        args=[q(path),q(image['asset']),q(image['width']),q(image['height']),q(image['portable'])]
+        return 'new '+imp('PortableCompressedTexture2D')+'('+','.join(args)+')'
     shapes={r['id']:r for r in ir.get('rectangles',{}).values()}
     for scene in list(ir['templates'].values()) or [ir['scene']]:
         for n in scene['nodes']:
@@ -182,9 +185,12 @@ def compile_js(ir):
         if k=='new_native':
             if actions and ty.startswith('InputEvent'):return 'inputMap.attach(new '+imp(ty)+'())'
             if ty in ('ConfigFile','ZIPReader','ZIPPacker'):return 'new '+imp(ty)+'(userFiles)'
+            if ty=='TranslationDomain':return 'new '+imp(ty)+'(scriptLocale)'
             if ty=='AudioStreamGenerator':return 'new '+imp(ty)+'(undefined,"",audioSource)'
             if ty=='AnimationNodeOneShot':return 'new '+imp(ty)+'("",undefined,random)'
             if ty=='AudioStreamRandomizer':return 'new '+imp(ty)+'(undefined,[],"",random)'
+            if ty=='AudioStreamPlaylist':return 'new '+imp(ty)+'(undefined,[],"",random,audioSource)'
+            if ty=='AnimatedTexture':return 'new '+imp(ty)+'("",textureClock)'
             if ty in ('HTTPClient','WebSocketPeer','WebSocketMultiplayerPeer','WebRTCPeerConnection'):
                 return 'new '+imp(ty)+'(display?.network)'
             if ty=='Expression':return 'new '+imp(ty)+'(scriptReflection,methodScope)'
@@ -249,7 +255,7 @@ def compile_js(ir):
         if k=='singleton' and v['name']=='NavigationServer2D':return 'scriptNavigation'
         if k=='singleton' and v['name'] in ('PhysicsServer2D','Geometry2D'):return imp(v['name'])
         if k=='singleton' and v['name']=='AudioServer':return 'scriptAudio'
-        if k=='singleton':return {'Input':'input','InputMap':'inputMap','ResourceLoader':'resources','ResourceSaver':'saveResources',
+        if k=='singleton':return {'Input':'input','InputMap':'inputMap','ClassDB':'classDB','Performance':'scriptPerformance','ResourceLoader':'resources','ResourceSaver':'saveResources','ResourceUID':'resources.uid',
                                   'Engine':'scriptEngine','Time':'scriptClock','Marshalls':'marshalls','ProjectSettings':'scriptSettings',
                                   'DisplayServer':'scriptDisplay','TranslationServer':'scriptLocale','OS':'scriptOS'}[v['name']]
         if k=='autoload':return 'project.singleton('+q(v['name'])+')'
@@ -519,8 +525,10 @@ def compile_js(ir):
     # Services captured by script classes are scoped to this invocation.
     # Input-only games have no catalog or scene switching code.
     if actions and not packaged:lines.append('const controls=new WeakMap();')
-    services_used={f['id'] for f in ir['features']} & {'engine_state','script_time','callable_info','instance_scope','project_settings','display_server','translation','marshalls','http','websocket','webrtc','audio_server'}
+    services_used={f['id'] for f in ir['features']} & {'engine_state','script_time','callable_info','instance_scope','project_settings','display_server','translation','marshalls','performance','http','websocket','webrtc','audio_server','midi_devices'}
     display_server='display_server' in services_used
+    animated_textures=any(f['id']=='animated_texture' for f in ir['features'])
+    if animated_textures and not packaged:lines.append('const textureClocks=new WeakMap();')
     if display_server and not packaged:lines.append('const viewports=new WeakMap();')
     if 'audio_server' in services_used and not packaged:lines.append('const mixers=new WeakMap();')
     if 'translation' in services_used and not packaged:lines.append('const locales=new WeakMap();')
@@ -528,7 +536,7 @@ def compile_js(ir):
     if 'engine_state' in services_used and not packaged:lines.append('const timings=new WeakMap();')
     diagnostics=ir.get('script_diagnostics') or any(f['id']=='script_diagnostics' for f in ir['features'])
     user_storage=any(f['id']=='user_storage' for f in ir['features'])
-    scoped=packaged or actions or random or services_used or diagnostics or user_storage or 'dynamic_methods' in ir or 'script_reflection' in ir
+    scoped=packaged or actions or random or services_used or animated_textures or diagnostics or user_storage or 'dynamic_methods' in ir or 'script_reflection' in ir
     session=',packages' if manifest else ''
     if scoped:lines.append('export function instantiateScene(readImage,display,audio'+session+'){')
     if packaged:path_table()
@@ -553,11 +561,13 @@ def compile_js(ir):
                       '    return result;',
                       '  }'])
     if random:lines.append('  const random=new '+imp('RandomStream')+'(config.seed);')
+    if animated_textures:lines.append('  const textureClock=new '+imp('TextureClock')+'();')
     if 'instance_scope' in services_used:lines.append('  const instances=new '+imp('InstanceScope')+'();')
     if 'script_time' in services_used:lines.append('  const scriptClock=new '+imp('Time')+'(display?.now?.bind(display));')
     if 'audio_server' in services_used:lines.append('  const scriptAudio=new '+imp('AudioServer')+'(config.audio_buses,audio);')
     if any(f['id']=='audio' for f in ir['features']):
         lines.append('  const audioSource='+('scriptAudio' if 'audio_server' in services_used else 'audio')+';')
+    if 'classDB' in ir:lines.append('  const classDB=new '+imp('ClassDB')+'('+q(ir['classDB'])+');')
     if 'marshalls' in services_used:lines.append('  const marshalls=new '+imp('Marshalls')+'();')
     if user_storage or any(k.startswith('FileAccess.') for k in ir['bindings']):
         lines.append('  const dataFiles='+q(ir.get('data_files',{}))+';')
@@ -567,9 +577,14 @@ def compile_js(ir):
         version=',config.engine_version' if 'engine_version' in cfg else ''
         lines.append('  const scriptEngine=new '+imp('Engine')+'(config.physics_interpolation?0:config.jitter'+version+');')
         if any(k.startswith('OS.') for k in ir['bindings']):
-            lines.append('  const scriptOS=new '+imp('OS')+'(display?.platformFeatures,display?.locale);')
+            midi=',undefined,display?.midi' if 'midi_devices' in services_used else ''
+            lines.append('  const scriptOS=new '+imp('OS')+'(display?.platformFeatures,display?.locale'+midi+');')
     if 'project_settings' in services_used:lines.append('  const scriptSettings=new '+imp('ProjectSettings')+'(config,display?.platformFeatures);')
-    if 'translation' in services_used:lines.append('  const scriptLocale=new '+imp('TranslationServer')+'(config.locale_test??display?.locale,config.locale_fallback,config.translations);')
+    if 'performance' in services_used:
+        lines.append('  const scriptPerformance=new '+imp('Performance')+'(()=>scriptEngine.get_frames_per_second(),'+
+                     '()=>scriptEngine.get_main_loop()?.get_node_count()??0,()=>scriptClock.get_ticks_usec(),'+
+                     '()=>audio?.outputLatency?.()??0);')
+    if 'translation' in services_used:lines.append('  const scriptLocale=new '+imp('TranslationServer')+'(config.locale_test??display?.locale,config.locale_fallback,config.translations,config.pseudolocalization);')
     if runner=='Game':
         viewport='new '+imp('Viewport2D')+'(display?.width??config.width,display?.height??config.height,config.sampling,config.snap,display)'
         if cfg.get('texture_repeat'):
@@ -773,6 +788,7 @@ def compile_js(ir):
     if any(f['id']=='control_cursor' for f in ir['features']):services.append('cursorWindow:display?.windowState')
     if 'http' in services_used:services.append('network:display?.network')
     if 'engine_state' in services_used:services.append('timing:scriptEngine')
+    if 'performance' in services_used:services.append('performance:scriptPerformance')
     if cfg.get('physics_interpolation'):services.append('physicsInterpolation:config.physics_interpolation')
     if 'gravity2d' in cfg:services.append('gravity2d:new '+imp('Vector2')+'(...config.gravity2d)')
     if 'damping2d' in cfg:services.append('damping2d:config.damping2d')
@@ -781,6 +797,7 @@ def compile_js(ir):
         services.append('emulateTouchFromMouse:config.emulate_touch_from_mouse??false')
     if any(f['id']=='audio' for f in ir['features']):services.append('audio')
     if 'audio_server' in services_used:services.append('audioServer:scriptAudio')
+    if animated_textures:services.append('textureClock')
     if 'translation' in services_used:services.append('translation:scriptLocale')
     if 'instance_scope' in services_used:services.append('instances')
     if runner=='Game':
@@ -878,6 +895,9 @@ def compile_js(ir):
                      ','+q(shape.get('resourcePath',''))+');')
     if not packaged:
         for path,var in direct_textures.items():
+            if 'portable' in ir['textures'][path]:
+                lines.append('  const '+var+'='+portable_texture(path,ir['textures'][path])+';')
+                continue
             lines.append('  const '+var+'=Object.freeze('+q(dict(resource_path=path,**ir['textures'][path]))+');')
         scene=descriptor(ir['scene'])
         lines.extend(['  const scene = '+scene+';',
@@ -886,6 +906,7 @@ def compile_js(ir):
         if 'engine_state' in services_used:lines.append('  timings.set(root,scriptEngine);')
         if display_server:lines.append('  viewports.set(root,scriptViewport);')
         if 'audio_server' in services_used:lines.append('  mixers.set(root,scriptAudio);')
+        if animated_textures:lines.append('  textureClocks.set(root,textureClock);')
         if 'translation' in services_used:lines.append('  locales.set(root,scriptLocale);')
         if 'instance_scope' in services_used:lines.append('  scopes.set(root,instances);')
         lines.extend(['  return root;', '}', 'export function entryNode(root){return root;}',
@@ -903,6 +924,9 @@ def compile_js(ir):
         if 'audio_server' in services_used:
             lines.append('  const scriptAudio=mixers.get(root);')
             lines.append('  if(!scriptAudio)throw Error("Expected a root from instantiateScene()");')
+        if animated_textures:
+            lines.append('  const textureClock=textureClocks.get(root);')
+            lines.append('  if(!textureClock)throw Error("Expected a root from instantiateScene()");')
         if 'instance_scope' in services_used:
             lines.append('  const instances=scopes.get(root);')
             lines.append('  if(!instances)throw Error("Expected a root from instantiateScene()");')
@@ -926,6 +950,9 @@ def compile_js(ir):
             for field in ('dependencies','preloads'):
                 if info[field]:fields.append(field+':['+','.join(map(resource_path,info[field]))+']')
             if info['kind']=='PackedScene':
+                if 'sceneStates' in ir:
+                    from scene_state import emit as state_factory
+                    fields.append('readState:'+state_factory(path,ir['sceneStates'][path],imp,q,resource_path,scene_val))
                 create=scene_factory(ir['templates'][path])
                 if 'duplicate' in ir:
                     duplicate_scenes.append(resource_key(path)+':'+create)
@@ -936,7 +963,7 @@ def compile_js(ir):
                 fields.append('create:()=>shape'+str(ir['rectangles'][path]['id']))
             elif info['kind']=='Texture2D':
                 image=ir['textures'][path]
-                fields.extend(k+':'+q(v) for k,v in sorted(image.items()) if k not in ('gradient','gradient1d','canvas'))
+                fields.extend(k+':'+q(v) for k,v in sorted(image.items()) if k not in ('gradient','gradient1d','canvas','noise','portable'))
                 if 'format' in image:fields.append('readPixels:display?.readPixels')
                 if 'canvas' in image:
                     maps=image['canvas']
@@ -954,6 +981,11 @@ def compile_js(ir):
                             value='new '+imp('Texture2D')+'('+','.join(args)+')'
                         props.append(slot+'_texture:'+value)
                     fields.append('create:()=>Object.assign(new '+imp('CanvasTexture')+'('+q(path)+'),{'+','.join(props)+'})')
+                elif 'noise' in image:
+                    args=[q(path),q(image['asset']),q(image['width']),q(image['height']),q(image['noise'])]
+                    fields.extend(['type:"NoiseTexture2D"','create:()=>new '+imp('NoiseTexture2D')+'('+','.join(args)+')'])
+                elif 'portable' in image:
+                    fields.extend(['type:"PortableCompressedTexture2D"','create:()=>'+portable_texture(path,image)])
                 elif 'gradient' in image:
                     ramp=image['gradient']
                     args=[q(path),q(image['asset']),q(image['width']),q(image['height']),
@@ -973,6 +1005,8 @@ def compile_js(ir):
         loader='PackagedResourceLoader' if manifest else 'ResourceLoader'
         lines.append('  const resources=new '+imp(loader)+'({\n    '+',\n    '.join(definitions)+
                      '\n  },'+aliases+(',packages);' if manifest else ',readImage,assets);'))
+        if ir.get('resourceUIDs'):
+            lines.append('  resources.linkUIDs('+q(ir['resourceUIDs'])+');')
         if 'resourceIndex' in ir:
             lines.append('  resources.linkIndex('+q(ir['resourceIndex'])+');')
         lines.append('  const project=new '+imp('ProjectTree')+'(resources,config.fps,{'+','.join(services)+'});')
@@ -1013,6 +1047,9 @@ def compile_js(ir):
     if 'native_names' in ir:
         if 'MenuButton' in imports or 'ui_option_popup' in active:imp('PopupMenu')
         if 'Tree' in imports:imp('TreeItem')
+        if 'AcceptDialog' in imports or 'ConfirmationDialog' in imports:
+            for internal in ('Button','Label','Panel','HBoxContainer','Control'):imp(internal)
+        if 'ui_split_touch' in active:imp('TextureRect')
         if 'SpinBox' in imports:
             imp('LineEdit')
             imp('Timer')

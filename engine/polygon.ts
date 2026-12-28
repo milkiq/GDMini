@@ -1,8 +1,10 @@
 import {Node2D} from './canvas.js'
 import {Vector2,Color,markPacked} from './value.js'
 import {triangulate,type Mesh} from './triangulate.js'
+import {skinVertices,type BoneWeights} from './polygon-skin.js'
 import type {Affine,DrawCommand,Texture,TriangleMesh} from './ports.js'
 declare const GDMINI_POLYGON_MESH:boolean
+declare const GDMINI_POLYGON_SKIN2D:boolean
 
 class SimplePolygon extends Node2D {
   color=new Color(1,1,1)
@@ -49,6 +51,8 @@ function outside(points:Vector2[],border:number){
 }
 
 class MeshPolygon extends SimplePolygon {
+  protected get hasSkin(){return false}
+  protected deform(points:Vector2[]){return points}
   texture:Texture|null=null
   texture_offset=new Vector2()
   texture_scale=new Vector2(1,1)
@@ -99,7 +103,8 @@ class MeshPolygon extends SimplePolygon {
   }
   override drawCommands(transform:Affine,out:DrawCommand[]){
     const tex=this.texture
-    if(!tex&&!this.#colors.length&&!this.#faces.length&&!this.invert_enabled&&!this.internal_vertex_count)
+    const skin=(typeof GDMINI_POLYGON_SKIN2D==='undefined'||GDMINI_POLYGON_SKIN2D)&&this.hasSkin&&!this.invert_enabled
+    if(!skin&&!tex&&!this.#colors.length&&!this.#faces.length&&!this.invert_enabled&&!this.internal_vertex_count)
       return super.drawCommands(transform,out)
     let points=this.vertices()
     if((this.invert_enabled||!this.#faces.length)&&this.internal_vertex_count>0)
@@ -116,8 +121,34 @@ class MeshPolygon extends SimplePolygon {
       mesh.uv=(this.coords.length===points.length?this.coords:points).map(p=>
         new Vector2((c*p.x-s*p.y+x)*k.x/tex.width,(s*p.x+c*p.y+y)*k.y/tex.height))
     }else if(this.coords.length===points.length)mesh.uv=this.coords
+    // The bind mesh determines indices and UVs, including when animation
+    // causes triangles to fold over or changes the winding of the contour.
+    if(skin)points=this.deform(points)
     out.push({kind:'polygon',transform,points,mesh,color:mesh.colors?new Color(1,1,1):this.color})
   }
 }
-const PolygonBase=(typeof GDMINI_POLYGON_MESH==='undefined'||GDMINI_POLYGON_MESH?MeshPolygon:SimplePolygon) as typeof MeshPolygon
+class SkinnedPolygon extends MeshPolygon {
+  private readonly bindings:BoneWeights[]=[]
+  skeleton=''
+  protected override get hasSkin(){return !!this.skeleton&&this.bindings.length>0}
+  protected override deform(points:Vector2[]){return skinVertices(this,this.skeleton,this.bindings,points)}
+  get_skeleton(){return this.skeleton}
+  set_skeleton(path:string){this.skeleton=path}
+  get bones(){return this.bindings.flatMap(({path,weights})=>[path,markPacked(weights.slice(),32)])}
+  set bones(v:(string|number[])[]){
+    if(v.length%2)return
+    this.clear_bones()
+    for(let i=0;i<v.length;i+=2)this.add_bone(String(v[i]),v[i+1] as number[])
+  }
+  add_bone(path:string,weights:number[]){this.bindings.push({path,weights:weights.map(Math.fround)})}
+  get_bone_count(){return this.bindings.length}
+  get_bone_path(i:number){return this.bindings[i]?.path??''}
+  get_bone_weights(i:number){return markPacked(this.bindings[i]?.weights.slice()??[],32)}
+  erase_bone(i:number){if(this.bindings[i])this.bindings.splice(i,1)}
+  clear_bones(){this.bindings.length=0}
+  set_bone_path(i:number,path:string){if(this.bindings[i])this.bindings[i].path=path}
+  set_bone_weights(i:number,v:number[]){if(this.bindings[i])this.bindings[i].weights=v.map(Math.fround)}
+}
+const PolygonBase=(typeof GDMINI_POLYGON_SKIN2D==='undefined'||GDMINI_POLYGON_SKIN2D?SkinnedPolygon:
+  typeof GDMINI_POLYGON_MESH==='undefined'||GDMINI_POLYGON_MESH?MeshPolygon:SimplePolygon) as typeof SkinnedPolygon
 export class Polygon2D extends PolygonBase {}

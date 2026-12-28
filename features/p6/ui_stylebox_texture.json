@@ -1,0 +1,12 @@
+{
+  "id":"ui_stylebox_texture",
+  "depends":["ui_stylebox","tint"],
+  "types":{
+    "StyleBoxTexture":{
+      "constructible":true,
+      "properties":"texture texture_margin_left texture_margin_top texture_margin_right texture_margin_bottom expand_margin_left expand_margin_top expand_margin_right expand_margin_bottom axis_stretch_horizontal axis_stretch_vertical region_rect modulate_color draw_center",
+      "methods":"set_texture get_texture set_texture_margin set_texture_margin_all get_texture_margin set_expand_margin set_expand_margin_all get_expand_margin set_region_rect get_region_rect set_draw_center is_draw_center_enabled set_modulate get_modulate set_h_axis_stretch_mode get_h_axis_stretch_mode set_v_axis_stretch_mode get_v_axis_stretch_mode"
+    }
+  },
+  "limits":["Two-dimensional texture regions, independent stretch, tile and tile-fit axes, tint, expansion and optional center. Out-of-bounds source regions are clipped to the logical texture. Each draw can produce up to 65536 image quads."]
+}

@@ -1,30 +1,40 @@
-"""Project-local AtlasTexture and SpriteFrames codecs. No engine instances in the linker."""
+"""Shared 2D texture, atlas and frame resource codecs."""
 import math
 from source import check
 
-KINDS = ('AtlasTexture', 'SpriteFrames')
+TEXTURE_TYPES = ('Texture2D','AtlasTexture','AnimatedTexture','PlaceholderTexture2D')
+KINDS = (*TEXTURE_TYPES[1:], 'SpriteFrames')
 
 
 def _number(value):
     return type(value) in (int, float) and math.isfinite(value)
 
 
-def _texture_size(key, raw, where):
+def _texture_size(key, raw, where, *, region=False):
     # Atlas children have been validated by the catalog traversal. A zero
     # extent inherits that axis from the parent, even in a nested atlas.
     seen=set()
     w=h=0
     while key not in raw['textures']:
         atlas=raw.get('catalog',{}).get(key)
-        check(atlas and atlas['kind']=='AtlasTexture','SPRITE_TEXTURE',where,str(key))
+        check(atlas and atlas['kind'] in TEXTURE_TYPES[1:],'SPRITE_TEXTURE',where,str(key))
         check(key not in seen,'RESOURCE_CYCLE',where,key)
         seen.add(key)
+        if atlas['kind']=='PlaceholderTexture2D':
+            return w or atlas['size'][0],h or atlas['size'][1]
+        if atlas['kind']=='AnimatedTexture':
+            key=atlas['frames'][0][0]
+            if key is None:return w or 1,h or 1
+            continue
         w=w or atlas['region'][2]
         h=h or atlas['region'][3]
         if w and h:
             return w,h
         key=atlas['atlas']
     tex=raw['textures'][key]
+    if region and 'portable' in tex:
+        x,y=map(int,tex['portable']['override'])
+        if 0<x<=16384 and 0<y<=16384:return w or x,h or y
     return w or tex['width'],h or tex['height']
 
 
@@ -45,8 +55,26 @@ def _region(box, size, where, atlas=False):
 
 
 def validate(path,spec,raw,reg):
-    if spec['kind']=='AtlasTexture':
-        size=_texture_size(spec['atlas'],raw,path)
+    if spec['kind']=='PlaceholderTexture2D':
+        size=spec.get('size')
+        check(isinstance(size,list) and len(size)==2 and all(type(n) is int for n in size),
+              'TEXTURE',path,'expected a placeholder size')
+        keys=set()
+    elif spec['kind']=='AnimatedTexture':
+        info=spec.get('settings',{})
+        frames=spec.get('frames')
+        check(isinstance(info,dict) and type(info.get('pause')) is bool and type(info.get('one_shot')) is bool
+              and _number(info.get('speed_scale')) and -1000<=info['speed_scale']<1000
+              and isinstance(frames,list) and 1<=len(frames)<=256,'SPRITE_FRAMES',path,'invalid AnimatedTexture')
+        keys=set()
+        for frame in frames:
+            check(isinstance(frame,list) and len(frame)==2 and _number(frame[1]),'SPRITE_DURATION',path,'invalid frame')
+            if frame[0] is not None:
+                check(isinstance(frame[0],str),'SPRITE_TEXTURE',path,'invalid frame texture')
+                _texture_size(frame[0],raw,path)
+                keys.add(frame[0])
+    elif spec['kind']=='AtlasTexture':
+        size=_texture_size(spec['atlas'],raw,path,region=True)
         check(spec.get('margin')==[0,0,0,0],'ATLAS_MARGIN',path,'margin','trimmed margins are unsupported')
         _region(spec['region'],size,path,True)
         check(type(spec['filterClip']) is bool,'ATLAS_FILTER',path,'filter_clip')
@@ -90,9 +118,9 @@ def validate_node(node,raw,*,canvas_repeat=False):
                       'SPRITE_FRAME',where,field)
         texture=props.get('texture')
         if texture is not None:
-            check(isinstance(texture,dict) and texture.get('k') in ('Texture2D','AtlasTexture'),
+            check(isinstance(texture,dict) and texture.get('k') in TEXTURE_TYPES,
                   'SPRITE_TEXTURE',where,'texture')
-            size=_texture_size(texture['path'],raw,where)
+            size=_texture_size(texture['path'],raw,where,region=True)
             if props.get('region_enabled'):
                 box=props.get('region_rect')
                 check(isinstance(box,dict) and box.get('k')=='Rect2','SPRITE_REGION',where,'region_rect')
@@ -123,7 +151,12 @@ def validate_node(node,raw,*,canvas_repeat=False):
 def factory(path,spec,imp,q):
     def load(key):
         return 'resources.load('+q(key)+')' if key is not None else 'null'
-    if spec['kind']=='AtlasTexture':
+    if spec['kind']=='PlaceholderTexture2D':
+        args=[q(path),*map(q,spec['size'])]
+    elif spec['kind']=='AnimatedTexture':
+        frames=','.join('['+load(k)+','+q(d)+']' for k,d in spec['frames'])
+        args=[q(path),'textureClock','['+frames+']',q(spec['settings'])]
+    elif spec['kind']=='AtlasTexture':
         args=[load(spec['atlas']),q(spec['region']),q(spec['filterClip']),q(path)]
     else:
         # The first entry reproduces the original resource's implicit clip.

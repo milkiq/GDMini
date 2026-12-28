@@ -1,0 +1,12 @@
+{
+  "id":"ui_stylebox_line",
+  "depends":["ui_stylebox","ui_line_paint"],
+  "types":{
+    "StyleBoxLine":{
+      "constructible":true,
+      "properties":"color grow_begin grow_end thickness vertical",
+      "methods":"set_color get_color set_thickness get_thickness set_grow_begin get_grow_begin set_grow_end get_grow_end set_vertical is_vertical"
+    }
+  },
+  "limits":["Integer line geometry and optional growth at each end. Controls retain content margins independently of visual extensions."]
+}

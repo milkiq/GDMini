@@ -73,6 +73,7 @@ def audio_features(scene, scenes, config, natives, compiler):
         features.append('compressed_audio')
     for name, feature in (('AudioStreamGenerator', 'audio_generator'), ('AudioStreamPolyphonic', 'audio_polyphonic'),
                           ('AudioStreamSynchronized', 'audio_synchronized'), ('AudioStreamRandomizer', 'audio_randomizer'),
+                          ('AudioStreamPlaylist', 'audio_playlist'),
                           ('AudioStreamInteractive', 'interactive_music'), ('AudioBusLayout', 'audio_layout')):
         if name in natives:
             features.append(feature)
@@ -85,9 +86,21 @@ def audio_features(scene, scenes, config, natives, compiler):
     if 'AudioServer' in compiler.singletons or devices or natives.intersection(AUDIO_RESOURCES):
         if scene.get('audioBuses'):
             config['audio_buses'] = bus_layout(scene['audioBuses'], 'audio/buses/default_bus_layout')
-        if (natives.intersection(AUDIO_EFFECT_TYPES) or
-                any(bus.get('effects') for bus in config.get('audio_buses', ())) or
-                any(bus.get('effects') for resource in scene.get('catalog', {}).values() for bus in resource.get('buses', ()))):
+        effects = natives.intersection(AUDIO_EFFECT_TYPES)
+        layouts = [config.get('audio_buses', ())]
+        layouts.extend(resource.get('buses', ()) for resource in scene.get('catalog', {}).values())
+        effects.update(slot['effect']['kind'] for layout in layouts for bus in layout for slot in bus.get('effects') or ())
+        instances = 'get_bus_effect_instance' in calls or 'AudioEffectInstance' in natives
+        if 'AudioEffectSpectrumAnalyzerInstance' in natives:
+            effects.add('AudioEffectSpectrumAnalyzer')
+        for name, feature in (('AudioEffectCapture', 'audio_capture'), ('AudioEffectReverb', 'audio_reverb'),
+                              ('AudioEffectSpectrumAnalyzer', 'audio_spectrum')):
+            if name in effects:
+                features.append(feature)
+                instances = True
+        if instances:
+            features.append('audio_effect_instances')
+        if effects or instances:
             features.append('audio_effects')
         if ('AudioServer' in compiler.singletons or 'audio_buses' in config or
                 'audio_effects' in features or 'audio_layout' in features):

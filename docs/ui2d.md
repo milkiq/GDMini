@@ -12,12 +12,43 @@
 | 音量、灵敏度 | `HSlider`、`VSlider` 支持鼠标、单指拖动、方向键、滚轮、刻度及拖动起止信号 |
 | 生命值、加载状态 | `ProgressBar` 支持四向填充、百分比、循环指示。`Range` 支持步长、页长、取整、比例、无信号赋值、共享与解除共享 |
 | 菜单、道具格、标签 | `GridContainer`、`CenterContainer`、`AspectRatioContainer`、`FlowContainer`、`HFlowContainer`、`VFlowContainer`、`HSeparator`、`VSeparator` 支持重新排布、最小尺寸、可见性及伸缩标志 |
+| 可调整的面板 | `SplitContainer`、`HSplitContainer`、`VSplitContainer` 支持多区分隔、伸缩比、拖动和触屏手柄 |
+| 分类设置 | `FoldableContainer` 支持顶部或底部标题、标题栏控件和键盘确认。多个面板可通过 `FoldableGroup` 互斥展开 |
+| 界面边界 | `ReferenceRect` 可在游戏运行期间显示带颜色和线宽的矩形边框 |
 | 道具列表、关卡选择 | `ScrollContainer` 支持滚轮、Shift 换轴、触摸拖动、惯性、裁剪、跟随焦点和 `ensure_control_visible`。内置及独立的 `HScrollBar`、`VScrollBar` 都可通过 `Range` 的值和信号控制 |
 | 分页菜单 | `TabContainer` 在直接子控件之间切换，`TabBar` 可独立使用。支持增删、改名、图标、隐藏、禁用、方向键和切换信号 |
 | 选项列表 | `OptionButton` 支持弹出选择、键盘和点击、禁用项、分隔线、图标、ID、元数据和 `item_selected` 信号 |
 | 操作菜单、右键菜单 | `MenuButton.get_popup()` 和 `OptionButton.get_popup()` 返回同一按钮持有的 `PopupMenu`。也能单独创建菜单、设置快捷键和子菜单，或用鼠标、键盘和触摸选择条目 |
 | 目录、技能树 | `Tree` 与 `TreeItem` 支持多列、节点增删和移动、折叠、单元格和整行选择、多选、勾选传播、图标、按钮与滚动 |
 | 背包、好友列表 | `ItemList` 支持单选、Ctrl / Shift 多选、逐项切换、键盘查找、双击激活、右键选中、滚轮和单指拖动。可按宽度分栏、自动调整尺寸、修改前景与背景色、裁剪及缩放图标 |
+
+## 分隔与折叠面板
+
+用 Godot 4.8 打开[工作区示例](../tests/web_ui_containers/project.godot)，拖动上方三列之间的分隔条，再点击下方的 Tools 和 Options。两个面板共用一个 `FoldableGroup`。Options 的标题在底部，Tools 的标题栏有一个独立色块。
+
+```gdscript
+func _ready():
+    var columns: HSplitContainer = $Columns
+    columns.split_offsets = PackedInt32Array([124, 328])
+    columns.touch_dragger_enabled = true
+    columns.drag_ended.connect(_save_columns)
+
+func _save_columns():
+    var columns: HSplitContainer = $Columns
+    print(columns.get_split_offsets())
+```
+
+每两个相邻的可见子控件之间有一个分隔条。`split_offset` 读写第一条，`split_offsets` 按顺序保存各条相对于自动布局位置的偏移。启用 `SIZE_EXPAND` 后，自动位置由伸缩比和可用尺寸决定。窗口缩小时，容器会限制实际位置，同时保留请求的偏移。调用 `clamp_split_offset(1)` 可优先保证第二条的位置，并把受限后的偏移写回数组。
+
+- 拖动时依次发出 `drag_started`、`dragged(offset)`、`drag_ended`。需要保存多列布局时，读取整个偏移数组。可用 `get_drag_area_controls()` 获取内部拖动区域。
+- `dragging_enabled = false` 锁定当前布局。`collapsed = true` 暂时忽略偏移并隐藏分隔条。`DRAGGER_HIDDEN_COLLAPSED` 取消占位间距，仍可通过最小抓取区域拖动。
+- `SplitContainer.vertical` 可在运行时切换方向。H、V 两个子类的方向固定。相邻的横纵嵌套容器都开启 `drag_nested_intersections` 后，可以在交点同时拖动两条分隔线。
+
+`FoldableContainer` 在下一次布局时更新内容子控件的可见性。展开时会重新显示这些子控件。通过 `add_title_bar_control()` 加入的控件移到内部标题栏，折叠后仍可使用。`folded` 直接赋值不会发出 `folding_changed`。点击标题、键盘确认、调用 `fold()` 或 `expand()` 时，信号会报告操作后的实际状态，即使分组规则阻止了这次折叠。默认每组保留一个展开项，设置 `allow_folding_all = true` 后可以全部折叠。
+
+`ReferenceRect.editor_only` 默认为真。要在游戏中显示边框，请设为假，再设置 `border_color` 和 `border_width`。用于覆盖其他控件的参考框可设置 `mouse_filter = Control.MOUSE_FILTER_IGNORE`，让下方控件接收输入。
+
+目前采用从左到右的布局，嵌套交点按与坐标轴对齐的相邻区域命中。抓手和折叠箭头使用内置几何绘制，暂不加载自定义图标或主题音效。标题语言和文字方向可读写，字形与排版受导出字体能力限制。编辑器的拖动区域高亮不参与导出。运行 `python tests/web_ui_containers.py` 可对照原版与导出模块的尺寸、事件顺序和动态布局。
 
 ## 链接与数字输入
 
@@ -54,7 +85,7 @@ func _ready():
 
 颜色、字号和整数间距等可查询、覆盖和移除。移除某项覆盖会还原已导出的上级主题值或内置值。`begin_bulk_theme_override()` 与 `end_bulk_theme_override()` 之间的修改合并成一次主题变化通知。
 
-可以给父控件分配共享的 `Theme`，也可以在脚本中用 `Theme.new()` 创建。支持原生主题中的颜色、整数常量、字号、平面或空白样式框、类型变体和默认字号与缩放。查找时先看控件的本地覆盖，再查最近的主题及其类型变体，最后向上级主题和内置样式回退。
+可以给父控件分配共享的 `Theme`，也可以在脚本中用 `Theme.new()` 创建。支持原生主题中的颜色、整数常量、字号、平面、空白、纹理和线条样式框，以及类型变体、默认字号与缩放。查找时先看控件的本地覆盖，再查最近的主题及其类型变体，最后向上级主题和内置样式回退。
 
 ```gdscript
 func _ready():
@@ -168,6 +199,35 @@ func on_choice(button: BaseButton):
 
 `button_mask` 可限制接受的鼠标键。拖出按钮后，`keep_pressed_outside` 可维持按下外观，在外部松开仍会取消点击。`TextureButton` 使用 `texture_focused` 绘制键盘焦点层。可将 `BitMap` 设置为 `texture_click_mask`，透明孔位的点击会落到后方控件。运行时调用 `set_bit()` 后，下一次命中测试立即使用新值。
 
+## 确认和取消对话框
+
+在场景中添加 `AcceptDialog` 或 `ConfirmationDialog`，也可以用脚本创建后加入场景树。前者自带确认按钮，后者另有取消按钮。调用 `popup_centered()` 居中显示，调用 `popup(Rect2i(...))` 指定客户区位置和尺寸。普通的 `show()` 与 `hide()` 只切换可见性。可运行的 [离开房间示例](../tests/web_dialogs/view.gd) 展示了自定义按钮、隐藏按钮和重复弹出。
+
+```gdscript
+func _ready():
+    var dialog := ConfirmationDialog.new()
+    add_child(dialog)
+    dialog.title = "Leave room?"
+    dialog.dialog_text = "There are unsaved changes."
+    dialog.ok_button_text = "Leave"
+    dialog.cancel_button_text = "Stay"
+    dialog.confirmed.connect(on_leave)
+    dialog.canceled.connect(on_stay)
+    dialog.popup_centered(Vector2i(320, 150))
+
+func on_leave():
+    print("Leaving")
+
+func on_stay():
+    print("Staying")
+```
+
+- 默认 `exclusive = true`。弹窗显示时，鼠标、触屏和键盘事件由窗口内的视口接收，背景控件及背景脚本的 `_input()` 不会收到这些事件。背景控件保留原焦点，窗口内的焦点交给确认按钮。全局 `Input` 轮询仍反映实际按键状态。
+- 可通过 `get_label()`、`get_ok_button()`、`get_cancel_button()` 调整内置控件。直接加入窗口的普通 `Control` 与消息标签共用内容区域。若需排列多个输入框，可将它们放进一个容器，清空 `dialog_text`，再用 `register_text_enter(line_edit)` 把提交绑定到确认按钮。禁用确认按钮时提交无效。
+- 默认确认会先隐藏，再发出 `confirmed`。将 `dialog_hide_on_ok` 关闭可保留窗口。取消按钮和 `ui_close_dialog` 动作先发出 `canceled`，再延迟隐藏。关闭 `dialog_close_on_escape` 可忽略该动作。标题栏关闭按钮还会在取消后发出 `close_requested`。
+- `add_button("Save", true, "save")` 在右侧添加按钮，点击后发出 `custom_action("save")`。用 `remove_button(button)` 移除后，脚本可以继续使用这个按钮。若不再需要它，可调用 `queue_free()`。
+- 当前窗口嵌在父视口上，支持标题栏拖动、关闭和内容区裁剪。默认按从左到右的顺序排列取消与确认按钮。原生桌面窗口、平台专属装饰、拖动边缘缩放、独立多屏定位及窗口主题的完整继承尚未覆盖。标题栏和边框按内置尺寸绘制。
+
 ## 运行时样式框
 
 `StyleBoxFlat` 支持背景色、边框色、四侧内外边距、独立边框宽度、每角半径、圆角细分、抗锯齿开关和空心绘制。`StyleBoxEmpty` 只提供内容边距。设置负内容边距后，平面样式框会使用对应边框宽度。外扩只改变绘制范围。
@@ -184,9 +244,36 @@ func highlight():
     style.content_margin_top = 12
 ```
 
-场景中已指定的资源可通过 `get_theme_stylebox()` 取得。多个控件共用同一个样式时，修改颜色或边距会一起更新。需要单独调整一个控件时先复制样式，再调用 `add_theme_stylebox_override()`。移除本地覆盖后会恢复继承的样式。项目仅使用静态样式时，导出器不会为这些样式创建可变资源。
+场景中已指定的资源可通过 `get_theme_stylebox()` 取得。多个控件共用同一个样式时，修改颜色或边距会一起更新。需要单独调整一个控件时先复制样式，再调用 `add_theme_stylebox_override()`。移除本地覆盖后会恢复继承的样式。默认内置样式按查询控件缓存，修改某个内置样式不会改动全项目的默认主题。暂不支持样式框阴影、倾斜、边框渐变和自定义抗锯齿宽度。场景中可导出的边框宽度和圆角半径为 0 至 1024。
 
-目前支持平面与空白样式资源。默认内置样式按查询控件缓存，修改某个内置样式不会改动全项目的默认主题。面板的 `StyleBoxTexture` 仍使用静态九宫格。暂不支持样式框阴影、倾斜、边框渐变和自定义抗锯齿宽度。场景中可导出的边框宽度和圆角半径为 0 至 1024。
+### 纹理和线条样式
+
+给 `StyleBoxTexture` 指定一张纹理后，设置四个 `texture_margin_*` 划分九宫格。内容边距为负时使用对应的切片宽度。要让边框伸出控件，又保持原有布局，可以用 `expand_margin_*`。以下示例在保留四角的同时横向平铺、纵向调整为整数个重复单元。
+
+```gdscript
+func _ready():
+    var frame := StyleBoxTexture.new()
+    frame.texture = preload("res://panel.png")
+    frame.region_rect = Rect2(0, 0, 32, 32)
+    frame.set_texture_margin_all(6)
+    frame.axis_stretch_horizontal = StyleBoxTexture.AXIS_STRETCH_MODE_TILE
+    frame.axis_stretch_vertical = StyleBoxTexture.AXIS_STRETCH_MODE_TILE_FIT
+    frame.draw_center = false
+    $Card.add_theme_stylebox_override("panel", frame)
+
+    var rule := StyleBoxLine.new()
+    rule.color = Color(0.5, 0.6, 0.8)
+    rule.thickness = 3
+    rule.grow_begin = 2
+    rule.grow_end = 2
+    $HSeparator.add_theme_stylebox_override("separator", rule)
+```
+
+- 默认的 `AXIS_STRETCH_MODE_STRETCH` 拉伸中段。`TILE` 在末端裁掉不足一格的部分，`TILE_FIT` 将中段均分为最接近的非零整数个重复单元。`draw_center = false` 只略过中心区域。
+- `region_rect` 留空时使用整张纹理。使用 `AtlasTexture` 时，区域坐标相对图集子图。越界部分会裁去，避免显示相邻图块。建议保留正尺寸的中心纹理再使用平铺模式。单次九宫格绘制最多产生 65,536 个图块。
+- `StyleBoxLine` 默认水平绘制，设置 `vertical = true` 可用于竖向分隔线。线上下或左右两侧的默认内容边距各为粗细的一半。`grow_begin` 和 `grow_end` 沿线延伸两端。分隔控件沿厚度方向的最小尺寸由主题常量 `separation` 控制。
+- 在 `_draw()` 中也可调用 `draw_style_box(frame, rect)`。脚本修改样式后调用 `queue_redraw()` 刷新已记录的绘制命令。控件主题会自动监听样式的 `changed` 信号。
+- 仅使用静态样式时，导出器可直接保留线条参数和普通面板的九宫格数据。脚本查询或更改样式、带外扩的纹理样式，以及其他需要资源身份的场景会保留相应资源。
 
 ## 输入与兼容边界
 
@@ -216,6 +303,8 @@ python -B -X utf8 tests/web_item_list.py --chrome
 python -B -X utf8 tests/web_text_edit.py --chrome
 python -B -X utf8 tests/web_button_group.py --chrome
 python -B -X utf8 tests/web_stylebox.py --chrome
+python -B -X utf8 tests/web_stylebox_extra.py --chrome
+python -B -X utf8 tests/web_dialogs.py
 python -B -X utf8 tests/web_label.py --chrome
 python -B -X utf8 tests/web_label_settings.py --chrome
 python -B -X utf8 tests/web_theme.py --chrome

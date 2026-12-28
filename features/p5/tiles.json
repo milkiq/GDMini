@@ -9,7 +9,8 @@
     },
     "TileSet":{
       "abstract":true,
-      "readonly":"tile_size uv_clipping",
+      "properties":"tile_size",
+      "readonly":"uv_clipping",
       "methods":"get_tile_size is_uv_clipping get_source_count get_source_id has_source get_source get_physics_layers_count get_physics_layer_collision_layer get_physics_layer_collision_mask"
     },
     "TileSetSource":{
@@ -28,7 +29,7 @@
     }
   },
   "limits":[
-    "Orthogonal grids, shared atlas sources, synchronized animations, alternative IDs 0..4095 and H/V/transpose flags. No scene tiles, random-start animation, shaders, proxies, navigation or occlusion.",
+    "Orthogonal grids, shared atlas or scene sources, synchronized animations, alternative IDs 0..4095 and H/V/transpose flags. No random-start animation, shaders, proxies, navigation or occlusion.",
     "Tile collisions are two-way static rectangles and exported polygon partitions. TileMapLayer data format v0. Movement and contact queries require the corresponding physics capability."
   ]
 }

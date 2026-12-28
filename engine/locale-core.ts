@@ -1,3 +1,4 @@
+import {scriptCodes} from './locale-scripts.js'
 export type Rule=number|'n'|readonly [string,Rule,Rule?,Rule?]
 
 export function evaluate(rule:Rule,n:number):number{
@@ -39,15 +40,23 @@ const writingSystems:readonly (readonly [string,string,string,string?])[]=[
 ]
 export function splitLocale(locale:string,defaults=false){
   const [base,extra='']=locale.replace(/-/g,'_').split('@')
-  const [language,a='',b='']=base.split('_')
-  let script=/^[A-Z][a-z]{3}$/.test(a)?a:''
+  const [language,a='',b='',c='']=base.split('_')
+  let script=/^[A-Z][a-z]{3}$/.test(a)&&scriptCodes.includes(' '+a+' ')?a:''
+  let variant=''
+  const matchVariant=(key:string)=>{
+    if((key==='valencia'&&language==='ca')||(key==='iqtelif'&&language==='tt')||
+        (key==='saaho'&&language==='aa')||(key==='tradnl'&&language==='es'))variant=key
+  }
+  matchVariant(b.toLowerCase())
+  matchVariant(c.toLowerCase())
   let region=/^[A-Z]{2}$/.test(b)?b:/^[A-Z]{2}$/.test(a)?a:''
-  const lang=language==='iw'?'he':language==='in'?'id':language==='no'?'nb':language
+  const lang=language==='C'?'en':language==='iw'?'he':language==='in'?'id':language==='no'?'nb':language
   region=region==='UK'?'GB':region==='BU'?'MM':region==='KV'?'XK':region==='TP'?'TL':region
   for(const option of extra.toLowerCase().split(';')){
     if(option==='latin'){script='Latn';break}
     if(option==='cyrillic'){script='Cyrl';break}
     if(option==='devanagari'){script='Deva';break}
+    matchVariant(option)
   }
   if(defaults){
     for(const [language,tag,regions,defaultRegion] of writingSystems){
@@ -56,5 +65,5 @@ export function splitLocale(locale:string,defaults=false){
       if(!region&&script===tag&&defaultRegion)region=defaultRegion
     }
   }
-  return [lang,script,region]
+  return [lang,script,region,variant]
 }

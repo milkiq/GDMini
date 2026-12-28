@@ -2,56 +2,17 @@ import {Control,childOrderChanged,childrenOf,containerQueueSort,entered,fitChild
 import {Color,Rect2,Vector2,Vector2i} from './value.js'
 import {compose} from './affine.js'
 import {cropSprite,tileTexture} from './sprite-region.js'
+import {drawNinePatch,type NinePatch} from './ui-nine-patch.js'
 import type {Affine,DrawCommand,PointerEvent2D,Services,Texture} from './ports.js'
 
 import {drawBox,type FlatBox} from './ui-box.js'
 export {drawBox,type FlatBox} from './ui-box.js'
 
-type PanelBox=FlatBox&{
-  slice?:readonly [number,number,number,number]
-  region?:readonly [number,number,number,number]
-  tint?:readonly [number,number,number,number]
-  center?:boolean
-}
-// Split just the middle of each axis. TILE crops a partial last repeat,
-// TILE_FIT distributes the available space over the nearest whole tile count.
-function patchAxis(origin:number,length:number,before:number,after:number,total:number,mode:number){
-  const scale=Math.min(1,total/(before+after))
-  const start=before*scale,end=total-after*scale,source=length-before-after
-  const parts=[{offset:0,size:start,src:origin,length:before,middle:false}]
-  if(source>0&&end>start){
-    const ratio=(end-start)/source
-    const count=mode===1?Math.ceil(ratio):mode===2?Math.max(1,Math.round(ratio)):1
-    const stride=mode===1?source:(end-start)/count
-    for(let i=0;i<count;i++){
-      const offset=start+i*stride
-      const size=(i===count-1?end:start+(i+1)*stride)-offset
-      parts.push({offset,size,src:origin+before,length:mode===1?Math.min(size,source):source,middle:true})
-    }
-  }
-  parts.push({offset:end,size:total-end,src:origin+length-after,length:after,middle:false})
-  return parts
-}
-function drawPanel(out:DrawCommand[],m:Affine,size:Vector2,box:PanelBox|undefined,texture:Texture|null,
-                   horizontal=0,vertical=0){
-  if(!box?.slice){
-    drawBox(out,m,size,box??{color:[.1,.1,.1,.6],margins:[0,0,0,0],radius:3,smooth:true})
-    return
-  }
-  if(!texture||size.x<=0||size.y<=0)return
-  const [u,v,w,h]=box.region!
-  const [l,t,r,b]=box.slice
-  const xs=patchAxis(u,w,l,r,size.x,horizontal),ys=patchAxis(v,h,t,b,size.y,vertical)
-  const tint=box.tint?new Color(...box.tint):undefined
-  const middle=box.center?xs:[xs[0],xs[xs.length-1]]
-  for(const y of ys){
-    if(y.length<=0||y.size<=0)continue
-    for(const x of y.middle?middle:xs){
-      if(x.length<=0||x.size<=0)continue
-      out.push({kind:'image',texture:cropSprite(texture,x.src,y.src,x.length,y.length,true),
-        transform:m,offset:new Vector2(x.offset,y.offset),size:new Vector2(x.size,y.size),tint})
-    }
-  }
+type PanelBox=FlatBox&Partial<NinePatch>
+function drawPanel(out:DrawCommand[],m:Affine,size:Vector2,box:PanelBox|undefined,texture:Texture|null){
+  if(box?.slice){
+    if(texture)drawNinePatch(out,m,size,texture,{...box,slice:box.slice})
+  }else drawBox(out,m,size,box??{color:[.1,.1,.1,.6],margins:[0,0,0,0],radius:3,smooth:true})
 }
 
 export class Panel extends Control {
@@ -366,14 +327,11 @@ export class NinePatchRect extends Control {
     const tex=this.#texture
     if(!tex||!(tex.width>0&&tex.height>0))return
     const r=this.region_rect
-    const hasRegion=r.size.x>0&&r.size.y>0
-    const box:PanelBox={
-      margins:[0,0,0,0],
+    drawNinePatch(out,m,this.size,tex,{
       slice:[this.patch_margin_left,this.patch_margin_top,this.patch_margin_right,this.patch_margin_bottom],
-      region:hasRegion?[r.position.x,r.position.y,r.size.x,r.size.y]:[0,0,tex.width,tex.height],
-      center:this.draw_center,
-    }
-    drawPanel(out,m,this.size,box,tex,this.#horizontal,this.#vertical)
+      region:[r.position.x,r.position.y,r.size.x,r.size.y],
+      center:this.draw_center,horizontal:this.#horizontal,vertical:this.#vertical
+    })
   }
 }
 

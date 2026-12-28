@@ -118,7 +118,7 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                 return dict(kind='resource',type=native,path=key)
             if ty=='Object' and 'singleton' in c:
                 single=symbol(c['singleton'],loc)
-                check(single in ('Input','InputMap','ResourceLoader','ResourceSaver','NavigationServer2D','PhysicsServer2D','Geometry2D','AudioServer','Engine','Time','ProjectSettings','DisplayServer','TranslationServer','OS','Marshalls'),'SINGLETON',loc,single)
+                check(single in ('Input','InputMap','ClassDB','Performance','ResourceLoader','ResourceSaver','ResourceUID','NavigationServer2D','PhysicsServer2D','Geometry2D','AudioServer','Engine','Time','ProjectSettings','DisplayServer','TranslationServer','OS','Marshalls'),'SINGLETON',loc,single)
                 reg.use(single,loc)
                 return dict(kind='singleton',name=single,type=single)
             if c=={'t':'Signal','empty':True}:
@@ -730,7 +730,7 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                 continue
             origins=src['type'].split(',')
             check((ty in reg.classes or reg.script(ty)) and ty==e['target']['t'] and
-                  (reg.script(ty) or any(t in ('Node','Resource','AudioStreamPlayback','Tween','Tweener',
+                  (reg.script(ty) or any(t in ('Node','Resource','AudioStreamPlayback','AudioEffectInstance','Tween','Tweener',
                                               'PacketPeer','MultiplayerAPI','WebRTCPeerConnection') for t in reg.lineage(ty))) and
                   all(t in ('Nil','Variant') or 'Object' in reg.lineage(t) for t in origins),
                   'NATIVE_CAST',loc,str(ty),'expected a linked node, resource, playback, tween or multiplayer class')
@@ -1139,8 +1139,9 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                 store(e['target'],value)
                 continue
             check((reg.script(ty) or native=='InputEventScreenTouch' or native in reg.classes and
-                  (native=='Tween' or 'Tweener' in reg.lineage(native) or 'Node' in reg.lineage(native) or
+                  (native in ('Tween','SceneState','TranslationDomain') or 'Tweener' in reg.lineage(native) or 'Node' in reg.lineage(native) or
                    'InputEvent' in reg.lineage(native) or 'Resource' in reg.lineage(native) or
+                   'AudioStreamPlayback' in reg.lineage(native) or 'AudioEffectInstance' in reg.lineage(native) or
                    native=='WebRTCPeerConnection' or 'PacketPeer' in reg.lineage(native) or 'MultiplayerAPI' in reg.lineage(native))) and
                   target['kind']=='register' and (a['type'] in ('Variant','Nil') or 'Object' in reg.lineage(a['type'])),
                   'TYPE_TEST',loc,ty)
@@ -2019,7 +2020,8 @@ def normalize_function(row,info,reg,signatures,lambdas=None):
                     if native in reg.classes:
                         check(supported(native),'NODE_DUPLICATE_TYPE',loc,native,'unsupported storage profile')
                 if owner=='Resource' and method=='duplicate':
-                    if base['type'] in ('Image','StyleBox','StyleBoxFlat','StyleBoxEmpty','ButtonGroup','Theme','LabelSettings'):
+                    if base['type'] in ('Image','StyleBox','StyleBoxFlat','StyleBoxEmpty','StyleBoxTexture','StyleBoxLine',
+                                        'ButtonGroup','FoldableGroup','Theme','LabelSettings'):
                         extra['type']=base['type']
                     elif base['type'] in ('Animation','AnimationLibrary'):
                         check(not a or a[0]['kind']=='literal' and a[0]['value'] is False,

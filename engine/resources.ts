@@ -1,6 +1,9 @@
 import {Node} from './tree.js'
 import {ResourceIndex,type ResourceInfo} from './resource-index.js'
+import {ResourceUID} from './resource-uid.js'
+import type {SceneState} from './scene-state.js'
 declare const GDMINI_RESOURCE_INDEX:boolean
+declare const GDMINI_RESOURCE_UID:boolean
 import {is_instance_valid} from './object.js'
 import {Rect2i,Vector2,Vector2i} from './value.js'
 import type {PixelReader,Texture} from './ports.js'
@@ -47,7 +50,9 @@ class ReadableTexture extends Resource {
     const pixels=tex.runtimePixels?.()??this.readPixels?.(this.asset)
     if(!pixels)return null
     const img=Image.create_from_data(pixels.width,pixels.height,false,5,pixels.data)
-    img.convert(this.get_format())
+    // A baked portable texture can report the original GPU compression
+    // format while its linked host pixels use a decoded CPU format.
+    img.convert(this.imageFormat??this.get_format())
     if(!tex.source)return img
     const [x,y,w,h]=tex.source
     return img.get_region(new Rect2i(new Vector2i(x,y),new Vector2i(w,h)))
@@ -76,7 +81,12 @@ export class Texture2D extends TextureBase implements Texture {
   get_size(){return new Vector2(this.width,this.height)}
 }
 export class PackedScene<T extends Node=Node> extends Resource {
-  constructor(path='',private readonly factory?:()=>T){super(path)}
+  private state?:SceneState
+  constructor(path='',private readonly factory?:()=>T,private readonly readState?:()=>SceneState){super(path)}
+  get_state(){
+    if(!this.readState)throw TypeError('SceneState not linked')
+    return this.state??=this.readState()
+  }
   can_instantiate(){return !!this.factory}
   instantiate(edit_state=0):T {
     if(edit_state!==0)throw Error('Unsupported editor edit state')
@@ -90,9 +100,9 @@ export class PackedScene<T extends Node=Node> extends Resource {
 }
 
 export type ResourceSpec=({
-  kind:'PackedScene',create:()=>Node
+  kind:'PackedScene',create:()=>Node,readState?:()=>SceneState
 }|{
-  kind:'Texture2D',asset:string,width:number,height:number,repeat?:number,format?:number,readPixels?:PixelReader,create?:()=>Texture2D
+  kind:'Texture2D',asset:string,width:number,height:number,repeat?:number,format?:number,readPixels?:PixelReader,create?:()=>Texture2D,type?:string
 }|{
   kind:'RectangleShape2D',create:()=>Resource
 }|{
@@ -111,6 +121,16 @@ export class ResourceNotReady extends Error {
 }
 
 export class ResourceLoader {
+  #uid?:ResourceUID
+  linkUIDs(index:Readonly<Record<string,string>>){
+    if(typeof GDMINI_RESOURCE_UID==='undefined'||GDMINI_RESOURCE_UID)
+      this.#uid=new ResourceUID([...this.#aliases,...Object.entries(index)])
+  }
+  get uid(){
+    if(typeof GDMINI_RESOURCE_UID==='undefined'||GDMINI_RESOURCE_UID)return this.#uid??=new ResourceUID(this.#aliases)
+    throw TypeError('ResourceUID not linked')
+  }
+  get_resource_uid(path:string){return this.uid.get_resource_uid(path)}
   #index?:ResourceIndex
   linkIndex(index:ResourceInfo){
     if(typeof GDMINI_RESOURCE_INDEX==='undefined'||GDMINI_RESOURCE_INDEX)this.#index=new ResourceIndex(index)
@@ -173,6 +193,7 @@ export class ResourceLoader {
   exists(path:string,type_hint=''){
     const r=this.#defs.get(this.#key(path))
     return !!r&&r.kind!=='GDScript'&&(!type_hint||type_hint==='Resource'||r.kind===type_hint||
+      (r.kind==='Texture2D'&&r.type===type_hint)||
       (r.kind==='Resource'&&(r.type===type_hint||!!r.bases?.includes(type_hint))))
   }
   has_cached(path:string){return this.#cache.has(this.#key(path))}
@@ -198,7 +219,7 @@ export class ResourceLoader {
         if(visited.has(path)||this.#cache.has(path))continue
         visited.add(path)
         const item=this.#defs.get(path)!
-        if(item.kind==='PackedScene')this.#cache.set(path,new PackedScene(path,item.create))
+        if(item.kind==='PackedScene')this.#cache.set(path,new PackedScene(path,item.create,item.readState))
         else if(item.kind==='Texture2D'&&!item.create)
           this.#cache.set(path,new Texture2D(path,item.asset,item.width,item.height,item.repeat,item.format,item.readPixels))
         else if(item.kind!=='GDScript'){

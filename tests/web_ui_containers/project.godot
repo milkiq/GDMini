@@ -1,0 +1,13 @@
+config_version=5
+
+[application]
+config/name="Workspace panels"
+run/main_scene="res://main.tscn"
+
+[display]
+window/size/viewport_width=560
+window/size/viewport_height=390
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.0627, 0.098, 0.145, 1)

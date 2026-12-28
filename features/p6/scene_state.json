@@ -1,0 +1,12 @@
+{
+  "id":"scene_state",
+  "depends":["resources"],
+  "types":{
+    "SceneState":{"abstract":true,"methods":"get_path get_base_scene_state get_node_count get_node_type get_node_name get_node_path get_node_owner_path is_node_instance_placeholder get_node_instance_placeholder get_node_instance get_node_groups get_node_index get_node_property_count get_node_property_name get_node_property_value get_connection_count get_connection_source get_connection_signal get_connection_target get_connection_method get_connection_flags get_connection_binds get_connection_unbinds"}
+  },
+  "members":{
+    "PackedScene.get_state":"scene_state",
+    "SceneState.get_node_property_value":"scripts"
+  },
+  "limits":["Read-only authored SceneState of linked scenes. Instance placeholders and connection binds remain unsupported. Value queries require properties with portable serialized values."]
+}

@@ -1,7 +1,10 @@
 import {registerNativeTypes,matchesClass,type GDObject} from '../object.js'
 import {AudioStream,AudioStreamWAV,AudioStreamPlayback,AudioStreamPlaybackResampled} from '../audio.js'
 import {AudioBusLayout,AudioServer} from '../audio-server.js'
+import {AudioEffect,AudioEffectInstance,AudioEffectReverb,AudioEffectCapture,AudioEffectSpectrumAnalyzer,
+  AudioEffectSpectrumAnalyzerInstance} from '../audio-effects.js'
 import {AudioStreamGenerator,AudioStreamGeneratorPlayback} from '../audio-generator.js'
+import {AudioStreamPlaylist,AudioStreamPlaybackPlaylist} from '../audio-playlist.js'
 import {AudioStreamPolyphonic,AudioStreamRandomizer,AudioStreamSynchronized,
   AudioStreamPlaybackPolyphonic,AudioStreamPlaybackSynchronized} from '../audio-streams.js'
 import {AudioStreamMP3,AudioStreamOggVorbis,AudioStreamInteractive,AudioStreamPlaybackInteractive} from '../interactive-music.js'
@@ -9,8 +12,13 @@ import type {RandomStream} from '../random.js'
 import type {World} from './contracts.js'
 
 declare const GDMINI_AUDIO_PLAYBACK:boolean
+declare const GDMINI_AUDIO_PLAYLIST:boolean
 declare const GDMINI_AUDIO_GENERATOR:boolean
 declare const GDMINI_AUDIO_EFFECTS:boolean
+declare const GDMINI_AUDIO_EFFECT_INSTANCES:boolean
+declare const GDMINI_AUDIO_CAPTURE:boolean
+declare const GDMINI_AUDIO_REVERB:boolean
+declare const GDMINI_AUDIO_SPECTRUM:boolean
 declare const GDMINI_PACKAGES:boolean
 declare const GDMINI_SPATIAL_AUDIO_WAV:boolean
 declare const GDMINI_SPATIAL_AUDIO_SERVER:boolean
@@ -22,12 +30,26 @@ type Entry={path:string|null,db?:number|null,weight?:number}
 
 // Native constructor names are minified in the delivered games.
 export function audioTypes(){
+  if(typeof GDMINI_AUDIO_EFFECT_INSTANCES==='undefined'||GDMINI_AUDIO_EFFECT_INSTANCES){
+    const resource=['AudioEffect','Resource','RefCounted','Object']
+    const instance=['AudioEffectInstance','RefCounted','Object']
+    registerNativeTypes([[AudioEffect,resource],[AudioEffectInstance,instance]])
+    if(typeof GDMINI_AUDIO_REVERB==='undefined'||GDMINI_AUDIO_REVERB)
+      registerNativeTypes([[AudioEffectReverb,['AudioEffectReverb',...resource]]])
+    if(typeof GDMINI_AUDIO_CAPTURE==='undefined'||GDMINI_AUDIO_CAPTURE)
+      registerNativeTypes([[AudioEffectCapture,['AudioEffectCapture',...resource]]])
+    if(typeof GDMINI_AUDIO_SPECTRUM==='undefined'||GDMINI_AUDIO_SPECTRUM)
+      registerNativeTypes([[AudioEffectSpectrumAnalyzer,['AudioEffectSpectrumAnalyzer',...resource]],
+        [AudioEffectSpectrumAnalyzerInstance,['AudioEffectSpectrumAnalyzerInstance',...instance]]])
+  }
   if(typeof GDMINI_AUDIO_PLAYBACK==='undefined'||GDMINI_AUDIO_PLAYBACK){
     const playback=['AudioStreamPlayback','RefCounted','Object']
     const resampled=['AudioStreamPlaybackResampled',...playback]
     registerNativeTypes([[AudioStreamPlayback,playback],[AudioStreamPlaybackResampled,resampled]])
     if(typeof GDMINI_AUDIO_GENERATOR==='undefined'||GDMINI_AUDIO_GENERATOR)
       registerNativeTypes([[AudioStreamGeneratorPlayback,['AudioStreamGeneratorPlayback',...resampled]]])
+    if(typeof GDMINI_AUDIO_PLAYLIST==='undefined'||GDMINI_AUDIO_PLAYLIST)
+      registerNativeTypes([[AudioStreamPlaybackPlaylist,['AudioStreamPlaybackPlaylist',...playback]]])
     if(typeof GDMINI_SPATIAL_AUDIO_GROUPS==='undefined'||GDMINI_SPATIAL_AUDIO_GROUPS)
       registerNativeTypes([[AudioStreamPlaybackPolyphonic,['AudioStreamPlaybackPolyphonic',...playback]],
         [AudioStreamPlaybackSynchronized,['AudioStreamPlaybackSynchronized',...playback]]])
@@ -40,6 +62,8 @@ export function audioTypes(){
 
 export function isAudio(value:unknown,type:string){
   return (value instanceof AudioStreamPlayback||value instanceof AudioStream||
+    (typeof GDMINI_AUDIO_EFFECT_INSTANCES==='undefined'||GDMINI_AUDIO_EFFECT_INSTANCES)&&
+      (value instanceof AudioEffectInstance||value instanceof AudioEffect)||
     (typeof GDMINI_SPATIAL_AUDIO_SERVER==='undefined'||GDMINI_SPATIAL_AUDIO_SERVER)&&
       (value instanceof AudioBusLayout||value instanceof AudioServer))&&value[matchesClass](type)
 }
@@ -54,6 +78,8 @@ function create(world:World,kind:string,path:string,spec:any,random:RandomStream
     return server!._effectResource(spec?.effect??{kind,properties:{}})
   if((typeof GDMINI_AUDIO_GENERATOR==='undefined'||GDMINI_AUDIO_GENERATOR)&&kind==='AudioStreamGenerator')
     return new AudioStreamGenerator(spec,path,source)
+  if((typeof GDMINI_AUDIO_PLAYLIST==='undefined'||GDMINI_AUDIO_PLAYLIST)&&kind==='AudioStreamPlaylist')
+    return new AudioStreamPlaylist(spec,spec?.streams.map((s:Entry)=>s.path?world.load(s.path):null),path,random,source)
   if(typeof GDMINI_SPATIAL_AUDIO_GROUPS==='undefined'||GDMINI_SPATIAL_AUDIO_GROUPS){
     if(kind==='AudioStreamPolyphonic')return new AudioStreamPolyphonic(spec?.polyphony,path)
     if(kind==='AudioStreamRandomizer')

@@ -35,13 +35,46 @@ Canvas 2D 通过离屏画布写入像素，WebGL 2 上传预乘 RGBA8，均使�
 
 单边最多 16384 像素，每张图像数据最多 256 MiB。此上限只检查单次图像存储，实际内存还包括脚本数组、临时副本与渲染资源。小游戏建议使用较小的图片并在批量绘制完后调用一次 update。常量中的非法尺寸、格式和插值模式会在构建时报告。运行时参数错误会抛出异常。
 
-当前范围不含压缩纹理、图像文件编解码、GPU 端 mipmap 采样、生成 mipmap 时保持透明度覆盖率、重复贴图越界采样、视口读回和 HDR 显示。
+当前范围不含运行时压缩编码、通用图像文件编解码、GPU 端 mipmap 采样、生成 mipmap 时保持透明度覆盖率、重复贴图越界采样、视口读回和 HDR 显示。
+
+## 动画纹理与占位纹理
+
+当多个精灵或界面元素需要始终显示同一帧时，可以让它们共用一个 `AnimatedTexture`。导出器保留外部资源、场景子资源和图集切片的引用。每个游戏实例使用独立的绘制时钟。
+
+~~~gdscript
+extends Sprite2D
+
+func show_pair(first: Texture2D, second: Texture2D):
+    var cycle := AnimatedTexture.new()
+    cycle.frames = 2
+    cycle.set_frame_texture(0, first)
+    cycle.set_frame_texture(1, second)
+    cycle.set_frame_duration(0, 0.125)
+    cycle.set_frame_duration(1, 0.25)
+    texture = cycle
+~~~
+
+- 最多 256 帧，首次绘制的时间增量为零。后续使用未乘 `Engine.time_scale` 的绘制间隔，超过当前帧时长后才切换。`speed_scale` 可以取负值，`one_shot` 在播放方向的末帧停留。`pause` 期间继续累计经过的时间，手动设置 `current_frame` 则重置累计时间。
+- 纹理尺寸、透明度和 `get_image()` 跟随当前帧。空帧的逻辑尺寸为 1×1，像素读取返回空值，绘制沿用上次有效帧。用动画作为图集底图或精灵区域时，固定裁切矩形应落在每一帧的尺寸内。
+- `PlaceholderTexture2D` 可以直接设置 `size`，小数部分会被截去。绘制时缩放共享的 4×4 洋红黑棋盘，`get_image()` 返回空值。
+- 通过 `NoiseTexture2D` 读取已导入资源的路径、尺寸、无缝拼接、反相、归一化和其他生成参数。像素来自导出时的原版 Godot。当前限于已有的共享 `FastNoiseLite` 栅格化路径，不支持脚本新建或重新生成、颜色渐变和法线贴图。`generate_mipmaps` 反映原资源设置，运行时只使用基础图像。
+- 独立 TypeScript 调用可把同一个 `TextureClock` 传给 `new AnimatedTexture("", clock)` 和游戏服务 `{textureClock:clock}`。GDScript 导出会自动连接时钟。
+
+## 已保存的便携压缩纹理
+
+2D 项目可引用独立资源或场景内嵌的 `PortableCompressedTexture2D`。原版 Godot 在导出时将能解码为 8 位图像的基础层保存为 PNG。对于 Recorder 缺少解码器的 GPU 块压缩图像，仅当压缩字节的 SHA-256、尺寸、格式和 mip 层数匹配时，才复用本次临时导入中的原版解码结果。
+
+- `get_compression_mode()`、`get_format()` 和 `has_alpha()` 反映源纹理元数据，`get_image()` 返回实际解码后的基础图像。例如，S3TC 源纹理的格式值和读回图像的 RGBA8 格式值可以不同。
+- `size_override` 保留浮点向量，读取和设置也可使用 `get_size_override()` 与 `set_size_override()`。整图宽高不变。区域采样按 GLES3 的整数覆盖尺寸换算坐标，裁切区域须落在有效尺寸内。
+- 支持已保存且包含有效图像数据的资源。运行时没有图片压缩器，不提供 `create_from_image()`、压缩缓冲区保留设置或重新编码。原版无法解码的资源在构建时报告错误。
 
 ## 验证
 
-构建运行时后执行以下命令。第二项用真实 Godot 4.8 比较图像数据和全部 16 种格式，再用 Chrome 读取两个渲染后端的显示像素。
+构建运行时后执行以下命令。第二项用真实 Godot 4.8 比较图像数据和全部 16 种格式，再用 Chrome 读取两个渲染后端的显示像素。最后一项使用 Pillow 读取导出包里的 PNG，并与原版无损、有损和 S3TC 样本逐项对照。
 
 ~~~sh
 node --test tests/web-image.test.mjs
 python -B -X utf8 tests/web_image.py --chrome
+node --test tests/texture-frames.test.mjs
+python -B -X utf8 tests/web_texture_frames.py
 ~~~

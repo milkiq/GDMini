@@ -123,6 +123,9 @@ class Registry:
                     check(sig and sig['is_static'] and not sig['is_virtual'] and not sig['is_vararg'],
                           'MANIFEST',mid,owner+'.'+name)
                     self.static_methods[owner,name]=sig
+                    # GDScript also records the static UID helpers as method
+                    # binds on the engine singleton. Both use the same hash.
+                    if owner=='ResourceUID':self.methods[owner,name]=sig
                 for kind in ('methods','virtuals'):
                     for name in c.get(kind,'').split():
                         sig=methods.get(name)
@@ -167,7 +170,9 @@ class Registry:
         self.inner_rows=resolve(self,events)
         if self.inner_rows:events=[self.typed_row(row) for row in events]
         self.scene_types={p:'PackedScene' for p in raw['scenes']}
-        self.scene_types.update({p:'Texture2D' for p in raw['textures']})
+        self.scene_types.update({p:'PortableCompressedTexture2D' if 'portable' in meta else
+                                 'NoiseTexture2D' if 'noise' in meta else 'Texture2D'
+                                 for p,meta in raw['textures'].items()})
         self.scene_types.update({p:'RectangleShape2D' for p in raw.get('rectangles',{})})
         self.scene_types.update({p:s['kind'] for p,s in raw.get('catalog',{}).items()})
         self.resource_scripts={p:s['script'] for p,s in raw.get('catalog',{}).items() if s.get('script') in self.scripts}
@@ -338,8 +343,12 @@ class Registry:
     def check_popup_receiver(self,owner,name,receiver,where):
         # ClassDB declares popup visibility and geometry on Window. Only
         # embedded popups have a writable surface in the browser profile.
-        if owner=='Window' and self.member_modules.get('Window.'+name)=='ui_popup_menu':
-            check('Popup' in self.lineage(receiver),'RECEIVER',where,receiver+'.'+name,'embedded popup only')
+        if owner=='Window':
+            module=self.member_modules.get('Window.'+name)
+            if module in ('viewports','ui_dialog'):
+                lineage=set(self.lineage(receiver))
+                check('AcceptDialog' in lineage or module=='viewports' and 'Popup' in lineage,
+                      'RECEIVER',where,receiver+'.'+name,'embedded dialog or popup only')
     def receivers(self,owner,name,where,argc=None):
         """Prove the member against actual reachable scripts, never a JS prototype."""
         symbol(name,where)
@@ -447,14 +456,26 @@ class Registry:
             ty=script['field_types'][name]
             return self.global_names.get(ty,ty or 'Variant')
         for t in self.lineage(owner):
+            # AudioListener2D exposes current through _get_property_list(),
+            # so ClassDB's static properties omit this scene/script field.
+            if t=='AudioListener2D' and name=='current':
+                self.use(t,where)
+                return 'bool'
+            # Inspector fields provided by Bone2D and Skeleton2D via _get_property_list().
+            if t=='Bone2D' and name in ('auto_calculate_length_and_angle','length','bone_angle','default_length'):
+                self.use(t,where)
+                return 'bool' if name=='auto_calculate_length_and_angle' else 'float'
+            if t=='Skeleton2D' and name=='modification_stack':
+                self.use('SkeletonModificationStack2D',where)
+                return 'SkeletonModificationStack2D'
             if name in self.attributes[t]:
                 self.check_popup_receiver(t,name,owner,where)
                 self.use(t,where)
                 self.member(t,name,where)
                 if write:self.member(t,name+'=',where)
                 if t=='CanvasItem' and name in ('modulate','self_modulate'):self.feature('tint',where)
-                if write and t=='Window' and name=='size' and 'Popup' in self.lineage(owner):
-                    self.feature('ui_popup_menu',where)
+                if write and t=='Window' and name=='size' and {'Popup','AcceptDialog'} & set(self.lineage(owner)):
+                    self.feature('ui_dialog' if 'AcceptDialog' in self.lineage(owner) else 'ui_popup_menu',where)
                 else:
                     check(not write or name not in self.classes[t][1].get('readonly','').split(),'READ_ONLY',where,t+'.'+name)
                 spec=next(p for p in self.native[t]['properties'] if p['name']==name)
@@ -464,6 +485,15 @@ class Registry:
                     result=getter.get('return_value',{}).get('type','')
                     from p6_script_collections import PACKED
                     if result in PACKED:return result
+                # A resource picker may enumerate a base and all of its
+                # concrete subclasses. The native getter is the effective
+                # read type when it is itself one of those choices.
+                if getter and not write and ',' in declared:
+                    result=getter.get('return_value',{}).get('type','')
+                    choices=declared.split(',')
+                    if (result in choices and result in self.classes and 'Resource' in self.lineage(result)
+                            and all(result in self.lineage(t) for t in choices)):
+                        return result
                 # Some read-only object properties are typed as Node even
                 # though their native getter guarantees a subclass (root).
                 if getter and not write and declared in self.native:

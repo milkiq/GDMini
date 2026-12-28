@@ -14,5 +14,5 @@
     "Control.set_theme_type_variation":"ui_theme",
     "Control.get_theme_type_variation":"ui_theme"
   },
-  "limits":["Runtime native Theme resources, scalar and flat/empty style slots, type variations and parent propagation. Font, sound and icon resources are not runtime theme items."]
+  "limits":["Runtime native Theme resources, scalar and flat, empty, line or texture style slots, type variations and parent propagation. Font, sound and icon resources are not runtime theme items."]
 }

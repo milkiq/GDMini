@@ -1,0 +1,19 @@
+{
+  "id": "skeleton2d",
+  "depends": ["transform_2d","rid"],
+  "types": {
+    "Skeleton2D": {
+      "constructible": true,
+      "methods": "get_bone_count get_bone get_skeleton set_modification_stack get_modification_stack execute_modifications set_bone_local_pose_override get_bone_local_pose_override",
+      "signals": "bone_setup_changed"
+    },
+    "Bone2D": {
+      "constructible": true,
+      "properties": "rest",
+      "methods": "set_rest get_rest apply_rest get_skeleton_rest get_index_in_skeleton set_autocalculate_length_and_angle get_autocalculate_length_and_angle set_length get_length set_bone_angle get_bone_angle"
+    }
+  },
+  "limits": [
+    "Continuous Bone2D hierarchies only. Manual overrides require a modification stack to affect the live pose."
+  ]
+}

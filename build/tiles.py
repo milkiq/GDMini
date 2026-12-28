@@ -59,6 +59,22 @@ def animation(source,tile,texture,where,reg):
 
 def validate(path,spec,raw,reg):
     if spec['kind']=='TileMapPattern':return pattern(path,spec)
+    if spec['kind']=='TileSetScenesCollectionSource':
+        scene_ids=set()
+        keys=set()
+        for row in spec['scenes']:
+            sid=row.get('id')
+            check(integer(sid,0,4095) and sid not in scene_ids and type(row.get('placeholder')) is bool,
+                  'TILE_SCENE_ID',path,str(sid),'expected unique IDs from 0 to 4095')
+            scene_ids.add(sid)
+            key=row['scene']
+            if key is None:continue
+            check(isinstance(key,str) and key in raw['scenes'],'TILE_SCENE',path,str(key),'expected a linked PackedScene')
+            keys.add(key)
+        check(integer(spec.get('next'),1,4096) and spec['next'] not in scene_ids,
+              'TILE_SCENE_ID',path,'next scene ID')
+        check(sorted(keys)==spec['dependencies'],'TILE_DEPENDENCIES',path,'scenes')
+        return
     check(pair(spec['size'],1) and type(spec['clip']) is bool,'TILE_GRID',path,'size')
     physics=spec['physics']
     check(all(pair(p,0,4294967295) for p in physics),'TILE_PHYSICS',path,'layer/mask')
@@ -82,6 +98,13 @@ def validate(path,spec,raw,reg):
         check(integer(sid,0,32767) and sid not in ids,'TILE_SOURCE',path,str(sid))
         ids.add(sid)
         where=f'{path} source {sid}'
+        if 'collection' in source:
+            key=source['collection']
+            check(raw.get('catalog',{}).get(key,{}).get('kind')=='TileSetScenesCollectionSource',
+                  'TILE_SCENE_SOURCE',where,str(key))
+            check(key not in keys,'TILE_SCENE_SOURCE',where,key,'duplicate collection')
+            keys.add(key)
+            continue
         key=source['texture']
         texture=raw['textures'].get(key)
         check(texture,'TILE_TEXTURE',where,key)
@@ -142,7 +165,43 @@ def validate(path,spec,raw,reg):
                         _contour({'k':'Data','v':outline},where,raw)
                         reg.feature('tile_polygons',where)
             check(0 in alts,'TILE_ALTERNATIVE',where,str(xy),'no base tile')
-    check(sorted(keys)==spec['dependencies'],'TILE_DEPENDENCIES',path,'textures')
+    check(sorted(keys)==spec['dependencies'],'TILE_DEPENDENCIES',path,'tile resources')
+
+
+def validate_scene_tiles(scenes,raw,reg):
+    """Reject recursive instance graphs, without treating unused alternatives as live cells."""
+    catalog=raw.get('catalog',{})
+    edges={key:set() for key in scenes}
+    for path,spec in catalog.items():
+        if spec['kind']!='TileSetScenesCollectionSource':continue
+        for key in spec['dependencies']:
+            nodes=scenes[key]['nodes']
+            check(nodes and {'Node2D','Control'}.intersection(reg.lineage(nodes[0]['type'])),
+                  'TILE_SCENE_ROOT',path,key,'expected a Node2D or Control scene root')
+    for path,scene in scenes.items():
+        for node in scene['nodes']:
+            if node['type'] not in ('TileMapLayer','TileMap'):continue
+            props=dict(node['props'])
+            ref=props.get('tile_set')
+            if not ref:continue
+            sources=catalog[ref['path']]['sources']
+            tiles={(source['id'],row['id']):row['scene'] for source in sources if 'collection' in source
+                   for row in catalog[source['collection']]['scenes']}
+            if not tiles:continue
+            layers=props.get('gdmini_tilemap',{}).get('v',[])
+            if 'tile_map_data' in props:layers=[props['tile_map_data']['v']]
+            for layer in layers:
+                runs=layer.get('runs',[])
+                for i in range(0,len(runs),7):
+                    target=tiles.get((runs[i+3],runs[i+6]&4095))
+                    if target:edges[path].add(target)
+    done=set()
+    def visit(path,stack):
+        if path in done:return
+        check(path not in stack,'TILE_SCENE_CYCLE',path,' -> '.join((*stack,path)))
+        for dep in sorted(edges[path]):visit(dep,(*stack,path))
+        done.add(path)
+    for path in sorted(edges):visit(path,())
 
 
 def validate_node(node,raw):
@@ -164,8 +223,11 @@ def cell_ids(ref,raw,where):
               'TILE_SET',where,'tile_set')
         spec=raw.get('catalog',{}).get(ref.get('path'))
         check(spec and spec.get('kind')=='TileSet','TILE_SET',where,'tile_set')
-        return {(s['id'],*t['coords'],a['id']) for s in spec['sources']
-                for t in s['tiles'] for a in t['alternatives']}
+        atlas={(s['id'],*t['coords'],a['id']) for s in spec['sources']
+               for t in s.get('tiles',()) for a in t['alternatives']}
+        scenes={(s['id'],0,0,row['id']) for s in spec['sources'] if 'collection' in s
+                for row in raw['catalog'][s['collection']]['scenes']}
+        return atlas|scenes
 
 
 def validate_data(data,valid,where):
@@ -190,9 +252,15 @@ def factory(path,spec,imp,q):
     if spec['kind']=='TileMapPattern':
         data={k:spec[k] for k in ('size','cells')}
         return 'new '+imp('TileMapPattern')+'('+q(data)+','+q(path)+')'
+    if spec['kind']=='TileSetScenesCollectionSource':
+        rows=[]
+        for row in spec['scenes']:
+            scene='resources.scene('+q(row['scene'])+')' if row['scene'] else 'null'
+            rows.append('['+q(row['id'])+','+scene+','+q(row['placeholder'])+']')
+        return 'new '+imp(spec['kind'])+'('+q(path)+',['+','.join(rows)+'],'+q(spec['next'])+')'
     data={k:spec[k] for k in ('size','clip','physics','priorities','next','axis','layout','custom','terrains') if k in spec}
-    data['sources']=[{k:v for k,v in s.items() if k!='texture'} for s in spec['sources']]
-    textures=','.join('resources.load('+q(s['texture'])+')' for s in spec['sources'])
+    data['sources']=[{k:v for k,v in s.items() if k not in ('texture','collection')} for s in spec['sources']]
+    textures=','.join('resources.load('+q(s.get('texture') or s['collection'])+')' for s in spec['sources'])
     patterns=''
     if spec.get('patterns'):
         patterns=', ['+','.join('resources.load('+q(p)+')' for p in spec['patterns'])+']'

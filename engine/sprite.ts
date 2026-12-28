@@ -3,6 +3,7 @@ import {Rect2,Vector2} from './value.js'
 import {spriteSheet} from './sprite-sheet.js'
 import {cropSprite,spriteOrigin} from './sprite-region.js'
 import type {Affine,DrawCommand,Texture} from './ports.js'
+declare const GDMINI_PORTABLE_TEXTURE:boolean
 const wholeOrigin=Symbol('wholeOrigin')
 /** Build-only specialization for projects proven to use only whole images. */
 export class WholeSprite2D extends Node2D {
@@ -72,7 +73,8 @@ export class Sprite2D extends /* @__PURE__ */spriteSheet(WholeSprite2D,'Sprite2D
     const snap=!!(this.is_inside_tree()&&this.get_tree().viewport?.snap)
     const clip=this.region_enabled&&this.region_filter_clip_enabled
     const c=this.#sheetCache
-    if(c&&c.t===t&&c.texture.asset===t.asset&&c.w===t.width&&c.h===t.height&&c.src===t.source&&
+    if(c&&c.t===t&&!((typeof GDMINI_PORTABLE_TEXTURE==='undefined'||GDMINI_PORTABLE_TEXTURE)&&t.dynamicSource)&&
+       c.texture.asset===t.asset&&c.w===t.width&&c.h===t.height&&c.src===t.source&&
        c.cols===this.hframes&&c.rows===this.vframes&&c.frame===this.frame&&
        c.reg===this.region_enabled&&(!this.region_enabled||c.rect===this.region_rect)&&c.clip===clip&&
        c.offset===this.offset&&c.centered===this.centered&&c.snap===snap){

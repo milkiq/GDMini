@@ -1,0 +1,9 @@
+{
+  "id":"audio_reverb",
+  "depends":["audio_effect_instances"],
+  "types":{
+    "AudioEffectReverb":{"constructible":true,"properties":"predelay_msec predelay_feedback room_size damping spread hipass dry wet",
+      "methods":"set_predelay_msec get_predelay_msec set_predelay_feedback get_predelay_feedback set_room_size get_room_size set_damping get_damping set_spread get_spread set_dry get_dry set_wet get_wet set_hpf get_hpf"}
+  },
+  "limits":["Stereo Web Audio convolution uses up to four seconds of the room response. Requires a convolver and writable PCM buffers."]
+}

@@ -188,6 +188,7 @@ export function canvasTarget(canvas,createImage,config,createSurface,images,loca
         if(typeof GDMINI_UI_LINK_BUTTON==='undefined'||GDMINI_UI_LINK_BUTTON)current.openURI=platform.openURI
         if(typeof GDMINI_TEXT_INPUT==='undefined'||GDMINI_TEXT_INPUT)current.textInput=platform.textInput
         current.platformFeatures=platform.features
+        if(typeof GDMINI_MIDI_BROWSER!=='undefined'&&GDMINI_MIDI_BROWSER)current.midi=platform.midi
         if((typeof GDMINI_SCRIPT_TIME==='undefined'||GDMINI_SCRIPT_TIME)&&typeof performance!=='undefined'&&performance.now)
           current.now=()=>performance.now()
         if(typeof GDMINI_USER_STORAGE==='undefined'||GDMINI_USER_STORAGE)current.storage=platform.storage

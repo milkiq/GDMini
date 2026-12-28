@@ -11,7 +11,8 @@ import {GDJSON} from '../godot-json.js'
 import {SceneChangeTree} from '../scene-change.js'
 import {Tween,Tweener,TweenSystem} from '../tween.js'
 import {RandomStream} from '../random.js'
-import {TranslationServer} from '../translation.js'
+import {TranslationServer,TranslationDomain} from '../translation.js'
+declare const GDMINI_TRANSLATION_DOMAINS:boolean
 import {Translation} from '../translation-data.js'
 import {HTTPClient,HTTPRequest,WebSocketPeer} from '../network.js'
 import {WebSocketMultiplayerPeer} from '../websocket-multiplayer.js'
@@ -24,6 +25,8 @@ declare const GDMINI_SCENE_RPC:boolean
 declare const GDMINI_SCENE_REPLICATION:boolean
 declare const GDMINI_SCENE_SPAWN:boolean
 declare const GDMINI_RESOURCE_PRELOADER:boolean
+import {SceneState} from '../scene-state.js'
+declare const GDMINI_SCENE_STATE:boolean
 import {WebRTCPeerConnection} from '../webrtc.js'
 import {WebRTCMultiplayerPeer} from '../webrtc-multiplayer.js'
 import {PackageRequests} from '../packages.js'
@@ -34,12 +37,13 @@ import {transformPoint,inverse} from '../affine.js'
 import {Viewport2D,ViewportMapping} from '../viewport.js'
 import {InputEvent,InputEventScreenDrag,InputEventScreenTouch,InputEventMouseButton,InputEventMouseMotion,
   InputEventWithModifiers,InputEventKey,InputEventJoypadMotion,InputEventJoypadButton,InputEventAction,
-  InputEventMouse,InputEventFromWindow,InputEventShortcut,InputEventGesture,InputEventPanGesture,InputEventMagnifyGesture,
+  InputEventMouse,InputEventFromWindow,InputEventShortcut,InputEventGesture,InputEventPanGesture,InputEventMagnifyGesture,InputEventMIDI,
   type GameInputEvent,type PointerEvent2D} from '../ports.js'
 import {ActionState,InputMap} from '../actions.js'
 import {Shortcut} from '../shortcut.js'
 declare const GDMINI_SHORTCUT:boolean
 declare const GDMINI_GESTURE_INPUT:boolean
+declare const GDMINI_MIDI_INPUT:boolean
 import type {World,SpatialHost,ProjectData,Program,ScriptInfo} from './contracts.js'
 import {CanvasNode,layout} from './canvas.js'
 import {AtlasTexture} from './atlas.js'
@@ -216,6 +220,15 @@ class GameTree extends SceneChangeTree<SpatialNode> {
 class Packed extends DataObject {
   constructor(world:World,readonly path:string){super(world,'PackedScene');this.resource_path=path}
   can_instantiate(){return true}
+  private state?:SceneState
+  get_state():SceneState{
+    if(typeof GDMINI_SCENE_STATE==='undefined'||GDMINI_SCENE_STATE){
+      const world=this.$world as SpatialGame,layout=world.project.sceneStates?.[this.path]
+      if(layout)return this.state??=new SceneState(this.path,layout,key=>world.load(key),
+        layout.values?(i,j)=>world.decode(layout.values![i][j]):undefined)
+    }
+    throw TypeError('SceneState not linked')
+  }
   instantiate(){return (this.$world as SpatialGame).scene(this.path)}
 }
 
@@ -257,7 +270,7 @@ export class SpatialGame implements World {
     this.screen=new Vector2i(cfg.width,cfg.height)
     this.viewport=new Viewport2D(cfg.width,cfg.height)
     if(typeof GDMINI_TRANSLATION==='undefined'||GDMINI_TRANSLATION)
-      this.translation=new TranslationServer(cfg.locale_test??host.locale,cfg.locale_fallback,cfg.translations)
+      this.translation=new TranslationServer(cfg.locale_test??host.locale,cfg.locale_fallback,cfg.translations,cfg.pseudolocalization)
     if(typeof GDMINI_SPATIAL_AUDIO_3D==='undefined'||GDMINI_SPATIAL_AUDIO_3D)this.audioViews=new Set()
     let audio
     if(typeof GDMINI_AUDIO==='undefined'||GDMINI_AUDIO){
@@ -424,6 +437,7 @@ export class SpatialGame implements World {
         if(type==='Shortcut')return new Shortcut()
         if(type==='InputEventShortcut')return map.attach(new InputEventShortcut())
       }
+      if((typeof GDMINI_MIDI_INPUT==='undefined'||GDMINI_MIDI_INPUT)&&type==='InputEventMIDI')return map.attach(new InputEventMIDI())
       if(type==='InputEventKey')return map.attach(new InputEventKey())
       if(type==='InputEventMouseButton')return map.attach(new InputEventMouseButton())
       if(type==='InputEventMouseMotion')return map.attach(new InputEventMouseMotion())
@@ -439,6 +453,8 @@ export class SpatialGame implements World {
     }
     if((typeof GDMINI_SPATIAL_TIMER==='undefined'||GDMINI_SPATIAL_TIMER)&&type==='Timer')
       return Object.assign(new Timer(),{$kind:type})
+    if((typeof GDMINI_TRANSLATION_DOMAINS==='undefined'||GDMINI_TRANSLATION_DOMAINS)&&type==='TranslationDomain')
+      return new TranslationDomain(this.translation!)
     if((typeof GDMINI_TRANSLATION_DATA==='undefined'||GDMINI_TRANSLATION_DATA)&&type==='Translation')
       return new Translation()
     if((typeof GDMINI_CONFIG_FILE==='undefined'||GDMINI_CONFIG_FILE)&&type==='ConfigFile')
@@ -729,6 +745,7 @@ export class SpatialGame implements World {
     if(type==='Dictionary'||type.startsWith('Dictionary['))return v instanceof Dictionary
     if(type==='Callable')return typeof v==='function'
     if(type==='String'||type==='StringName')return typeof v==='string'
+    if(type==='int'&&typeof v==='bigint')return true
     if(type==='int'||type==='float')return typeof v==='number'
     if(type==='bool')return typeof v==='boolean'
     if(typeof GDMINI_TWEEN==='undefined'||GDMINI_TWEEN){
@@ -751,6 +768,7 @@ export class SpatialGame implements World {
         if(type==='Shortcut')return v instanceof Shortcut
         if(type==='InputEventShortcut')return v instanceof InputEventShortcut
       }
+      if((typeof GDMINI_MIDI_INPUT==='undefined'||GDMINI_MIDI_INPUT)&&type==='InputEventMIDI')return v instanceof InputEventMIDI
       if(type==='InputEventKey')return v instanceof InputEventKey
       if(type==='InputEventJoypadButton')return v instanceof InputEventJoypadButton
       if(type==='InputEventJoypadMotion')return v instanceof InputEventJoypadMotion

@@ -1,0 +1,25 @@
+{
+  "id":"mesh2d",
+  "depends":["resources","canvas"],
+  "types":{
+    "MeshInstance2D":{
+      "constructible":true,
+      "properties":"mesh texture",
+      "methods":"set_mesh get_mesh set_texture get_texture",
+      "signals":"texture_changed"
+    },
+    "Mesh":{"abstract":true,"methods":"get_surface_count get_aabb get_faces"},
+    "PrimitiveMesh":{"abstract":true,"properties":"flip_faces","methods":"set_flip_faces get_flip_faces get_mesh_arrays request_update"},
+    "PlaneMesh":{
+      "constructible":true,
+      "properties":"size subdivide_width subdivide_depth center_offset orientation",
+      "methods":"set_size get_size set_subdivide_width get_subdivide_width set_subdivide_depth get_subdivide_depth set_center_offset get_center_offset set_orientation get_orientation"
+    },
+    "QuadMesh":{"constructible":true},
+    "ArrayMesh":{
+      "constructible":true,
+      "methods":"add_surface_from_arrays clear_surfaces surface_remove surface_get_array_len surface_get_array_index_len surface_get_primitive_type"
+    }
+  },
+  "limits":["2D projection of indexed triangle surfaces from PlaneMesh, QuadMesh and ArrayMesh. No per-surface materials, skinning, LOD selection or blend shapes."]
+}

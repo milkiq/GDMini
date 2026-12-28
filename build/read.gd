@@ -1,6 +1,7 @@
 extends SceneTree
 # Build-only. The engine loads autoloads for --script. Never mount the game's main scene.
 var scenes = {}
+var scene_layouts = {}
 var scripts = {}
 var problems = []
 var warnings = []
@@ -118,7 +119,18 @@ func sprite_resource(v, loc):
         identity(path)
     var item = {"kind":kind,"dependencies":[]}
     catalog[path] = item
-    if v is AtlasTexture:
+    if v is PlaceholderTexture2D:
+        item.size = [v.get_width(),v.get_height()]
+    elif v is AnimatedTexture:
+        item.frames = []
+        item.settings = {"pause":v.pause,"one_shot":v.one_shot,"speed_scale":v.speed_scale}
+        for i in v.frames:
+            var frame = value(v.get_frame_texture(i),loc + ".frame_" + str(i))
+            if frame != null and not item.dependencies.has(frame.path):
+                item.dependencies.append(frame.path)
+            item.frames.append([frame.path if frame != null else null,v.get_frame_duration(i)])
+        item.dependencies.sort()
+    elif v is AtlasTexture:
         var texture = value(v.atlas, loc + ".atlas")
         if texture == null:
             problem(loc, "AtlasTexture requires an atlas")
@@ -211,6 +223,9 @@ func value(v, loc, depth=0):
             return v
         TYPE_VECTOR2:
             return {"k":"Vector2","v":[v.x,v.y]}
+        TYPE_TRANSFORM2D:
+            if not v.is_finite():problem(loc,"nonfinite Transform2D")
+            return {"k":"Transform2D","v":[v.x.x,v.x.y,v.y.x,v.y.y,v.origin.x,v.origin.y]}
         TYPE_VECTOR3I:
             return {"k":"Vector3i","v":[v.x,v.y,v.z]}
         TYPE_VECTOR4, TYPE_VECTOR4I, TYPE_QUATERNION:
@@ -261,7 +276,7 @@ func value(v, loc, depth=0):
             var codec=resource_codec(v)
             if codec!=null:
                 return codec.encode(self,v,loc)
-            if v is AtlasTexture or v is SpriteFrames:
+            if v is AtlasTexture or v is SpriteFrames or v is AnimatedTexture or v is PlaceholderTexture2D:
                 return sprite_resource(v,loc)
             if v is FontFile:
                 # Share the exact same FontFile restrictions as a theme override.
@@ -447,10 +462,20 @@ func read_scene(packed):
     var nodes = []
     var connections = []
     scenes[path]={"nodes":nodes,"connections":connections}
+    # Keep the original property order and parent paths. Specialized codecs may
+    # merge or reorder keys in the runtime scene, so name lookup alone is lossy.
+    var layout = {"rows":[]}
+    scene_layouts[path] = layout
+    var base = state.get_base_scene_state()
+    if base != null:layout.base = base.get_path()
     resources[path]=packed
     for i in state.get_node_count():
         var item = {"name":str(state.get_node_name(i)), "type":str(state.get_node_type(i)), "path":str(state.get_node_path(i)), "props":[]}
         var loc=path+"#"+item.path
+        var property_names = []
+        for j in state.get_node_property_count(i):
+            property_names.append(str(state.get_node_property_name(i,j)))
+        layout.rows.append([state.get_node_index(i),str(state.get_node_path(i,true)),property_names])
         var groups = state.get_node_groups(i)
         if not groups.is_empty():item.groups = Array(groups)
         var owner_path = str(state.get_node_owner_path(i))
@@ -647,6 +672,10 @@ func _initialize():
         ProjectSettings.get_setting("physics/2d/default_angular_damp",1.0)]
     if not is_equal_approx(damping2d[0],0.1) or not is_equal_approx(damping2d[1],1.0):
         cfg.damping2d = damping2d
+    var joint_bias = ProjectSettings.get_setting("physics/2d/solver/default_constraint_bias",0.2)
+    var iterations = ProjectSettings.get_setting("physics/2d/solver/solver_iterations",16)
+    if not is_equal_approx(joint_bias,0.2) or iterations != 16:
+        cfg.joint_solver2d = [joint_bias, iterations]
     if request.get("physics3d",false):
         var pan3d = ProjectSettings.get_setting("audio/general/3d_panning_strength",0.5)
         if pan3d != 0.5:cfg.panning_strength_3d = pan3d
@@ -664,6 +693,14 @@ func _initialize():
     var test_locale = str(ProjectSettings.get_setting("internationalization/locale/test","")).strip_edges()
     if not test_locale.is_empty():
         cfg.locale_test = test_locale
+    var preview = {}
+    var pseudo_defaults = {"use_pseudolocalization":false,"replace_with_accents":true,
+        "double_vowels":false,"fake_bidi":false,"override":false,"skip_placeholders":true,
+        "expansion_ratio":0.0,"prefix":"[","suffix":"]"}
+    for key in pseudo_defaults:
+        var setting = ProjectSettings.get_setting("internationalization/pseudolocalization/"+key,pseudo_defaults[key])
+        if setting != pseudo_defaults[key]:preview[key] = setting
+    if not preview.is_empty():cfg.pseudolocalization = preview
     # gettext POT inputs alone do not install runtime translations.
     var translations = ProjectSettings.get_setting("internationalization/locale/translations", PackedStringArray())
     if not translations.is_empty():
@@ -681,7 +718,7 @@ func _initialize():
     if ProjectSettings.get_setting("input_devices/joypads/ignore_joypad_on_unfocused_application", false):
         cfg.ignore_joypad_on_unfocused_application = true
     var result={"schema":2,"project":cfg,"scenes":scenes,"scripts":scripts,"issues":problems,"textures":assets,"rectangles":rectangles,
-        "aliases":aliases,"autoloads":autoloads,"actions":actions,"optional":additional}
+        "aliases":aliases,"autoloads":autoloads,"actions":actions,"optional":additional,"sceneLayouts":scene_layouts}
     if request.get("input_all",false):result.actionOrder = InputMap.get_actions()
     var link_radius = ProjectSettings.get_setting("navigation/2d/default_link_connection_radius", 4.0)
     if link_radius != 4.0:result.navigationLinkRadius = link_radius
@@ -744,12 +781,24 @@ func _initialize():
     # Preserve Godot's dependency strings, including any persisted UID. The
     # linker drops this index for scripts that never query resource metadata.
     var listing = {}
+    var uid_index = {}
     for key in resources.keys() + scripts.keys() + scenes.keys() + assets.keys() + catalog.keys():
         if listing.has(key) or not key.begins_with("res://") or key.contains("::") or not ResourceLoader.exists(key):
             continue
         var resource_kind = ResourceLoader.get_resource_type(key)
         if not resource_kind.is_empty():
             listing[key] = [resource_kind, ResourceLoader.get_dependencies(key)]
+        # Keep metadata-only IDs separate from aliases accepted by load().
+        # A generated .gd.uid in the disposable import must not leak into a build.
+        if request.persistent.has(key) or key.ends_with(".tres") or key.ends_with(".res"):
+            var persistent_id = ResourceLoader.get_resource_uid(key)
+            if persistent_id != ResourceUID.INVALID_ID:
+                var text_id = ResourceUID.id_to_text(persistent_id)
+                if aliases.get(text_id,key) != key or uid_index.get(text_id,key) != key:
+                    problem(key,"duplicate UID " + text_id)
+                elif not aliases.has(text_id):
+                    uid_index[text_id] = key
+    if not uid_index.is_empty():result.resourceUIDs=uid_index
     if not listing.is_empty():result.resourceIndex=listing
     var output=FileAccess.open("res://.godot/gdmini-state.json",FileAccess.WRITE)
     output.store_string(JSON.stringify(result,"",true,true))

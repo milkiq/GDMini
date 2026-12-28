@@ -58,12 +58,12 @@ TYPES = NODES | PHYSICS_TYPES | ANIMATION_TYPES | SKIN_TYPES | PARTICLE_TYPES | 
 HTTPClient WebSocketPeer ConfigFile ZIPReader ZIPPacker InputEventKey InputEventMouseButton InputEventJoypadMotion InputEventJoypadButton
 WebSocketMultiplayerPeer OfflineMultiplayerPeer SceneMultiplayer WebRTCPeerConnection WebRTCMultiplayerPeer
 InputEventAction InputEventMouseMotion InputEventScreenTouch InputEventScreenDrag InputEventShortcut Shortcut
-InputEventGesture InputEventPanGesture InputEventMagnifyGesture
+InputEventGesture InputEventPanGesture InputEventMagnifyGesture InputEventMIDI
 ArrayMesh PlaneMesh QuadMesh BoxMesh SphereMesh MultiMesh SurfaceTool Curve3D ShaderMaterial
 CylinderMesh CapsuleMesh TorusMesh PrismMesh ORMMaterial3D
 MeshLibrary
 NavigationMesh NavigationPathQueryParameters3D NavigationPathQueryResult3D
-StandardMaterial3D Shader Environment Resource RefCounted RandomNumberGenerator JSON BitMap Translation
+StandardMaterial3D Shader Environment Resource RefCounted RandomNumberGenerator JSON BitMap Translation TranslationDomain
 StyleBoxTexture StyleBoxFlat StyleBoxEmpty Theme FontFile AtlasTexture Texture2D ViewportTexture
 ImageTexture SpriteFrames
 """.split())
@@ -72,8 +72,8 @@ TYPES.add('SceneReplicationConfig')
 SINGLETONS = set("""
 PhysicsServer3D
 NavigationServer3D
-AudioServer DisplayServer Engine Geometry2D Input InputMap OS ProjectSettings RenderingServer
-ResourceLoader ResourceSaver Time TranslationServer WorkerThreadPool Marshalls
+AudioServer ClassDB Performance DisplayServer Engine Geometry2D Input InputMap OS ProjectSettings RenderingServer
+ResourceLoader ResourceSaver ResourceUID Time TranslationServer WorkerThreadPool Marshalls
 """.split())
 TYPES.update(ASTAR_TYPES)
 
@@ -133,7 +133,7 @@ def extract(project, trusted_plugins=False, import_settings=None):
     # index. Do not expose hidden files, arbitrary data files, or export settings.
     extra = sorted(k for k, p in paths.items() if p.suffix.lower() in RESOURCE_EXTENSIONS
                    and k != 'res://default_bus_layout.tres' and not k.startswith('res://addons/'))
-    persistent = sorted(k[:-7] for k in paths if k.endswith('.import'))
+    persistent = sorted(k[:k.rindex('.')] for k in paths if k.endswith(('.import', '.uid')))
     with source.temp_dir(prefix='gdmini-spatial-', project=project) as temp:
         wd = Path(temp)
         src = wd / 'project'
@@ -394,6 +394,20 @@ def link_spatial(project, scene, records, seed=None):
             extensions.append(feature)
     if 'Translation' in natives:
         extensions.append('local_messages')
+    used_calls = {name for _, name in compiler.value_calls}
+    for feature in ('locale_names','locale_numbers'):
+        if any(k in compiler.bindings or k.partition('.')[2] in used_calls for k in manifest[feature]['members']):
+            extensions.append(feature)
+    domain_api = manifest['translation_domains']['members']
+    if ('TranslationDomain' in natives or config.get('pseudolocalization',{}).get('use_pseudolocalization')
+            or any(key in domain_api or key.startswith('TranslationDomain.') for key in compiler.bindings)
+            or any(key.partition('.')[2] in used_calls for key in domain_api)
+            or any(e.get('name')=='pseudolocalization_enabled' for row in records for e in row['events'])):
+        extensions.extend(['translation_domains','runtime_translations','local_messages','translation'])
+        ir['translation'] = True
+        ir['lineage']['TranslationDomain'] = ['RefCounted','Object']
+    else:
+        config.pop('pseudolocalization',None)
     if (set(manifest['runtime_translations']['members']) & compiler.bindings or
             any('TranslationServer.' + name in manifest['runtime_translations']['members']
                 for owner, name in compiler.value_calls if owner == 'TranslationServer')):
@@ -412,7 +426,6 @@ def link_spatial(project, scene, records, seed=None):
         extensions.append('temp_files')
     if '@GlobalScope.hash' in compiler.bindings:
         extensions.append('variant_hash')
-    used_calls = {name for _, name in compiler.value_calls}
     remote_nodes = natives & {'RemoteTransform2D', 'RemoteTransform3D'}
     if remote_nodes:
         extensions.append('canvas_notifications')
@@ -427,6 +440,15 @@ def link_spatial(project, scene, records, seed=None):
                         or e.get('name') == 'shortcut_context' for row in records for e in row['events']))
     if 'push_input' in used_calls or 'Viewport.push_input' in compiler.bindings:
         ir['windowInput'] = True
+    midi_devices = bool(compiler.bindings.intersection(manifest['midi_devices']['members']))
+    midi_input = (midi_devices or 'InputEventMIDI' in natives
+                  or any(k.startswith('InputEventMIDI.') for k in compiler.bindings)
+                  or any(e.get('type') == 'InputEventMIDI' for row in records for e in row['events']
+                         if e.get('op') == 'write_type_test'))
+    if midi_input:
+        extensions.append('midi_input')
+    if midi_devices:
+        extensions.append('midi_devices')
     gesture_types = set(manifest['gesture_input']['types'])
     gesture_input = (bool(natives & gesture_types)
                      or any(k.partition('.')[0] in gesture_types for k in compiler.bindings)
@@ -440,6 +462,27 @@ def link_spatial(project, scene, records, seed=None):
         ir['inputText'] = True
     if key_input:
         extensions.append('key_input')
+    if ('PackedScene.get_state' in compiler.bindings or 'get_state' in used_calls or
+            any(key.startswith('SceneState.') for key in compiler.bindings)):
+        from scene_state import states
+        ir['sceneStates'] = states(scene, 'SceneState.get_node_property_value' in compiler.bindings or
+                                   'get_node_property_value' in used_calls)
+        ir['lineage']['SceneState'] = ['RefCounted', 'Object']
+        extensions.append('scene_state')
+    if 'Performance' in compiler.singletons:
+        from performance import validate as validate_monitors
+        validate_monitors(records)
+        extensions.extend(['performance','engine_state','script_time'])
+    if 'ClassDB' in compiler.singletons:
+        from registry import Registry
+        from class_database import catalog as class_info
+        ir['classDB'] = class_info(Registry(), records, (TYPES, SINGLETONS, compiler.bindings))
+        extensions.append('class_database')
+    if ('ResourceUID' in compiler.singletons or 'get_resource_uid' in used_calls
+            or any(k.startswith('ResourceUID.') or k=='ResourceLoader.get_resource_uid' for k in compiler.bindings)):
+        extensions.append('resource_uid')
+        if scene.get('resourceUIDs'):
+            ir['resourceUIDs'] = scene['resourceUIDs']
     if any(key.split('.')[1] in used_calls or key in compiler.bindings for key in manifest['resource_index']['members']):
         ir['resourceIndex'] = scene.get('resourceIndex', {})
         extensions.append('resource_index')
@@ -487,7 +530,7 @@ def link_spatial(project, scene, records, seed=None):
     spatial_input_usage(compiler, ir)
     if sensor_usage(project, compiler.bindings, ir):
         ir.setdefault('extensions', []).append('input_sensors')
-    if (key_input or gesture_input or compiler.singletons & {'Input', 'InputMap'} or input_events or
+    if (key_input or gesture_input or midi_input or compiler.singletons & {'Input', 'InputMap'} or input_events or
             any(k.startswith('InputEvent') for k in compiler.bindings) or
             any(e.get('function_name') in ('_input', '_unhandled_input')
                 for _, _, events in compiler.rows for e in events)):
@@ -544,8 +587,9 @@ def build(src, work, target, raw, events, seed, rules, compact, platform_cfg, on
         info['features'].append('resource_preloader')
     if 'input_sensors' in ir.get('extensions', ()):
         info['features'].append('input_sensors')
-    if 'gesture_input' in ir.get('extensions', ()):
-        info['features'].append('gesture_input')
+    for feature in ('gesture_input', 'midi_input', 'midi_devices'):
+        if feature in ir.get('extensions', ()):
+            info['features'].append(feature)
     info['features'].extend(f for f in ir.get('extensions', ()) if f in ('directory_options','temp_files','local_messages','runtime_translations'))
     for name in ('RemoteTransform2D', 'RemoteTransform3D'):
         if name in ir['lineage']:

@@ -24,6 +24,15 @@ const gap={separation:4},gaps={h_separation:4,v_separation:4}
 const slider={center_grabber:0,grabber_offset:0,tick_offset:0}
 declare const GDMINI_UI_LINK_BUTTON:boolean
 declare const GDMINI_UI_SPIN_BOX:boolean
+declare const GDMINI_UI_FOLDABLE:boolean
+declare const GDMINI_UI_SPLIT:boolean
+declare const GDMINI_UI_SPLIT_TOUCH:boolean
+declare const GDMINI_UI_THEME:boolean
+const split={separation:12,minimum_grab_thickness:6,autohide:1,
+  ...(typeof GDMINI_UI_SPLIT_TOUCH==='undefined'||GDMINI_UI_SPLIT_TOUCH||
+      typeof GDMINI_UI_THEME==='undefined'||GDMINI_UI_THEME?{
+    touch_dragger_color:[1,1,1,.3] as RGBA,touch_dragger_hover_color:[1,1,1,.6] as RGBA,touch_dragger_pressed_color:white
+  }:{})}
 // Values for the supported slots of the pinned 4.8 built-in theme. Unknown
 // slots can still be stored locally, but never become arbitrary style fields.
 const defaults:Record<string,Record<string,ThemeValue>>={
@@ -31,6 +40,13 @@ const defaults:Record<string,Record<string,ThemeValue>>={
   RichTextLabel:{...shadowed,default_color:white,line_separation:0,paragraph_separation:0,
     text_highlight_h_padding:3,text_highlight_v_padding:3,underline_alpha:50,strikethrough_alpha:50},
   Button:button,OptionButton:button,MenuButton:button,
+  ...(typeof GDMINI_UI_SPLIT==='undefined'||GDMINI_UI_SPLIT?{
+    SplitContainer:split,HSplitContainer:split,VSplitContainer:split
+  }:{}),
+  ...(typeof GDMINI_UI_FOLDABLE==='undefined'||GDMINI_UI_FOLDABLE?{
+    FoldableContainer:{font_color:base,hover_font_color:hover,collapsed_font_color:white,
+      font_outline_color:white,outline_size:0,h_separation:2}
+  }:{}),
   ...(typeof GDMINI_UI_LINK_BUTTON==='undefined'||GDMINI_UI_LINK_BUTTON?{
     LinkButton:{...outlined,font_color:base,font_focus_color:hover,font_hover_color:hover,
       font_pressed_color:white,underline_spacing:2}

@@ -1,0 +1,13 @@
+{
+  "id":"audio_listener_2d",
+  "depends":["transform_2d"],
+  "types":{
+    "AudioListener2D":{"constructible":true,"methods":"make_current clear_current is_current"}
+  },
+  "members":{
+    "Viewport.get_audio_listener_2d":"audio_listener_2d",
+    "Viewport.is_audio_listener_2d":"audio_listener_2d",
+    "Viewport.set_as_audio_listener_2d":"audio_listener_2d",
+    "Viewport.audio_listener_enable_2d":"audio_listener_2d"
+  }
+}

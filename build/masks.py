@@ -3,8 +3,9 @@ from source import check
 
 
 def _reject_repeated_mask(node,props,loc):
-    if node['type']!='Parallax2D':return
-    size=props.get('repeat_size')
+    field={'Parallax2D':'repeat_size','ParallaxLayer':'motion_mirroring'}.get(node['type'])
+    if not field:return
+    size=props.get(field)
     if isinstance(size,dict) and size.get('k')=='Vector2':
         check(not any(v>0 for v in size['v']),'MASK_PARALLAX',loc,'clip_children',
               'a repeated mask would require multiple mask primitives')

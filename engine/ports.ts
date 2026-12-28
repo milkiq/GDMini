@@ -38,6 +38,7 @@ export type TextInputPort={
   open(state:TextInputState,listener:TextInputListener):TextInputSession|undefined
 }
 export interface Services {
+  textureClock?:{advance(seconds:number):void}
   openURI?:(uri:string)=>void
   cursorWindow?:WindowState
   translation?:TranslationSource
@@ -46,7 +47,8 @@ export interface Services {
   textInput?:TextInputPort
   network?:NetworkPort
   jitter?:number;maxSteps?:number
-  timing?:{readonly physics_jitter_fix:number;readonly time_scale?:number;recordDelta?(delta:number):void
+  performance?:{ticks():number;record(physics:boolean,start:number):void}
+  timing?:{get_frames_per_second?():number;readonly physics_jitter_fix:number;readonly time_scale?:number;recordDelta?(delta:number):void
     attachMainLoop?(loop:unknown):void;recordDraw?():void}
   physicsInterpolation?:boolean
   gravity2d?:Vector2
@@ -92,6 +94,7 @@ export type PixelReader=(asset:string)=>{width:number;height:number;data:Uint8Ar
 export type CanvasMaps={normal_texture:Texture|null;specular_texture:Texture|null;specular_color:Color;
   specular_shininess:number;texture_filter:number;texture_repeat:number}
 export type Texture={asset:string;width:number;height:number;source?:readonly [number,number,number,number];filterClip?:boolean;repeat?:number;
+  dynamicSource?:boolean;regionSize?:readonly [number,number];
   wrapSize?:readonly [number,number];
   texture_repeat?:number;canvasMaps?:CanvasMaps;runtimePixels?():RuntimePixels|undefined;opaqueAt?(x:number,y:number):boolean}
 // The active backend owns the glyph pixels, either a canvas or a GPU texture.
@@ -340,6 +343,37 @@ export class InputEventKey extends InputEventWithModifiers {
   get_physical_keycode_with_modifiers(){return this.physical_keycode|this.get_modifiers_mask()}
   is_echo(){return this.echo}
 }
+export class InputEventMIDI extends InputEvent {
+  readonly pressed=false
+  readonly canceled=false
+  channel=0
+  message=0
+  pitch=0
+  velocity=0
+  instrument=0
+  pressure=0
+  controller_number=0
+  controller_value=0
+  override get_class(){return 'InputEventMIDI'}
+  override as_text(){return 'MIDI Input on Channel='+this.channel+' Message='+this.message}
+  set_channel(v:number){this.channel=v}
+  get_channel(){return this.channel}
+  set_message(v:number){this.message=v}
+  get_message(){return this.message}
+  set_pitch(v:number){this.pitch=v}
+  get_pitch(){return this.pitch}
+  set_velocity(v:number){this.velocity=v}
+  get_velocity(){return this.velocity}
+  set_instrument(v:number){this.instrument=v}
+  get_instrument(){return this.instrument}
+  set_pressure(v:number){this.pressure=v}
+  get_pressure(){return this.pressure}
+  set_controller_number(v:number){this.controller_number=v}
+  get_controller_number(){return this.controller_number}
+  set_controller_value(v:number){this.controller_value=v}
+  get_controller_value(){return this.controller_value}
+}
+
 export class InputEventJoypadButton extends InputEvent {
   readonly canceled=false
   constructor(public button_index=0,public pressed=false,public pressure=0){super()}
@@ -440,7 +474,7 @@ export class InputEventMagnifyGesture extends InputEventGesture {
       'Magnify Gesture at ('+pointText(this.position)+') with factor '+numberText(this.factor):''
   }
 }
-export type GameInputEvent=PointerEvent2D|InputEventGesture|InputEventKey|InputEventJoypadMotion|InputEventJoypadButton|InputEventAction|InputEventShortcut
+export type GameInputEvent=PointerEvent2D|InputEventMIDI|InputEventGesture|InputEventKey|InputEventJoypadMotion|InputEventJoypadButton|InputEventAction|InputEventShortcut
 export class InputEventScreenTouch extends InputEventFromWindow {
   #pressed:boolean
   get pressed(){return this.#pressed&&!this.canceled}

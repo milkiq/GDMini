@@ -1,0 +1,10 @@
+{
+  "id":"ui_split_nested",
+  "depends":["ui_split"],
+  "types":{},
+  "members":{
+    "SplitContainer.drag_nested_intersections":"ui_split_nested",
+    "SplitContainer.set_drag_nested_intersections":"ui_split_nested",
+    "SplitContainer.is_dragging_nested_intersections":"ui_split_nested"
+  }
+}

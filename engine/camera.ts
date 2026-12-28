@@ -256,7 +256,7 @@ export class Camera2D extends CameraBase {
       this.#view=inverse(pose)
       this.#center=transformPoint(pose,size.times(.5))
     }
-    if(typeof GDMINI_PARALLAX==='undefined'||GDMINI_PARALLAX)scrollParallax(this.#viewport!,this.#center)
+    if(typeof GDMINI_PARALLAX==='undefined'||GDMINI_PARALLAX)scrollParallax(this.#viewport!,this.#center,this.#view,this.#anchor===1)
   }
   #pose(size:Vector2):Affine{
     const m=this.#last=this.globalMatrix(),tree=this.get_tree()

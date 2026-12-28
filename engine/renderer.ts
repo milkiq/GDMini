@@ -122,6 +122,7 @@ function visiblePasses(passes:SurfacePass[],commands:readonly DrawCommand[]){
 // Scene compilation for a single frame. Hosts only consume drawing primitives.
 // No tests or platform APIs are involved in visibility, clipping or ordering.
 declare const GDMINI_UI_OPTION:boolean
+declare const GDMINI_UI_DIALOG:boolean
 export class Renderer2D {
   private time=0
   advance(seconds:number){this.time=(this.time+seconds)%3600}
@@ -152,6 +153,7 @@ export class Renderer2D {
     function visit(n:Node,canvas:Canvas,parent:State,sorted?:YContext,owner?:CanvasItem){
       if(!(n instanceof CanvasItem)){
         // Embedded popup windows draw into the parent viewport's overlay.
+        if((typeof GDMINI_UI_DIALOG==='undefined'||GDMINI_UI_DIALOG)&&n!==root&&canvasViewport in n&&'guiDialogDraw' in n)return
         if((typeof GDMINI_UI_OPTION==='undefined'||GDMINI_UI_OPTION)&&n!==root&&canvasViewport in n&&'popup_hide' in n)return
         if((typeof GDMINI_SUBVIEWPORTS==='undefined'||GDMINI_SUBVIEWPORTS)&&n!==root&&canvasViewport in n){
           const child=n as ChildView,service=child[canvasViewport]
@@ -340,6 +342,17 @@ export class Renderer2D {
     result.sort((a,b)=>a.layer-b.layer||a.order-b.order||a.z-b.z)
     const commands:FrameCommands=result.map(r=>r.command)
     if(typeof GDMINI_UI_OPTION==='undefined'||GDMINI_UI_OPTION)view?.guiPopup?.draw(commands)
+    if((typeof GDMINI_UI_DIALOG==='undefined'||GDMINI_UI_DIALOG)&&view?.guiDialogs?.length){
+      for(const dialog of [...view.guiDialogs])dialog.guiDialogDraw(commands,(owner,service)=>{
+        service.flushTransforms()
+        const renderer=new Renderer2D(service)
+        renderer.time=time
+        const content=renderer.collect(owner as Node,true,frame)
+        if((typeof GDMINI_SUBVIEWPORTS==='undefined'||GDMINI_SUBVIEWPORTS)&&content.passes)
+          (passes??=[]).push(...content.passes)
+        return content
+      })
+    }
     if((typeof GDMINI_SUBVIEWPORTS==='undefined'||GDMINI_SUBVIEWPORTS)&&passes)commands.passes=nested?passes:visiblePasses(passes,commands)
     if((typeof GDMINI_SCREEN_NOTIFIER==='undefined'||GDMINI_SCREEN_NOTIFIER)&&frame&&pass){
       frame.bind(commands,pass)

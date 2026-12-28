@@ -14,6 +14,7 @@ GDMini 是 Godot 4.8 的 2D 和 3D 导出插件，支持**微信小游戏、抖�
 ## 文档与示例
 
 - [Web 与小游戏兼容范围](docs/web-compatibility.md) · [API 清单与缺口](docs/web-api.md) · [专项回归](docs/web-compatibility.md#从源代码复测)
+- [资源与运行状态](docs/web-introspection.md) · [场景瓦片](docs/tile-scenes.md) · [2D 网格](docs/mesh2d.md) · [骨骼蒙皮](docs/skeleton2d.md) · [关节](docs/joints2d.md)
 - [2D 示例](examples/island-hop) · [3D 示例](examples/spatial) · [配置示例](examples/gdmini.example.json)
 - [3D 导出操作](docs/spatial-editor.md) · [3D 支持范围](docs/spatial.md#支持范围) · [分包与依赖分析](docs/packages.md)
 - [智能体适配 Skill](skills/gdmini-adapt/SKILL.md) · [源码构建与测试](docs/build.md)

@@ -7,8 +7,9 @@
       "methods": "get_pattern set_pattern map_pattern get_surrounding_cells get_neighbor_cell fix_invalid_tiles update_internals notify_runtime_tile_data_update has_body_rid get_coords_for_body_rid get_physics_quadrant_size set_physics_quadrant_size"
     },
     "TileSet": {
+      "constructible": true,
       "readonly": "tile_shape tile_layout tile_offset_axis",
-      "methods": "get_tile_shape get_tile_layout get_tile_offset_axis get_next_source_id get_physics_layer_collision_priority get_patterns_count get_pattern add_pattern remove_pattern get_custom_data_layers_count get_custom_data_layer_name get_custom_data_layer_type has_custom_data_layer_by_name get_custom_data_layer_by_name get_terrain_sets_count get_terrain_set_mode get_terrains_count get_terrain_name get_terrain_color"
+      "methods": "get_tile_shape get_tile_layout get_tile_offset_axis get_next_source_id get_physics_layer_collision_priority get_patterns_count get_pattern add_pattern remove_pattern get_custom_data_layers_count get_custom_data_layer_name get_custom_data_layer_type has_custom_data_layer_by_name get_custom_data_layer_by_name get_terrain_sets_count get_terrain_set_mode get_terrains_count get_terrain_name get_terrain_color add_source remove_source set_source_id set_tile_size"
     },
     "TileSetAtlasSource": {
       "methods": "get_next_alternative_tile_id get_tile_animation_columns get_tile_animation_separation get_tile_animation_frames_count get_tile_animation_frame_duration get_tile_animation_total_duration get_tile_animation_speed get_tile_animation_mode"

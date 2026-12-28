@@ -78,7 +78,8 @@ def uses_focus(scene,compiled):
     # references focus properties or ui_* action names in a script.
     automatic={kind for feature in ('ui_slider','ui_check','ui_line_edit','ui_text_edit','ui_scroll','ui_tabs',
                                     'ui_option','ui_item_list','ui_menu','ui_popup_menu','ui_tree',
-                                    'ui_color_picker','ui_color_picker_button','ui_link_button','ui_spin_box')
+                                    'ui_color_picker','ui_color_picker_button','ui_link_button','ui_spin_box',
+                                    'ui_split','ui_foldable','ui_dialog')
                for kind in read(HOME/'features/p6'/(feature+'.json'))['types']}
     for part in scene['scenes'].values():
         if any(node.get('type') in automatic for node in part['nodes']):return True
@@ -358,8 +359,8 @@ def extract(project, trusted_plugins=False, script_roots=(), resource_scope=None
         out=src/'.godot/gdmini-state.json'
         args=['--script','res://__gdmini.gd','--quit-after','5']
         from dependencies import references
-        persistent=sorted('res://'+f.relative_to(project).as_posix().removesuffix('.import')
-                          for f in files(project) if f.name.endswith('.import'))
+        persistent=sorted('res://'+f.relative_to(project).as_posix()[:-len(f.suffix)]
+                          for f in files(project) if f.suffix in ('.import','.uid'))
         extra=set()
         ui_defaults=set()
         from project_values import SETTINGS
@@ -486,6 +487,12 @@ def extract(project, trusted_plugins=False, script_roots=(), resource_scope=None
                        and c['v'].startswith('ui_') and c['v'] not in scene['actions']}
             if uses_focus(scene,compiled):
                 mentioned.update(FOCUS_ACTIONS-scene['actions'].keys())
+                dialogs=('AcceptDialog','ConfirmationDialog')
+                if ('ui_close_dialog' not in scene['actions'] and
+                    (any(n.get('type') in dialogs for part in scene['scenes'].values() for n in part['nodes']) or
+                     any(e.get('function_name')=='new' and e.get('target',{}).get('t') in dialogs
+                         for row in compiled for e in row['events'] if e.get('op')=='write_call'))):
+                    mentioned.add('ui_close_dialog')
             mentioned.update(v for data in scene['scenes'].values() for n in data['nodes']
                              if n.get('type')=='TouchScreenButton' for k,v in n['props']
                              if k=='action' and isinstance(v,str) and v.startswith('ui_') and v not in scene['actions'])

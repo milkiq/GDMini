@@ -7,6 +7,10 @@ GDMini incorporates or bundles the following third-party open-source components:
 - **Copyright**: Copyright (c) 2014-present Godot Engine contributors; Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.
 - **Usage**: Runtime behavioral compatibility, GDScript trace recorder patch built against Godot 4.8-stable, and MIT-licensed reference math/geometry algorithms. Full license text is included in `Godot-MIT.txt`.
 
+## Chipmunk joint constraints
+
+The 2D joint solver follows Godot Physics 2D and its Chipmunk constraint math. Copyright (c) 2007 Scott Lembcke. The exporter includes `build/Chipmunk-MIT.txt` when a game uses 2D joints.
+
 ## Planck.js
 - **License**: MIT License
 - **Website**: https://github.com/piqnt/planck.js

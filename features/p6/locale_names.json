@@ -1,0 +1,14 @@
+{
+  "id":"locale_names",
+  "depends":["translation","packed_strings"],
+  "types":{},
+  "members":{
+    "TranslationServer.get_all_languages":"locale_names",
+    "TranslationServer.get_language_name":"locale_names",
+    "TranslationServer.get_all_scripts":"locale_names",
+    "TranslationServer.get_script_name":"locale_names",
+    "TranslationServer.get_all_countries":"locale_names",
+    "TranslationServer.get_country_name":"locale_names",
+    "TranslationServer.get_locale_name":"locale_names"
+  }
+}

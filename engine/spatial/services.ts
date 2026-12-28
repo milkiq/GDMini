@@ -14,6 +14,12 @@ import {DirAccess,FileAccess,UserFiles} from '../files.js'
 import {TLSOptions} from '../network.js'
 import {Vector3} from '../value.js'
 import {ResourceIndex} from '../resource-index.js'
+import {ResourceUID} from '../resource-uid.js'
+import {ClassDB} from '../class-database.js'
+import {Performance} from '../performance.js'
+declare const GDMINI_PERFORMANCE:boolean
+declare const GDMINI_CLASS_DATABASE:boolean
+declare const GDMINI_RESOURCE_UID:boolean
 import {ProjectValues} from '../project-values.js'
 declare const GDMINI_SPATIAL_SETTINGS:boolean
 declare const GDMINI_RESOURCE_INDEX:boolean
@@ -61,6 +67,7 @@ function kindOf(v:any,tag=''){
   switch(typeof v){
     case 'boolean':return 1
     // An explicitly typed float read from a save can be integral in JS.
+    case 'bigint':return 2
     case 'number':return tag==='float'||!Number.isInteger(v)?3:2
     case 'string':return 4
     case 'function':return 25
@@ -158,6 +165,7 @@ export class Services {
       this.userFiles=new UserFiles(provider,p.project.name??p.project.entry,p.dataFiles,[...this.files,...(p.fileProbes??[])],true,
         map=>new Dictionary([...map].flat()))
     }
+    const uid=typeof GDMINI_RESOURCE_UID==='undefined'||GDMINI_RESOURCE_UID?new ResourceUID(Object.entries({...p.aliases,...p.resourceUIDs})):null
     const index=(typeof GDMINI_RESOURCE_INDEX==='undefined'||GDMINI_RESOURCE_INDEX)&&p.resourceIndex?
       new ResourceIndex(p.resourceIndex):null
     const exists=(path:string,hint='')=>{
@@ -187,7 +195,7 @@ export class Services {
         new DisplayServer(world.viewport,world.host):undefined,
       Input:world.tree.input,InputMap:(world.tree.input as {map?:unknown}).map,
       OS:typeof GDMINI_SPATIAL_OS==='undefined'||GDMINI_SPATIAL_OS?
-        new OS(world.host.platformFeatures??[world.host.mobile?'mobile':'web'],world.host.locale,world.host.args):undefined,
+        new OS(world.host.platformFeatures??[world.host.mobile?'mobile':'web'],world.host.locale,world.host.args,world.host.midi):undefined,
       Time:typeof GDMINI_SCRIPT_TIME==='undefined'||GDMINI_SCRIPT_TIME?
         new Time(world.host.now?.bind(world.host),Date.now,map=>new Dictionary([...map].flat())):undefined,
       TranslationServer:world.translation,
@@ -196,7 +204,10 @@ export class Services {
         get_setting_with_override:(key:string)=>projectValues?.has_setting(key)?projectValues.get_setting_with_override(key):settings(key),
         get_setting_with_override_and_custom_features:(key:string,features:string[])=>projectValues?.has_setting(key)?
           projectValues.get_setting_with_override_and_custom_features(key,features):settings(key)},
-      ResourceLoader:{exists,list_directory:(path:string)=>index!.list(path),load:(path:string)=>world.load(path),
+      ...((typeof GDMINI_CLASS_DATABASE==='undefined'||GDMINI_CLASS_DATABASE)&&p.classDB?
+        {ClassDB:new ClassDB(p.classDB,items=>new Dictionary([...items].flat()))}:{}),
+      ...(uid?{ResourceUID:uid}:{}),
+      ResourceLoader:{exists,...(uid?{get_resource_uid:(path:string)=>uid.get_resource_uid(path)}:{}),list_directory:(path:string)=>index!.list(path),load:(path:string)=>world.load(path),
         get_resource_type:(path:string)=>index!.getType(p.aliases[path]??path),
         get_dependencies:(path:string)=>index!.getDependencies(p.aliases[path]??path),
         preload:async(path:string)=>world.load(path),release:()=>{},
@@ -218,6 +229,12 @@ export class Services {
         wait_for_task_completion:(id:number)=>this.finishTask(id)
       }
     })
+    if(typeof GDMINI_PERFORMANCE==='undefined'?p.singletons?.includes('Performance'):GDMINI_PERFORMANCE){
+      const services=world.tree.services
+      this.globals.Performance=services.performance=new Performance(
+        ()=>services.timing!.get_frames_per_second!(),()=>world.tree.get_node_count(),
+        ()=>this.globals.Time.get_ticks_usec(),()=>services.audio?.outputLatency?.()??0)
+    }
   }
   private finishTask(id:number){
     const fn=this.pending.get(id)
@@ -226,6 +243,10 @@ export class Services {
   }
   staticCall(type:string,name:string,...args:any[]):any{
     const [a,b,c]=args
+    if((typeof GDMINI_RESOURCE_UID==='undefined'||GDMINI_RESOURCE_UID)&&type==='ResourceUID'){
+      const uid:ResourceUID=this.globals.ResourceUID
+      if(name==='uid_to_path'||name==='path_to_uid'||name==='ensure_path')return uid[name](a)
+    }
     if(typeof GDMINI_FILES==='undefined'||GDMINI_FILES){
       const fs=this.userFiles!
       if((typeof GDMINI_TEMP_FILES==='undefined'||GDMINI_TEMP_FILES)&&name==='create_temp'){

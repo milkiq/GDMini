@@ -254,12 +254,18 @@ export class FlowContainer extends SpacedContainer {
 export class HFlowContainer extends FlowContainer {constructor(){super(false,true)}}
 export class VFlowContainer extends FlowContainer {constructor(){super(true,true)}}
 
-type SeparatorStyle={separation?:number;separator?:FlatBox}
+type SeparatorStyle={separation?:number;separator?:FlatBox;themeType?:string}
 export abstract class Separator extends Control {
-  #style:SeparatorStyle={}
-  constructor(private readonly vertical=false){super()}
+  #style:SeparatorStyle
+  constructor(private readonly vertical=false){
+    super()
+    this.#style={themeType:vertical?'VSeparator':'HSeparator'}
+  }
   get gdmini_ui(){return this.#style}
-  set gdmini_ui(style:SeparatorStyle){this.#style=style;this[invalidateMinSize]()}
+  set gdmini_ui(style:SeparatorStyle){
+    this.#style={themeType:this.#style.themeType,...style}
+    this[invalidateMinSize]()
+  }
   get_minimum_size(){
     const gap=this.#style.separation??4
     return this.vertical?new Vector2(gap,3):new Vector2(3,gap)
@@ -270,7 +276,13 @@ export abstract class Separator extends Control {
     const [l,t,r,b]=style?.margins??[0,0,0,0]
     const width=this.vertical?Math.max(1,l+r):w,height=this.vertical?h:Math.max(1,t+b)
     const m=compose(transform,[1,0,0,1,Math.trunc((w-width)/2),Math.trunc((h-height)/2)])
-    drawBox(out,m,new Vector2(width,height),style??{margins:[0,0,0,0],color:[1,1,1,.25]})
+    if(style)drawBox(out,m,new Vector2(width,height),style)
+    else{
+      // The default Theme uses a 1 px StyleBoxLine with both ends grown by 1.
+      const size=this.vertical?new Vector2(1,Math.trunc(h)+2):new Vector2(Math.trunc(w)+2,1)
+      drawBox(out,compose(m,[1,0,0,1,this.vertical?0:-1,this.vertical?-1:0]),size,
+        {margins:[0,0,0,0],color:[.5,.5,.5,1]})
+    }
   }
 }
 export class HSeparator extends Separator {constructor(){super(false)}}

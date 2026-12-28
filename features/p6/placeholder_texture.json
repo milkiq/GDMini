@@ -1,0 +1,6 @@
+{
+  "id":"placeholder_texture",
+  "depends":["resources","resource_changed"],
+  "types":{"PlaceholderTexture2D":{"constructible":true,"properties":"size","methods":"set_size"}},
+  "limits":["Logical dimensions use a shared GLES3 checker image. get_image returns null."]
+}

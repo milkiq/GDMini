@@ -1,0 +1,10 @@
+{
+  "id":"noise_texture",
+  "depends":["resources"],
+  "types":{
+    "NoiseTexture2D":{"abstract":true,
+      "readonly":"width height generate_mipmaps seamless seamless_blend_skirt invert in_3d_space normalize as_normal_map bump_strength",
+      "methods":"is_generating_mipmaps get_seamless get_seamless_blend_skirt get_invert is_in_3d_space is_normalized is_normal_map get_bump_strength"}
+  },
+  "limits":["Read-only native FastNoiseLite raster resources. No runtime generation, domain setting edits, ramps or normal maps."]
+}

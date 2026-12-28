@@ -1,6 +1,7 @@
 """Preserve source image bytes, or extract the stock reader's offline raster."""
 import base64
 import binascii
+import math
 import struct
 from source import check,sha
 
@@ -58,8 +59,17 @@ def jpeg_size(data):
 def texture(project,res,meta):
     check(meta.get('repeat',0) in (0,1,2,3),'TEXTURE',res,'unsupported repeat mode')
     generated=meta.get('generated')
+    if 'portable' in meta:
+        info=meta['portable']
+        check(isinstance(info,dict) and set(info)=={'format','mode','override'} and
+              type(info['mode']) is int and info['mode'] in range(7) and
+              type(info['format']) is int and info['format']>=0 and
+              isinstance(info['override'],list) and len(info['override'])==2 and
+              all(type(n) in (int,float) and math.isfinite(n) for n in info['override']) and
+              isinstance(generated,dict) and generated.get('kind')=='portable',
+              'TEXTURE',res,'invalid portable texture metadata')
     if generated is not None:
-        check(isinstance(generated,dict) and generated.get('kind') in ('svg','webp','gradient','diffuse','noise','canvas'),
+        check(isinstance(generated,dict) and generated.get('kind') in ('svg','webp','gradient','diffuse','noise','canvas','portable'),
               'TEXTURE',res,'unknown generated image')
     if generated and generated['kind']!='diffuse':
         try:data=base64.b64decode(generated.get('png',''),validate=True)

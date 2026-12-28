@@ -1,0 +1,22 @@
+{
+  "id": "polygon_skin2d",
+  "depends": ["polygon_mesh","skeleton2d"],
+  "types": {},
+  "members": {
+    "Polygon2D.skeleton": "polygon_skin2d",
+    "Polygon2D.bones": "polygon_skin2d",
+    "Polygon2D.add_bone": "polygon_skin2d",
+    "Polygon2D.get_bone_count": "polygon_skin2d",
+    "Polygon2D.get_bone_path": "polygon_skin2d",
+    "Polygon2D.get_bone_weights": "polygon_skin2d",
+    "Polygon2D.erase_bone": "polygon_skin2d",
+    "Polygon2D.clear_bones": "polygon_skin2d",
+    "Polygon2D.set_bone_path": "polygon_skin2d",
+    "Polygon2D.set_bone_weights": "polygon_skin2d",
+    "Polygon2D.set_skeleton": "polygon_skin2d",
+    "Polygon2D.get_skeleton": "polygon_skin2d"
+  },
+  "limits": [
+    "CPU deformation follows the compatibility renderer with four influences per vertex. Inverted polygons are not skinned."
+  ]
+}

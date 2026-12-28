@@ -1,0 +1,8 @@
+{
+  "id":"performance",
+  "depends":["engine_state","script_time","collections"],
+  "types":{
+    "Performance":{"abstract":true,"methods":"get_monitor add_custom_monitor remove_custom_monitor has_custom_monitor get_custom_monitor get_monitor_modification_time get_custom_monitor_names get_custom_monitor_types"}
+  },
+  "limits":["Scene loop process and physics durations, FPS, tree node count, host audio latency and project-local custom monitors. Native memory, driver and server counters are not available."]
+}

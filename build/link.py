@@ -10,6 +10,7 @@ from domains import calls,verify_phases
 from native_calls import verify_patterns,verify_interpolators
 from dependencies import dependencies
 from catalog import validate_resources,validate_node,prepare,UI_NODES
+from sprites import TEXTURE_TYPES
 from physics import KINDS as PHYSICS_SHAPES, validate_node as validate_physics
 
 def combine(prefix,path):
@@ -243,6 +244,9 @@ def validate_scene(scene,raw,scripts,reg,problems,*,script_repeat=False):
                 check(parent and 'Control' in reg.lineage(parent['type']),'CANVAS_MODE',loc,'layout_mode','requires a Control parent')
             info=raw['scripts'].get(n.get('script'))
             bind_scene_fields(n,info,reg,all_nodes)
+            if t in ('Skeleton2D','Bone2D','Polygon2D'):
+                from skeleton_bindings import validate_rig
+                validate_rig(n,all_nodes,resolve_node,raw)
             if any(k=='clip_children' for k,_ in n['props']):
                 from masks import validate as validate_mask
                 validate_mask(n,by_path,reg)
@@ -307,7 +311,7 @@ def validate_scene(scene,raw,scripts,reg,problems,*,script_repeat=False):
                         check(child in reg.scene_types,'MISSING_RESOURCE',loc,child)
                         reg.use(reg.scene_types[child],loc)
                     continue
-                if key=='gdmini_panel_texture' and t in ('Panel','PanelContainer') and isinstance(value,dict) and value.get('k') in ('Texture2D','AtlasTexture'):
+                if key=='gdmini_panel_texture' and t in ('Panel','PanelContainer') and isinstance(value,dict) and value.get('k') in TEXTURE_TYPES:
                     continue
                 if isinstance(value,dict) and value.get('k')=='PackedScene':
                     check(value['path'] in raw['scenes'],'MISSING_RESOURCE',loc,value['path'])
@@ -508,6 +512,9 @@ def link(project,raw,events,disabled=(),layout=None,rules=None):
     script_repeat='canvas_repeat' in reg.needed
     for scene in scenes.values():
         validate_scene(scene,raw,scripts,reg,problems,script_repeat=script_repeat)
+    if not problems and 'tile_scenes' in reg.needed:
+        from tiles import validate_scene_tiles
+        validate_scene_tiles(scenes,raw,reg)
     verify_phases(scripts,scenes,reg,problems)
     verify_interpolators(reg,scripts,scenes,problems)
     for path,meta in raw['textures'].items():
@@ -535,6 +542,8 @@ def link(project,raw,events,disabled=(),layout=None,rules=None):
     if 'actions' in reg.needed:
         if 'gui_focus' in reg.needed:
             reg.actions_used.update(FOCUS_ACTIONS)
+        if 'ui_dialog' in reg.needed:
+            reg.actions_used.add('ui_close_dialog')
         from input_bindings import action_table
         actions=action_table(raw,reg.actions_used)
         if any(e['kind']=='mouse' and e['button'] in (4,5,6,7) for a in actions.values() for e in a['events']):
@@ -554,9 +563,19 @@ def link(project,raw,events,disabled=(),layout=None,rules=None):
             textures[res]['gradient']=meta['gradient']
         if 'gradient1d' in meta:
             textures[res]['gradient1d']=meta['gradient1d']
+        if 'noise' in meta and ('noise_texture' in reg.needed or 'resources' in reg.needed):
+            reg.use('NoiseTexture2D',res)
+            textures[res]['noise']=meta['noise']
+        if 'portable' in meta:
+            reg.use('PortableCompressedTexture2D',res)
+            textures[res]['portable']=meta['portable']
         if 'canvas' in meta and 'canvas_texture' in reg.needed:
             textures[res]['canvas']=meta['canvas']
     config=display_profile(raw['project']) if 'canvas' in reg.needed else raw['project']
+    if config.get('pseudolocalization',{}).get('use_pseudolocalization') and 'translation' in reg.needed:
+        reg.feature('translation_domains','project.godot/internationalization/pseudolocalization')
+    if 'translation_domains' not in reg.needed and 'pseudolocalization' in config:
+        config={k:v for k,v in config.items() if k!='pseudolocalization'}
     if config.get('texture_repeat') and 'canvas' in reg.needed:
         reg.feature('canvas_repeat','project.godot/rendering/textures/canvas_textures/default_texture_repeat')
     if 'audioBuses' in raw and ('audio' in reg.needed or 'audio_server' in reg.needed):
@@ -593,6 +612,17 @@ def link(project,raw,events,disabled=(),layout=None,rules=None):
         sensor_usage(project,reg.uses,result)
     if reg.saved_slots:
         result['saveSlots']=list(reg.saved_slots.values())
+    if 'performance' in reg.needed:
+        from performance import validate as validate_monitors
+        validate_monitors(events)
+    if 'class_database' in reg.needed:
+        from class_database import catalog as class_info
+        result['classDB']=class_info(reg,events)
+    if 'scene_state' in reg.needed:
+        from scene_state import states
+        result['sceneStates']=states(raw,any(k.startswith('SceneState.get_node_property_value@') for k in reg.uses))
+    if 'resource_uid' in reg.needed and raw.get('resourceUIDs'):
+        result['resourceUIDs']={uid:path for uid,path in raw['resourceUIDs'].items() if path in graph}
     if 'resource_index' in reg.needed:
         result['resourceIndex']=raw.get('resourceIndex',{})
     if reflected is not None and 'script_methods' in reg.needed:result['dynamic_methods']=reflected

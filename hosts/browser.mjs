@@ -8,6 +8,7 @@ import {pointerZones} from './zones.mjs'
 import {touchControls} from './touch-controls.mjs'
 import {pollGamepads} from './gamepads.mjs'
 import {browserSensors} from './sensors.mjs'
+import {browserMIDI} from './midi.mjs'
 import {listenActions} from './keyboard.mjs'
 import {browserTextInput} from './text-input.mjs'
 import {webFeatures,windowEvents} from './window-events.mjs'
@@ -19,6 +20,9 @@ export function host(config){
     webFeatures(window.navigator):['web'],touchscreen}
   const events=typeof GDMINI_WINDOW_EVENTS==='undefined'||GDMINI_WINDOW_EVENTS?windowEvents(window,undefined,canvas):undefined
   if(events)platform.windowState=events.state
+  let midiDispatch
+  if(typeof GDMINI_MIDI_BROWSER!=='undefined'&&GDMINI_MIDI_BROWSER)
+    platform.midi=browserMIDI(window.navigator,event=>midiDispatch?.(event))
   if(typeof GDMINI_UI_LINK_BUTTON==='undefined'||GDMINI_UI_LINK_BUTTON)platform.openURI=uri=>{
     if(window.navigator?.userActivation?.isActive===false)return
     try{
@@ -64,6 +68,10 @@ export function host(config){
   }
   return {...sink,onWindowEvent:events?.onWindowEvent,dispose(){
     sensors?.dispose()
+    if(typeof GDMINI_MIDI_BROWSER!=='undefined'&&GDMINI_MIDI_BROWSER){
+      midiDispatch=undefined
+      platform.midi.close()
+    }
     observer?.disconnect()
     window.removeEventListener?.('resize',resize)
     window.visualViewport?.removeEventListener?.('resize',resize)
@@ -72,6 +80,7 @@ export function host(config){
     events?.onWindowEvent(undefined)
     sink.dispose()
   },audio:typeof GDMINI_AUDIO!=='undefined'&&GDMINI_AUDIO?browserAudio(config.sync_looping_audio):undefined,start(frame,input,dispatch,scene){
+    if(typeof GDMINI_MIDI_BROWSER!=='undefined'&&GDMINI_MIDI_BROWSER)midiDispatch=dispatch
     if(typeof GDMINI_BUFFERED_INPUT!=='undefined'&&GDMINI_BUFFERED_INPUT)dispatch=bufferMotion(input,dispatch)
     if(typeof GDMINI_TOUCH_CONTROLS!=='undefined'&&GDMINI_TOUCH_CONTROLS)frame=controls.attach(dispatch,scene,frame)
     const mouseInput=typeof GDMINI_MOUSE_INPUT!=='undefined'&&GDMINI_MOUSE_INPUT

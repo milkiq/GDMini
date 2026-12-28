@@ -20,5 +20,5 @@
     "Control.add_theme_stylebox_override":"ui_stylebox",
     "Control.remove_theme_stylebox_override":"ui_stylebox"
   },
-  "limits":["Live Flat and Empty overrides. Authored shared styles keep identity, native default lookups are scoped to the querying control. Shadow, skew, blended borders and non-default antialiasing width are not linked."]
+  "limits":["Live Flat and Empty overrides. Line and Texture use separate features. Authored shared styles keep identity, native default lookups are scoped to the querying control. Shadow, skew, blended borders and non-default antialiasing width are not linked."]
 }
