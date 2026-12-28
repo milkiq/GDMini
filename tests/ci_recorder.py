@@ -11,9 +11,9 @@ from ci_plugin import HOME, RECORDER, recorder_files, toolcheck
 from source import Unsupported
 
 
-def install(archive):
+def install(archive, *, allow_legacy=False):
     # Only write the two reviewed members, and only after both hashes match.
-    binaries = recorder_files(archive)
+    binaries = recorder_files(archive, allow_legacy=allow_legacy)
     RECORDER.mkdir(parents=True, exist_ok=False)
     for name, data in binaries.items():
         (RECORDER / name).write_bytes(data)
@@ -23,7 +23,7 @@ def prepare(optional, url, local):
     if RECORDER.exists():
         print('Verifying cached Recorder', RECORDER)
     elif local:
-        install(Path(local))
+        install(Path(local), allow_legacy=optional)
     elif url:
         if not url.startswith('https://'):
             raise ValueError('GDMINI_RECORDER_URL must be an HTTPS URL')
@@ -32,7 +32,7 @@ def prepare(optional, url, local):
             archive = Path(tmp) / 'recorder.zip'
             with urllib.request.urlopen(url, timeout=120) as response, archive.open('wb') as output:
                 shutil.copyfileobj(response, output)
-            install(archive)
+            install(archive, allow_legacy=optional)
     else:
         hint = ('No pinned Recorder cache. Set GDMINI_RECORDER_URL to a standalone ZIP matching '
                 'build/toolchain.json or provide a local GDMINI_RECORDER_ZIP. See compat/README.md.')
@@ -45,7 +45,7 @@ def prepare(optional, url, local):
                 print(message, file=summary)
         return False
     # Check both paths with the same editor, ClassDB and Recorder pins.
-    toolcheck()
+    toolcheck(require_current=not optional)
     return True
 
 

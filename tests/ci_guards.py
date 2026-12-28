@@ -12,6 +12,7 @@ from zipfile import ZipFile
 
 import ci_plugin
 import ci_recorder
+import source
 import verify
 import web_suite
 
@@ -219,6 +220,23 @@ class CompatibilityGuards(unittest.TestCase):
                 else:
                     ci_recorder.install(path)
                     self.assertEqual({p.name: sha(p.read_bytes()) for p in cache.iterdir()}, pin)
+
+    def test_legacy_recorder_is_only_accepted_for_optional_checks(self):
+        cache = self.root / 'cache'
+        path = self.root / 'legacy.zip'
+        legacy = {name: sha(name.encode()) for name in PIN['binaries']}
+        with ZipFile(path, 'w') as archive:
+            for name in legacy:
+                archive.writestr('gdmini-recorder-4.8/' + name, name.encode())
+        with patch.object(ci_recorder, 'RECORDER', cache), patch.dict(PIN, legacy_recorder={'binaries': legacy}):
+            with self.assertRaisesRegex(ValueError, 'SHA-256'):
+                ci_recorder.prepare(False, None, path)
+            self.assertFalse(cache.exists())
+            with patch.object(source, 'RECORDER', cache), patch.object(source.toolchain, 'verify_file'), \
+                    patch.object(source.toolchain, 'verify_editor'):
+                self.assertTrue(ci_recorder.prepare(True, None, path))
+                with self.assertRaisesRegex(Unsupported, 'Legacy Recorder'):
+                    ci_recorder.prepare(False, None, None)
 
 
 if __name__ == '__main__':

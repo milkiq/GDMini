@@ -313,6 +313,9 @@ class Packaging(Tools):
         self.assertTrue(toolchain.verify_recorder(self.pin, self.rec))
         self.assertFalse(toolchain.verify_recorder(self.pin, old))
         self.assertEqual(toolchain.recorder_dir(self.pin, self.tools), self.rec)
+        with self.assertRaisesRegex(toolchain.ToolError, 'Legacy Recorder'):
+            self.package('--with-recorder', '--recorder-dir', old)
+        self.assertFalse(self.out.exists())
         first = next(iter(self.pin['binaries']))
         (old / first).write_bytes((self.rec / first).read_bytes())
         with self.assertRaisesRegex(toolchain.ToolError, 'TOOL_VERSION'):

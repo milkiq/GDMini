@@ -62,9 +62,9 @@ class Unsupported(Exception):
         super().__init__(f'{code} {where} {feature} {detail}'.strip())
 def check(ok,code,where,feature,detail=''):
     if not ok:raise Unsupported(code,where,feature,detail)
-def toolcheck():
+def toolcheck(*,require_current=False):
     try:
-        toolchain.verify_recorder(PIN,RECORDER)
+        toolchain.verify_recorder(PIN,RECORDER,require_current=require_current)
         toolchain.verify_file(API,PIN['api_sha256'],'API_VERSION')
         toolchain.verify_editor(PIN,STOCK)
     except toolchain.ToolError as error:

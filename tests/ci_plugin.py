@@ -26,8 +26,9 @@ def checked_member(archive, name, digest):
     return data
 
 
-def checked_recorder(archive, prefix):
-    for hashes in recorder_hashes(PIN):
+def checked_recorder(archive, prefix, *, allow_legacy=False):
+    candidates = recorder_hashes(PIN) if allow_legacy else (PIN['binaries'],)
+    for hashes in candidates:
         try:
             return {name: checked_member(archive, prefix + name, digest) for name, digest in hashes.items()}
         except ValueError as exc:
@@ -35,9 +36,9 @@ def checked_recorder(archive, prefix):
     raise error
 
 
-def recorder_files(path):
+def recorder_files(path, *, allow_legacy=False):
     with ZipFile(path) as archive:
-        return checked_recorder(archive, 'gdmini-recorder-4.8/')
+        return checked_recorder(archive, 'gdmini-recorder-4.8/', allow_legacy=allow_legacy)
 
 
 def check_plugin(archive, full):

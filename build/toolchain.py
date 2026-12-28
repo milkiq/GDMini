@@ -92,7 +92,7 @@ def recorder_hashes(pin):
         yield legacy['binaries']
 
 
-def verify_recorder(pin, directory):
+def verify_recorder(pin, directory, *, require_current=False):
     if directory.is_file():
         raise ToolError('TOOL_VERSION', directory, f'expected a directory or one of {list(pin["binaries"])}')
     actual = {}
@@ -104,7 +104,11 @@ def verify_recorder(pin, directory):
         name = next(k for k in actual if actual[k] != pin['binaries'][k])
         raise ToolError('TOOL_VERSION', directory / name,
                         f"Recorder pair SHA-256 mismatch, expected {pin['binaries'][name]}, got {actual[name]}")
-    return actual == pin['binaries']
+    current = actual == pin['binaries']
+    if require_current and not current:
+        raise ToolError('TOOL_VERSION', directory,
+                        f"Legacy Recorder cannot be distributed. Use {pin['recorder_dir']} for this release.")
+    return current
 
 
 def publish(replacements):

@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version (e.g. 1.1.0)'
+        description: 'Release version (e.g. 1.2.0)'
         required: true
-        default: '1.1.0'
+        default: '1.2.0'
 
 permissions:
   contents: write
@@ -49,6 +49,8 @@ jobs:
       - run: npm ci
       - run: npm ci --prefix compat --ignore-scripts
       - run: python -m pip install -r compat/requirements.txt
+      - name: Prepare fontTools for the full plugin
+        run: python -m pip install --target .work/fonttools --no-deps fonttools==4.69.1
       - name: Ensure FFmpeg is available for the P6 media tests
         shell: pwsh
         run: |
@@ -64,7 +66,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .local/recorders
-          key: gdmini-recorder-win64-${{ hashFiles('build/toolchain.json', 'build/recorder/**') }}
+          key: gdmini-recorder-win64-${{ hashFiles('build/toolchain.json', 'build/toolchain.py', 'build/recorder/**') }}
 
       - name: Require pinned Recorder binaries from cache or a trusted ZIP
         env:
@@ -96,6 +98,7 @@ jobs:
             --version "${{ steps.meta.outputs.version }}" `
             --api .local/extension_api.json `
             --with-recorder `
+            --fonttools-dir .work/fonttools `
             --out release-dist
 
       - name: Verify standalone Recorder and run unpacked slim plugin
@@ -124,19 +127,28 @@ jobs:
           generate_release_notes: true
           fail_on_unmatched_files: true
           body: |
-            ## GDMini ${{ steps.meta.outputs.tag }} (Godot 4.8-stable)
+            ## GDMini ${{ steps.meta.outputs.tag }} · Godot 4.8-stable
 
-            ### 📦 附件说明（Windows x64）
-            - **`gdmini-godot-plugin-${{ steps.meta.outputs.tag }}-full-win64.zip`**（推荐，开箱即用一体包）：解压出 `addons/gdmini/` 放入你的 Godot 4.8 工程根目录，在「项目设置 → 附加组件 → 插件」启用 **GDMini** 即可直接点击顶部工具栏 **GDMini** 打开小游戏构建台，无需配置任何环境变量。
-            - **`gdmini-godot-plugin-${{ steps.meta.outputs.tag }}-win64.zip`**（轻量插件包，~9 MB，适合提交到业务项目 Git 仓库）：不含 81 MB 的自定义 GDScript Recorder；配合下方的独立 Recorder 包在「构建台 → 1. 基础与输出」选一次本地共享目录即可跨项目复用。
-            - **`gdmini-recorder-4.8-win64.zip`**：配套的自定义无头 Godot 4.8 GDScript 字节码记录器。
-            - **`SHA256SUMS.txt`**：各归档文件的 SHA-256 校验值。
+            ### 本版新增
 
-            ### 🚀 核心能力
-            - 一键导出 **抖音小游戏 / 微信小游戏 / TapTap 小游戏 / Web H5**，直出可热刷新的开发者工具目录与 `.zip` 归档
-            - 双开源 2D 物理后端导出期切换：**Planck.js**（默认纯 JS 轻量） / **Rapier2D**（Rust + Wasm 高密物理，未选中后端 0 字节剔除）
-            - 可视化平台配置（AppID / Client ID / 屏幕方向 / 基础库版本 / 网络超时 / 编译选项）、分包预算预检与图片/音频交付压缩
-            - 同一份 `res://gdmini.json` 配置同时支持编辑器一键构建与 CI 命令行构建
+            - 在 Godot 构建台或导出预设中选择 **3D 场景**，可导出到 Web、微信、抖音和 TapTap 小游戏。运行需要 WebGL 2。支持网格、材质、骨骼动画、粒子、物理、导航和 CSG 等常用场景功能。
+            - 2D 与 3D 都可**按依赖自动分包**，在预检中查看启动体积和延后加载的资源，选择按需加载或首屏后预取。
+            - 扩展瓦片、骨骼、界面控件、补间、音频、输入、存档与压缩等接口。新增 WebSocket 客户端、场景 RPC 与属性同步等能力。
+
+            ### 安装和升级
+
+            1. 在 Windows x64 准备官方 Godot 4.8-stable、Python 3.10+ 和 Node.js 18+。只导入可信工程。
+            2. 推荐下载 **`gdmini-godot-plugin-${{ steps.meta.outputs.tag }}-full-win64.zip`**，内含新版 Recorder 和 fontTools。将解压出的 `addons/gdmini/` 放到工程根目录。升级时请整目录替换旧插件，保留工程中的 `gdmini.json`。
+            3. 在「项目设置 → 插件」启用 GDMini，打开工具栏 **GDMini**，选择平台与工程类型，先点击「预检体积与兼容性」。
+            4. 图片优化需要 Pillow。若要使用 2D MP3 转码，请安装支持 libmp3lame 的 FFmpeg。
+
+            多工程共用工具时，可下载轻量包 `gdmini-godot-plugin-${{ steps.meta.outputs.tag }}-win64.zip` 和本版 `gdmini-recorder-4.8-win64.zip`，在构建台选择解压后的 Recorder 目录。轻量包执行 3D 字体裁剪还需安装 fontTools。下载后可用 `SHA256SUMS.txt` 校验三个 ZIP。
+
+            ### 兼容范围
+
+            [3D 导出](https://github.com/milkiq/GDMini/blob/${{ steps.meta.outputs.tag }}/docs/spatial-editor.md) · [分包与资源加载](https://github.com/milkiq/GDMini/blob/${{ steps.meta.outputs.tag }}/docs/packages.md) · [Web 与小游戏兼容范围](https://github.com/milkiq/GDMini/blob/${{ steps.meta.outputs.tag }}/docs/web-compatibility.md)
+
+            支持范围受具体 API、渲染器和宿主限制。自动化检查覆盖浏览器和小游戏模拟宿主。请在目标平台的开发者工具与真机上复核包体、权限、性能和网络行为。
           files: |
             release-dist/gdmini-godot-plugin-${{ steps.meta.outputs.tag }}-win64.zip
             release-dist/gdmini-godot-plugin-${{ steps.meta.outputs.tag }}-full-win64.zip

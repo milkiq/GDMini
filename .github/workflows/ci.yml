@@ -63,7 +63,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .local/recorders
-          key: gdmini-recorder-win64-${{ hashFiles('build/toolchain.json', 'build/recorder/**') }}
+          key: gdmini-recorder-win64-${{ hashFiles('build/toolchain.json', 'build/toolchain.py', 'build/recorder/**') }}
 
       - name: Check both Recorder pins or report missing optional fixtures
         if: runner.os == 'Windows'

@@ -4,21 +4,21 @@
 
 ## 构建插件
 
-完整的 Web 与小游戏功能需要当前源码配套的 Recorder。建议从 Godot 4.8 源码构建，或使用与 [工具链锁定文件](../build/toolchain.json) 两个文件摘要都匹配的独立 ZIP。下列命令需要 MinGW、SCons 和 zstandard。
+可下载[当前配套的 Windows x64 Recorder](https://github.com/milkiq/GDMini/releases/download/recorder-4.8-p6-v6-web-projection/gdmini-recorder-4.8-win64.zip)。将第二行的路径改为实际下载位置。安装和打包时都会对照[工具链锁定文件](../build/toolchain.json)校验两个可执行文件。
 
 ```powershell
 npm ci
-npm run setup:tools
+npm run setup:tools -- --recorder-zip "D:\tools\gdmini-recorder-4.8-win64.zip"
 npm run build:plugin:full
 ```
 
-已有配套 ZIP 时，把上面的第二行换成 `npm run setup:tools -- --recorder-zip "D:\tools\gdmini-recorder-4.8-win64.zip"`。旧版 [4.8-p6-v6-spatial](https://github.com/milkiq/GDMini/releases/download/recorder-4.8-p6-v6-spatial/gdmini-recorder-4.8-win64.zip) 仍可用于原有工程，但不包含 WebSocket、ZIP、GridMap 等模块。安装程序只接受完整匹配的二进制组合，不能混用两个版本。
+旧版 [4.8-p6-v6-spatial](https://github.com/milkiq/GDMini/releases/download/recorder-4.8-p6-v6-spatial/gdmini-recorder-4.8-win64.zip) 仍可用于原有工程，但不包含 WebSocket、ZIP、GridMap 等模块。构建完整插件包必须使用当前配套的 Recorder，不能混用两个版本。
 
 将 `.work/plugin-dist/` 中以 `-full-win64.zip` 结尾的插件包解压到游戏工程。若要跨工程共用 Recorder，可运行 `npm run build:plugin` 生成轻量包，在构建台指定配套的 Recorder 目录。
 
 - **只编译 JS 运行时**可在安装依赖后运行 `npm run build`。
 - **自行编译 Recorder** 需要 MinGW。使用 `npm run setup:tools`，或分开运行 `npm run setup:godot` 和 `npm run build:recorder`。缺少 SCons 或 zstandard 时可用 `python -X utf8 build/setup_tools.py recorder --install-deps`。编译环境可能影响哈希，详见 [Recorder 与 CI 制品](../compat/README.md#recorder-和-ci-制品)。
-- **媒体处理**使用构建插件或导出游戏时实际调用的 Python。2D 图片优化需要 Pillow，3D 小游戏默认压缩使用 Pillow 和 fontTools，可运行 `python -m pip install Pillow fonttools`。2D MP3 转码需要带 libmp3lame 的 FFmpeg。
+- **媒体处理**使用导出游戏时实际调用的 Python。图片优化需要 Pillow，3D 小游戏默认还会用 fontTools 裁剪字体。v1.2.0 的正式完整包已内置 fontTools，自己打包可按[3D 构建说明](spatial.md)加入，或在导出环境安装 `python -m pip install Pillow fonttools`。2D MP3 转码需要带 libmp3lame 的 FFmpeg。
 
 ## 选择测试
 

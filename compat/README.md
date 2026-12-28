@@ -13,7 +13,7 @@
 npm run setup:godot
 npm run test:godot
 
-# 若本机尚无锁定的 Recorder，先向维护者取得匹配的独立 ZIP
+# 若本机尚无锁定的 Recorder，先下载下文列出的配套独立 ZIP
 $env:GDMINI_RECORDER_ZIP = 'D:\tools\gdmini-recorder-4.8-win64.zip'
 python -B -X utf8 tests/ci_recorder.py
 npm run test:native
@@ -47,7 +47,7 @@ npm run test:release -- --out D:\p6-01\run
 - 在 [工具链锁](../build/toolchain.json) 的 `recorder_dir` 下准备 `binaries` 中的两份 Windows 文件。默认工具根为 `.local`，也可设置 `GDMINI_TOOLS`。独立 ZIP 的文件放在 `gdmini-recorder-4.8/`。相同版本的源码在不同环境编译可能产生不同哈希，v1.0.0 发布的 ZIP 也与当前锁不同。缓存中的损坏或不匹配文件会阻断检查。请改用全新的工具目录并重新运行 `npm run setup:godot` 与上述安装命令。
 - GitHub Actions 冷缓存需要设置仓库变量 `GDMINI_RECORDER_URL`，指向允许向 CI 参与者分发的独立 ZIP 的 HTTPS 地址。变量和缓存中不要放访问凭据或私有项目。安装前逐个校验两个成员，恢复缓存后同样执行完整工具校验。工作流不会自动更新哈希。
 - PR 始终运行快速检查。Windows 额外运行官方 Godot 的颜色、音频时钟对照和 ZIP 内的 API 校验。未提供 Recorder 且无缓存时，CI 摘要标记 `SKIP`，不运行依赖 Recorder 的编辑器和脚本等检查，也不上传插件。已提供的制品校验失败会使 CI 失败。只有解压后的轻量插件预检、导出和 60 步原生对照通过，才上传该 ZIP。使用轻量包仍要另配 Recorder。Linux 仅检查 ZIP 结构，产物不提供给用户。
-- 发布必须具备锁定的工具。默认 P6、两个插件的解压验证、独立 Recorder 校验和完整包的四端冒烟测试均通过后才可发布。无头运行不包含 `--live` 的原生窗口截图或真机验证。
+- 发布只接受[当前配套的 Recorder](https://github.com/milkiq/GDMini/releases/download/recorder-4.8-p6-v6-web-projection/gdmini-recorder-4.8-win64.zip)。旧版可用于兼容检查，但不能打进完整插件。默认 P6、两个插件的解压验证、独立 Recorder 校验、完整包的四端 2D 启动和 3D 浏览器启动均通过后才可发布。无头运行不包含 `--live` 的原生窗口截图或真机验证。
 
 ### 旧版外部夹具
 

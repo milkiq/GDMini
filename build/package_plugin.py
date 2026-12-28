@@ -234,7 +234,7 @@ def main() -> int:
         toolchain.verify_file(api, pin['api_sha256'], 'API_VERSION')
     if args.with_recorder:
         rec_dir = toolchain.recorder_dir(pin, root, args.recorder_dir)
-        toolchain.verify_recorder(pin, rec_dir)
+        toolchain.verify_recorder(pin, rec_dir, require_current=True)
 
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.gdmini-package-', dir=out) as tmp:
@@ -255,7 +255,7 @@ def main() -> int:
             binaries = addon / 'sdk/bin'
             for name in pin['binaries']:
                 copy_file(rec_dir / name, binaries / name)
-            toolchain.verify_recorder(pin, binaries)
+            toolchain.verify_recorder(pin, binaries, require_current=True)
             full_zip = stage / f'gdmini-godot-plugin-v{version}-full-{args.arch}.zip'
             write_zip(plugin, full_zip)
             standalone = stage / 'recorder'
