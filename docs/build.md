@@ -18,7 +18,7 @@ npm run build:plugin:full
 
 - **只编译 JS 运行时**可在安装依赖后运行 `npm run build`。
 - **自行编译 Recorder** 需要 MinGW。使用 `npm run setup:tools`，或分开运行 `npm run setup:godot` 和 `npm run build:recorder`。缺少 SCons 或 zstandard 时可用 `python -X utf8 build/setup_tools.py recorder --install-deps`。编译环境可能影响哈希，详见 [Recorder 与 CI 制品](../compat/README.md#recorder-和-ci-制品)。
-- **媒体处理**使用导出游戏时实际调用的 Python。图片优化需要 Pillow，3D 小游戏默认还会用 fontTools 裁剪字体。v1.2.0 的正式完整包已内置 fontTools，自己打包可按[3D 构建说明](spatial.md)加入，或在导出环境安装 `python -m pip install Pillow fonttools`。2D MP3 转码需要带 libmp3lame 的 FFmpeg。
+- **媒体处理**使用导出游戏时实际调用的 Python。图片优化需要 Pillow，3D 小游戏默认还会用 fontTools 裁剪字体。v1.2.1 的正式完整包已内置 fontTools，自己打包可按[3D 构建说明](spatial.md)加入，或在导出环境安装 `python -m pip install Pillow fonttools`。2D MP3 转码需要带 libmp3lame 的 FFmpeg。
 
 ## 选择测试
 

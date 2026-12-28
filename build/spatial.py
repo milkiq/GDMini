@@ -201,6 +201,8 @@ def extract(project, trusted_plugins=False, import_settings=None):
 def shader_includes(code, path, paths, stack=()):
     """Expand only project-local includes, with the same base as the source file."""
     check(path not in stack and len(stack) < 48, 'SPATIAL_SHADER', path, 'include cycle or nesting limit')
+    # Shader.code keeps the authored line endings, unlike Path.read_text on includes.
+    code = code.replace('\r\n', '\n').replace('\r', '\n')
     def replace(match):
         name = match[1]
         relative = name[6:] if name.startswith('res://') else posixpath.join(posixpath.dirname(path[6:]), name)

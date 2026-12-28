@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version (e.g. 1.2.0)'
+        description: 'Release version (e.g. 1.2.1)'
         required: true
-        default: '1.2.0'
+        default: '1.2.1'
 
 permissions:
   contents: write
@@ -134,6 +134,7 @@ jobs:
             - 在 Godot 构建台或导出预设中选择 **3D 场景**，可导出到 Web、微信、抖音和 TapTap 小游戏。运行需要 WebGL 2。支持网格、材质、骨骼动画、粒子、物理、导航和 CSG 等常用场景功能。
             - 2D 与 3D 都可**按依赖自动分包**，在预检中查看启动体积和延后加载的资源，选择按需加载或首屏后预取。
             - 扩展瓦片、骨骼、界面控件、补间、音频、输入、存档与压缩等接口。新增 WebSocket 客户端、场景 RPC 与属性同步等能力。
+            - 修复 Windows 换行符导致 3D 着色器 `#include` 未展开、WebGL 启动失败的问题。使用过 v1.2.0 源码的工程请更新插件并重新导出。
 
             ### 安装和升级
 

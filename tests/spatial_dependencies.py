@@ -2,11 +2,13 @@
 import copy
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'build'))
 from dependencies import dependencies, spatial_dependencies
 from source import Unsupported
+from spatial import shader_includes
 
 
 MAIN = 'res://main.tscn'
@@ -41,6 +43,27 @@ def string(text):
 
 def call(name, arg=CONST):
     return dict(op='write_call_method_bind', arguments=[arg], method={'class': 'ResourceLoader', 'name': name})
+
+
+class ShaderIncludes(unittest.TestCase):
+    def test_godot_shader_code_handles_windows_and_mixed_line_endings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = 'res://shaders/bands.gdshader'
+            include = Path(tmp) / 'pattern.gdshaderinc'
+            nested = Path(tmp) / 'constants.gdshaderinc'
+            paths = {'res://shaders/pattern.gdshaderinc': include, 'res://constants.gdshaderinc': nested}
+            include.write_bytes(b'#include "../constants.gdshaderinc"\r\nfloat band() { return K; }\r\n')
+            nested.write_bytes(b'const float K = 0.5;\r\n')
+            shader = 'shader_type spatial;\n#include "pattern.gdshaderinc"\nvoid fragment() {}\n'
+            expected = shader_includes(shader, path, paths)
+            self.assertIn('const float K = 0.5;', expected)
+            self.assertNotIn('#include', expected)
+            for ending in ('\r\n', '\r'):
+                self.assertEqual(shader_includes(shader.replace('\n', ending), path, paths), expected)
+            mixed = shader.replace('inc"\n', 'inc"  // local\r\n')
+            self.assertEqual(shader_includes(mixed, path, paths), expected)
+            with self.assertRaisesRegex(Unsupported, 'SPATIAL_SHADER'):
+                shader_includes('#include "missing.gdshaderinc"\r\n', path, paths)
 
 
 class Graph(unittest.TestCase):
