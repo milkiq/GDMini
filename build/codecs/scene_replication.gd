@@ -19,7 +19,9 @@ func property(reader, item, key, value, loc) -> bool:
     return true
 
 func accepts(v) -> bool:
-    return v is SceneReplicationConfig
+    # Legacy Recorders can export local scenes without the multiplayer module.
+    # Avoid resolving an optional native class when this codec is parsed.
+    return v is Resource and v.is_class(&"SceneReplicationConfig")
 
 func encode(reader, config, loc):
     var path = config.resource_path

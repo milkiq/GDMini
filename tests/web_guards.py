@@ -9,9 +9,10 @@ import source
 from variant_bindings import FLAGS, check_data_call
 
 
-def rejected(project, dest, renderer, code):
+def rejected(project, dest, renderer, code, feature=None):
     report = project_build(project, dest, 'module', renderer=renderer, single_package=True, only_check=True)
-    assert any(issue['code'] == code for issue in report['issues']), report.get('issues')
+    assert any(issue['code'] == code and (feature is None or issue['feature'] == feature)
+               for issue in report['issues']), report.get('issues')
     assert not (dest / 'payload/game.mjs').exists()
     print('PASS', renderer, code)
 
@@ -45,7 +46,14 @@ def main(work):
     source.toolcheck()
     rejected(project, work / 'old', 'webgl2', 'RECORDER_WEBSOCKET')
     script.write_text('extends Node\nvar archive := ZIPReader.new()\n', 'utf8')
-    rejected(project, work / 'old-zip', 'webgl2', 'RECORDER_MODULE')
+    rejected(project, work / 'old-zip', 'webgl2', 'RECORDER_MODULE', 'ZIPReader')
+    # All codecs are parsed even when a project has no multiplayer nodes.
+    plain = project_build(TESTS / 'switch', work / 'old-plain', 'douyin')
+    assert plain['status'] == 'built', plain.get('issues')
+    print('PASS ordinary project on the legacy Recorder')
+    for kind in ('SceneReplicationConfig', 'MultiplayerSpawner', 'MultiplayerSynchronizer'):
+        script.write_text(f'extends Node\nvar item := {kind}.new()\n', 'utf8')
+        rejected(project, work / ('old-' + kind), 'webgl2', 'RECORDER_MODULE', kind)
 
 
 if __name__ == '__main__':

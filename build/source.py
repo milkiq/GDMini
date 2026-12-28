@@ -8,6 +8,16 @@ else:
 HOME=Path(__file__).resolve().parents[1]
 HERE=HOME/'build'
 PIN=toolchain.load_pin()
+# Public ClassDB additions in the Web Recorder relative to the retained
+# spatial Recorder. Keep diagnostics and the inventory test in agreement.
+WEB_RECORDER_ONLY=(
+    'CSGBox3D','CSGCombiner3D','CSGCylinder3D','CSGMesh3D','CSGPolygon3D','CSGPrimitive3D',
+    'CSGShape3D','CSGSphere3D','CSGTorus3D','GridMap','JSONRPC','NavigationMeshGenerator',
+    'MultiplayerSpawner','MultiplayerSynchronizer','OfflineMultiplayerPeer','SceneMultiplayer',
+    'SceneReplicationConfig','WebRTCDataChannel','WebRTCDataChannelExtension','WebRTCMultiplayerPeer',
+    'WebRTCPeerConnection','WebRTCPeerConnectionExtension','WebSocketMultiplayerPeer',
+    'WebSocketPeer','ZIPPacker','ZIPReader',
+)
 _TEMP_ROOT=None
 
 def set_temp_root(path):
@@ -185,9 +195,8 @@ def invoke(exe,project,user,args,env=None,*,plugin_shutdown=False,enabled_plugin
     if result.returncode:
         detail=f'exit={result.returncode} '+detail
     if exe==TRACE and errors and not toolchain.verify_recorder(PIN,RECORDER):
-        for klass in ('WebSocketPeer','ZIPPacker','ZIPReader','JSONRPC','GridMap','CSGBox3D','CSGShape3D',
-                      'NavigationAgent3D','NavigationRegion3D','WebRTCPeerConnection','SceneMultiplayer'):
-            if any(klass in error for error in errors):
+        for klass in WEB_RECORDER_ONLY:
+            if any(re.search(r'\b'+klass+r'\b',error) for error in errors):
                 code='RECORDER_WEBSOCKET' if klass=='WebSocketPeer' else 'RECORDER_MODULE'
                 raise Unsupported(code,str(RECORDER),klass,
                                   f'The legacy Recorder lacks {klass}. Install the pinned Web Recorder or full plugin.')

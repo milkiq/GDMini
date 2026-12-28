@@ -6,7 +6,7 @@ import tempfile
 
 HOME = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HOME / 'build'))
-from source import STOCK, TRACE, PIN, RECORDER, toolcheck, invoke
+from source import STOCK, TRACE, PIN, RECORDER, WEB_RECORDER_ONLY, toolcheck, invoke
 from registry import Registry
 from spatial import NODES, TYPES
 import toolchain
@@ -38,12 +38,13 @@ def main():
         registered = set(Registry(()).classes) | set(NODES) | set(TYPES)
         current = toolchain.verify_recorder(PIN, RECORDER)
         required = official & registered
-        modules = {'WebSocketPeer', 'ZIPPacker', 'ZIPReader', 'JSONRPC', 'GridMap', 'CSGBox3D',
-                   'NavigationAgent3D', 'WebRTCPeerConnection', 'SceneMultiplayer'}
+        modules = set(WEB_RECORDER_ONLY)
+        assert modules <= official, sorted(modules - official)
         if current:
-            assert modules <= official, sorted(modules - official)
             required |= modules
         else:
+            # Only exempt the exact missing module classes of the older pair.
+            assert not modules & recorder, sorted(modules & recorder)
             required -= modules
         missing = sorted(required - recorder)
         assert not missing, 'Registered class unavailable to Recorder: ' + ', '.join(missing)
