@@ -10,6 +10,16 @@ TESTS = Path(__file__).resolve().parent
 HOME = TESTS.parent
 
 
+def commands(desktop, external):
+    jobs = [('controls','p6_touch'),('geometry','p6_space'),('pressure','p6_space_pressure'),
+            ('time','p6_space_time'),('groups','p6_space_groups'),
+            ('contracts','p6_space_contracts'),('view','p6_space_view'),('lines','p6_space_line'),('masks','p6_space_mask')]
+    if desktop:
+        jobs.append(('input','p6_space_input'))
+    if external:jobs.append(('camera','p6_space_camera'))
+    return jobs
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output',type=Path,help='new evidence directory')
@@ -20,15 +30,10 @@ def main():
     if out.is_relative_to(TESTS):
         parser.error('write evidence outside the source tests')
     out.mkdir(parents=True)
-    jobs = [('controls','p6_touch'),('geometry','p6_space'),('pressure','p6_space_pressure'),
-            ('time','p6_space_time'),('groups','p6_space_groups'),
-            ('contracts','p6_space_contracts'),('view','p6_space_view'),('lines','p6_space_line'),('masks','p6_space_mask')]
-    if args.desktop:
-        jobs.append(('input','p6_space_input'))
+    jobs = commands(args.desktop, args.project)
     report = {'status':'running','desktop':args.desktop,'cases':{},
               'skipped':[] if args.desktop else ['input','controls.framebuffer','view.framebuffer','lines.framebuffer','masks.framebuffer']}
-    if args.project:jobs.append(('camera','p6_space_camera'))
-    else:report['skipped'].append('camera.external_plugin')
+    if not args.project:report['skipped'].append('camera.external_plugin')
 
     def save():
         (out/'summary.json').write_text(json.dumps(report,indent=2,ensure_ascii=False)+'\n',encoding='utf8')

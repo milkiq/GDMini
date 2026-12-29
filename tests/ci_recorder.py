@@ -8,7 +8,8 @@ import urllib.request
 from zipfile import BadZipFile
 
 from ci_plugin import HOME, RECORDER, recorder_files, toolcheck
-from source import Unsupported
+from source import PIN, Unsupported
+from toolchain import verify_recorder
 
 
 def install(archive, *, allow_legacy=False):
@@ -60,3 +61,7 @@ if __name__ == '__main__':
     if os.getenv('GITHUB_OUTPUT'):
         with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf8') as output:
             print('ready=' + str(ready).lower(), file=output)
+            # A compatible legacy pair may exercise the PR, but must never
+            # populate the shared cache used by a release of this toolchain.
+            current = ready and verify_recorder(PIN, RECORDER)
+            print('current=' + str(current).lower(), file=output)

@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
@@ -19,6 +20,7 @@ import web_suite
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'compat'))
 import p5_inputs
 import p6_ci
+import release_assets
 from source import HOME, PIN, Unsupported, read, save, sha
 
 
@@ -135,13 +137,127 @@ class CompatibilityGuards(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, 'not a complete P6 run'):
             p6_ci.recheck(out)
 
+    def test_headless_workers_preserve_dependencies_and_report_order(self):
+        out = self.root / 'parallel'
+        barrier = threading.Barrier(3, timeout=10)
+        completed = []
+        log = StringIO()
+
+        def execute(task, folder, env):
+            name = task[0]
+            self.assertEqual(folder, out)
+            if name in ('scripts', 'media', 'space'):
+                barrier.wait()
+            if name == 'sdk':
+                self.assertIn('matrix', completed)
+            if name == 'gestures':
+                self.assertEqual(set(completed), set(p6_ci.CORE) - {'typescript', 'gestures', 'negative'})
+            if name == 'negative':
+                self.assertIn('gestures', completed)
+            completed.append(name)
+            return name, 0, 0.1
+
+        with patch.object(p6_ci, 'prerequisites'), patch.object(p6_ci, 'execute', execute), \
+             patch.object(p6_ci, 'inputs', return_value={'sha256': 'test'}), \
+             patch.object(p6_ci, 'tree_hash', return_value=('sdk', {})), \
+             patch.object(p6_ci, 'unverified', return_value=[]), \
+             patch.object(p6_ci, 'evidence', return_value={'visual': {}, 'matrix': {'pressure': {}}}), \
+             redirect_stdout(log):
+            self.assertEqual(p6_ci.run(out, workers=3, built_sdk='sdk'), 0, log.getvalue())
+            self.assertCountEqual(completed, p6_ci.CORE[1:])
+            expected = [*p6_ci.CORE, 'evidence']
+            self.assertEqual(list(read(out / 'summary.json')['jobs']), expected)
+            self.assertEqual([case.get('name') for case in ET.parse(out / 'junit.xml').getroot()], expected)
+            (out / 'verification.json').unlink()
+            with self.assertRaisesRegex(AssertionError, 'changed files'):
+                p6_ci.recheck(out)
+
+    def test_compile_failure_or_changed_packaged_sdk_prevents_fan_out(self):
+        with patch.object(p6_ci, 'prerequisites'), patch.object(p6_ci, 'schedule') as schedule, \
+             patch.object(p6_ci, 'inputs', return_value={'sha256': 'test'}), \
+             patch.object(p6_ci, 'tree_hash', return_value=('modified', {})), \
+             patch.object(p6_ci, 'execute', return_value=('typescript', 1, 0)) as run, redirect_stdout(StringIO()):
+            for sdk in (None, 'packaged'):
+                out = self.root / str(sdk)
+                self.assertNotEqual(p6_ci.run(out, workers=3, built_sdk=sdk), 0)
+                summary = read(out / 'summary.json')
+                self.assertFalse(summary['jobs']['typescript']['passed'])
+                self.assertIn('scripts', summary['not_run'])
+            run.assert_called_once()
+            schedule.assert_not_called()
+
+    def test_missing_independent_report_fails_even_after_a_zero_exit(self):
+        save(self.root / 'boundaries.json', {'status': 'passed'})
+        save(self.root / 'import_settings/summary.json', {'status': 'pass'})
+        with self.assertRaisesRegex(FileNotFoundError, 'catalog'):
+            p6_ci.check_reports(self.root)
+
+    def test_aggregate_pass_requires_all_cases_and_child_reports(self):
+        import p6_media, p6_scripts, p6_space_ci
+        scripts = self.root / 'scripts'
+        cases = {'script_runtime': {'status': 'pass'}}
+        for name in p6_scripts.CASES:
+            cases[name] = {'status': 'pass'}
+            save(scripts / name / 'summary.json', cases[name])
+        for name in p6_scripts.EXTERNAL:
+            cases[name] = {'status': 'not_run'}
+        save(scripts / 'summary.json', dict(status='pass', failed=0, not_run=len(p6_scripts.EXTERNAL), cases=cases))
+        junit = ET.Element('testsuite')
+        for name in cases:
+            ET.SubElement(junit, 'testcase', name=name)
+        ET.ElementTree(junit).write(scripts / 'junit.xml')
+        media = self.root / 'media/report.json'
+        rows = [dict(name=k, status='pass') for k, _ in p6_media.commands(media.parent, False)]
+        save(media, dict(status='pass', native_window=False, cases=rows))
+        spatial = {'host': dict(status='passed')}
+        for name, _ in p6_space_ci.commands(False, False):
+            spatial[name] = dict(status='passed')
+            save(self.root / 'space' / name / 'summary.json', spatial[name])
+        skipped = ['input', 'controls.framebuffer', 'view.framebuffer', 'lines.framebuffer',
+                   'masks.framebuffer', 'camera.external_plugin']
+        save(self.root / 'space/summary.json', dict(status='passed', desktop=False, cases=spatial, skipped=skipped))
+        p6_ci.check_suites(self.root, False, False)
+        save(media, dict(status='pass', native_window=False, cases=rows[:-1]))
+        with self.assertRaisesRegex(AssertionError, 'media'):
+            p6_ci.check_suites(self.root, False, False)
+        save(media, dict(status='pass', native_window=False, cases=rows))
+        (self.root / 'space/geometry/summary.json').unlink()
+        with self.assertRaisesRegex(FileNotFoundError, 'geometry'):
+            p6_ci.check_suites(self.root, False, False)
+        (scripts / 'script/summary.json').unlink()
+        with self.assertRaisesRegex(FileNotFoundError, 'script'):
+            p6_ci.check_suites(self.root, False, False)
+
+    def test_release_checks_the_tested_zips_even_if_manifest_is_replaced(self):
+        names = ('gdmini-godot-plugin-v1-win64.zip', 'gdmini-godot-plugin-v1-full-win64.zip',
+                 'gdmini-recorder-4.8-win64.zip')
+        for name in names:
+            (self.root / name).write_bytes(name.encode())
+
+        def manifest():
+            text = ''.join(f'{sha((self.root / name).read_bytes())}  {name}\n' for name in names)
+            (self.root / 'SHA256SUMS.txt').write_bytes(text.encode())
+
+        manifest()
+        digest = release_assets.verify_assets(self.root, 'v1')
+        self.assertEqual(release_assets.verify_assets(self.root, 'v1', digest), digest)
+        (self.root / names[1]).write_bytes(b'replaced')
+        with self.assertRaisesRegex(ValueError, 'SHA256SUMS'):
+            release_assets.verify_assets(self.root, 'v1', digest)
+        manifest()
+        with self.assertRaisesRegex(ValueError, 'changed'):
+            release_assets.verify_assets(self.root, 'v1', digest)
+        (self.root / names[2]).unlink()
+        with self.assertRaises(FileNotFoundError):
+            release_assets.verify_assets(self.root, 'v1', digest)
+
     def test_optional_subchecks_do_not_hide_a_group_failure(self):
         def commands(out, *_):
             save(out / 'sdk/review.json', {'douyin': {'assets': 3}, 'physical_device': None})
             save(out / 'scripts/summary.json', {'cases': {'script': {'status': 'pass'},
                                                          'script_plugin': {'status': 'not_run'}}})
             save(out / 'space/summary.json', {'skipped': ['input']})
-            for name in ('sdk', 'scripts', 'space'):
+            for name in ('typescript', 'sdk', 'scripts', 'space'):
                 yield name, [sys.executable, '-B', '-c', 'pass'], 30
             yield 'paths', [sys.executable, '-B', '-c', 'raise SystemExit(3)'], 30
 
@@ -149,7 +265,7 @@ class CompatibilityGuards(unittest.TestCase):
         with patch.object(p6_ci, 'inputs', return_value={'sha256': 'test'}), \
              patch.object(p6_ci, 'prerequisites'), patch.object(p6_ci, 'commands', commands), \
              redirect_stdout(StringIO()) as log:
-            self.assertNotEqual(p6_ci.run(out), 0)
+            self.assertNotEqual(p6_ci.run(out, workers=3), 0)
         summary = read(out / 'summary.json')
         self.assertFalse(summary['passed'])
         self.assertEqual(summary['jobs']['paths']['exit'], 3)
