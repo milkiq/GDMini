@@ -85,7 +85,11 @@ vec2 SCREEN_UV;
 #define DEPTH gl_FragDepth
 `
 const spatial=`
+#ifdef _GD_PACKED_SHADOW
+uniform highp sampler2D _gdDepth;
+#else
 uniform mediump sampler2DShadow _gdDepth;
+#endif
 uniform mat4 _gdLightVP;
 uniform vec3 _gdBias;
 uniform vec3 _gdAmbient;
@@ -109,8 +113,14 @@ float _gdVisibility(vec3 p) {
   if (any(lessThan(uv,vec3(0.0))) || any(greaterThan(uv,vec3(1.0)))) return 1.0;
   uv.z -= _gdBias.x;
   float sum = 0.0;
-  for (int i=-1;i<=1;i++) for (int j=-1;j<=1;j++)
+  for (int i=-1;i<=1;i++) for (int j=-1;j<=1;j++){
+#ifdef _GD_PACKED_SHADOW
+    vec2 rg=texture(_gdDepth,uv.xy+vec2(i,j)*_gdBias.y).rg;
+    sum+=step(uv.z,dot(rg,vec2(256.0,1.0))/257.0);
+#else
     sum += texture(_gdDepth,uv + vec3(vec2(i,j)*_gdBias.y,0.0));
+#endif
+  }
   return mix(1.0, sum/9.0, _gdBias.z);
 }
 vec3 _gdSRGB(vec3 c) {
@@ -138,6 +148,20 @@ vec3 _gdAtmosphere(vec3 rgb,vec3 pos,vec3 scatter) {
   return mix(rgb,_gdFog[0].rgb+scatter*_gdFog[2].z,clamp(amount,0.0,1.0));
 }
 `
+// Store the high and low bytes of a 16-bit UNORM depth. The sampler returns
+// bytes divided by 255, so decoding divides by 65535/255 = 257.
+function packDepth(z:string){
+  return `
+  float _gdZ=floor(clamp(${z},0.0,1.0)*65535.0+0.5);
+  _gdResult=vec4(floor(_gdZ/256.0),mod(_gdZ,256.0),0.0,255.0)/255.0;`
+}
+export function fragmentSource(source:ShaderSource,depth:boolean,packed:boolean){
+  const text=depth?source.depthFragment:source.fragment
+  if(text)return packed?text.replace('\n','\n#define _GD_PACKED_SHADOW\n'):text
+  // Opaque casters need neither material uniforms nor lighting.
+  return '#version 300 es\nprecision highp float;\n'+(packed?
+    `out vec4 _gdResult; void main(){${packDepth('gl_FragCoord.z')}}`:'void main(){}')
+}
 // The light() hook sees the same per-light values as the built-in material.
 // Colors already include PI. Keep shadow loss local to its owning light.
 function lighting(modes:Set<string>,custom:boolean){
@@ -355,6 +379,9 @@ void main(){
        ALPHA=1.0;`:''}
 #ifdef _GD_DEPTH_PASS
      ${prepass?'if(ALPHA*_gdOpacity<.99)discard;':''}
+#ifdef _GD_PACKED_SHADOW
+     ${packDepth(/\bDEPTH\b/.test(fragment)?'gl_FragDepth':'gl_FragCoord.z')}
+#endif
 #else
      ${tiling?`
        vec2 mapXY=NORMAL_MAP.xy*2.0-1.0;

@@ -4,11 +4,11 @@ import type {WebGL2Surface} from '../webgl.js'
 // framebuffer operations used here without depending on browser lib.dom types.
 export type Handle=object
 type MoreConstants='ACTIVE_UNIFORMS'|'BACK'|'COLOR_ATTACHMENT0'|'COMPARE_REF_TO_TEXTURE'|'CW'|
-  'DEPTH_ATTACHMENT'|'DEPTH_BUFFER_BIT'|'DEPTH_COMPONENT'|'DEPTH_COMPONENT24'|'DST_COLOR'|
+  'DEPTH_ATTACHMENT'|'DEPTH_BUFFER_BIT'|'DEPTH_COMPONENT'|'DEPTH_COMPONENT16'|'DEPTH_COMPONENT24'|'DST_COLOR'|
   'ELEMENT_ARRAY_BUFFER'|'FRAMEBUFFER'|'FRAMEBUFFER_COMPLETE'|'FRONT'|'LEQUAL'|'LINEAR_MIPMAP_LINEAR'|
   'MAX_TEXTURE_IMAGE_UNITS'|'NONE'|'POLYGON_OFFSET_FILL'|'RENDERBUFFER'|'RGBA8'|'RGBA32F'|'SRC_ALPHA'|
   'SRGB8_ALPHA8'|'STATIC_DRAW'|'TEXTURE_COMPARE_FUNC'|'TEXTURE_COMPARE_MODE'|'UNPACK_COLORSPACE_CONVERSION_WEBGL'|
-  'UNSIGNED_INT'|'ZERO'|'drawingBufferWidth'|'drawingBufferHeight'|'RGB9_E5'|'RGB'|'UNSIGNED_INT_5_9_9_9_REV'|
+  'UNSIGNED_INT'|'UNSIGNED_SHORT'|'ZERO'|'drawingBufferWidth'|'drawingBufferHeight'|'RGB9_E5'|'RGB'|'UNSIGNED_INT_5_9_9_9_REV'|
   'POINTS'|'LINES'|'LINE_STRIP'|'TRIANGLE_STRIP'|'NEAREST_MIPMAP_LINEAR'|'FUNC_REVERSE_SUBTRACT'|'GREATER'
 
 export interface GL extends WebGL2Surface<unknown>,Readonly<Record<MoreConstants,number>> {
@@ -39,7 +39,6 @@ export interface GL extends WebGL2Surface<unknown>,Readonly<Record<MoreConstants
   bufferData(target:number,bytes:number|Uint32Array|Float32Array,usage:number):void
   pixelStorei(key:number,value:number|boolean):void
   disableVertexAttribArray(i:number):void
-  vertexAttrib3f(i:number,x:number,y:number,z:number):void
   vertexAttrib4f(i:number,x:number,y:number,z:number,w:number):void
   vertexAttribDivisor(index:number,divisor:number):void
   uniform1i(loc:Handle,x:number):void
@@ -62,8 +61,8 @@ export interface GL extends WebGL2Surface<unknown>,Readonly<Record<MoreConstants
   drawArraysInstanced(mode:number,first:number,count:number,instances:number):void
   drawElementsInstanced(mode:number,n:number,type:number,offset:number,instances:number):void
   drawElements(mode:number,n:number,type:number,offset:number):void
-  drawBuffers(buffers:number[]):void
-  readBuffer(buffer:number):void
+  drawBuffers?(buffers:number[]):void
+  readBuffer?(buffer:number):void
 }
 
 export interface PaintContext {

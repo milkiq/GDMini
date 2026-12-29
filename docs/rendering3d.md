@@ -7,6 +7,7 @@
 - `DirectionalLight3D`、`OmniLight3D`、`SpotLight3D` 可同时参与着色。视口先按相机剔除遮罩过滤灯光，绘制时再按物体图层和 `light_cull_mask` 选择。每个物体每类最多使用 8 盏灯。超出上限时按场景顺序保留平行光，按物体原点距离选择点光和聚光灯。一个 `MultiMesh` 共享这次选择。
 - 支持颜色、能量、负光、镜面反射强度、范围和衰减、聚光角和边缘衰减、位置光源的相机距离渐隐。空间着色器的 `light()` 按每个入选光源调用，可读 `LIGHT`、`LIGHT_COLOR`、`LIGHT_IS_DIRECTIONAL`、`ATTENUATION`、`SPECULAR_AMOUNT`。累加请使用 `DIFFUSE_LIGHT += ...` 或 `SPECULAR_LIGHT += ...`。参见 [Godot 空间着色器内置变量](https://docs.godotengine.org/en/stable/tutorials/shaders/shader_reference/spatial_shader.html)。
 - 每个视口只为第一盏入选且开启阴影的平行光生成一张阴影图。支持投影遮罩、反面剔除、偏移、透明度、模糊和最远距离。未实现级联阴影、点光及聚光灯阴影、投影纹理、区域光和物理光照单位。
+- 阴影图优先使用 24 位深度纹理，其次尝试 16 位深度纹理。宿主无法挂载深度纹理时，渲染器会尝试把深度写入 RGBA8 纹理的 R、G 通道，配合 16 位深度缓冲绘制。此时阴影边缘可能有差异。如果三种方式都不可用，场景会继续渲染并跳过阴影，WebGL 上下文恢复后再尝试。
 - 相机可以覆盖 `WorldEnvironment` 的环境。支持背景色及能量、关闭环境光或使用背景色、指定颜色或天空、指数雾、深度雾、高度雾和近似太阳散射。`fog_sky_affect` 独立控制天空和纯色背景上的雾，透明视口会跳过背景绘制。反射探针、实时全局照明和体积雾尚未实现。
 - [Environment](https://docs.godotengine.org/en/stable/classes/class_environment.html) 支持曝光、白点和 Linear、Reinhard、Filmic、ACES、AgX 五种 SDR 色调映射。AgX 单独使用 `tonemap_agx_white` 和 `tonemap_agx_contrast`。天空和几何体按线性颜色计算，叠加雾后变换到屏幕颜色。没有雾的纯色背景沿用 Compatibility 的直接清屏路径。未实现 HDR 屏幕输出、自动曝光和完整后处理链。
 
@@ -38,5 +39,7 @@ python -B -X utf8 tests/spatial_sky.py --mini
 ```
 
 Python 测试创建临时场景，比较八种网格在原版与运行时生成的通道，检查脚本、序列化和导出。省略参数只测试模块，`--chrome` 增加浏览器像素检查，`--mini` 再增加微信、抖音和 TapTap 的 SDK 模拟环境。各目标检查多光源叠加、点光及聚光范围、着色器、自发光、透明裁剪、雾和实例颜色，并逐像素比较 WebGL 上下文恢复前后的静态画面。这些结果不代表手机真机性能或所有 GPU 驱动的表现。
+
+`rendering3d.py --mini` 还会在 TapTap 模拟环境中禁用 `vertexAttrib3f`，并在上下文恢复时依次模拟仅支持 16 位深度、仅支持 RGBA、所有阴影目标不可用和缺少可选缓冲接口的情况，检查透明裁剪与投影结果。`rendering3d.mjs` 另外检查跨帧缓存和资源释放。
 
 天空回归在原版运行脚本并对照资源属性和方法。画面检查包括默认程序化天空、朝向太阳的相机、金属与漫反射面板、子视口旋转全景图、HDR 和 EXR 在低能量下的颜色、五种色调映射、透明裁剪阴影以及雾对背景与物体的不同影响。

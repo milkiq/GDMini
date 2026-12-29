@@ -2,7 +2,7 @@ import type {GL,Handle} from './graphics-port.js'
 import {Color} from '../value.js'
 import type {Affine} from '../ports.js'
 import {parts} from './values.js'
-import {shaderIdentifier,type ShaderSource} from './shader.js'
+import {fragmentSource,shaderIdentifier,type ShaderSource} from './shader.js'
 import {Texture,type Surface} from './resources.js'
 import type {MultiMesh} from './multi-mesh.js'
 import {InstanceDevice} from './instance-gpu.js'
@@ -57,7 +57,8 @@ export interface Frame {
   exposure?:number
   tone?:number[]
   sky?:SkyFrame
-  shadow?:{depth:Handle,matrix:Float32Array,bias:number[]}
+  packDepth?:boolean
+  shadow?:{depth:Handle,matrix:Float32Array,bias:number[],packed:boolean}
 }
 export interface Draw {
   surface:Surface
@@ -92,11 +93,11 @@ function uniformArray(values:number[],length:number){
 }
 function must<T>(v:T|null):T{if(v==null)throw Error('WebGL resource allocation failed');return v}
 
-function program(gl:GL,source:ShaderSource,depth:boolean,path:string):Program{
+function program(gl:GL,source:ShaderSource,depth:boolean,packed:boolean,path:string):Program{
   const p=must(gl.createProgram())
   for(const [stage,text] of [
     [gl.VERTEX_SHADER,source.vertex],
-    [gl.FRAGMENT_SHADER,depth?source.depthFragment??'#version 300 es\nprecision highp float;\nvoid main(){}':source.fragment]
+    [gl.FRAGMENT_SHADER,fragmentSource(source,depth,packed)]
   ] as const){
     const shader=must(gl.createShader(stage))
     gl.shaderSource(shader,text)
@@ -129,8 +130,8 @@ function program(gl:GL,source:ShaderSource,depth:boolean,path:string):Program{
 export class Device {
   private frame=0
   private bound?:Program
-  private colorPrograms=new Map<ShaderSource,Program>()
-  private depthPrograms=new Map<ShaderSource,Program>()
+  private colorPrograms=[new Map<ShaderSource,Program>(),new Map<ShaderSource,Program>()]
+  private depthPrograms=[new Map<ShaderSource,Program>(),new Map<ShaderSource,Program>()]
   private meshes=new Map<Surface,Buffers>()
   private readonly instances?:InstanceDevice
   private samples=[new Map<any,Sample>(),new Map<any,Sample>()]
@@ -148,7 +149,7 @@ export class Device {
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL,gl.NONE)
     gl.frontFace(gl.CW)
     gl.vertexAttrib4f(4,1,1,1,1)
-    gl.vertexAttrib3f(1,0,0,1)
+    gl.vertexAttrib4f(1,0,0,1,1)
     gl.vertexAttrib4f(11,1,0,0,1)
   }
   begin(){this.frame++;this.draws=this.triangles=0}
@@ -168,7 +169,7 @@ export class Device {
       samples.delete(key)
     }
     if(dispose){
-      for(const programs of [this.colorPrograms,this.depthPrograms]){
+      for(const programs of [...this.colorPrograms,...this.depthPrograms]){
         for(const item of programs.values())gl.deleteProgram(item.p)
         programs.clear()
       }
@@ -301,10 +302,13 @@ export class Device {
     const count=multi?(multi.visible_instance_count<0?multi.instance_count:
         Math.min(multi.instance_count,multi.visible_instance_count)):1
     if(!count)return
-    const table=depth?this.depthPrograms:this.colorPrograms
+    // A material may be used with different shadow samplers across viewports.
+    // Keep the camera's depth prepass separate from packed shadow writes.
+    const packed=!!(depth?f.packDepth:f.shadow?.packed)
+    const table=(depth?this.depthPrograms:this.colorPrograms)[+packed]
     let p=table.get(shader)
     if(!p){
-      p=program(gl,shader,depth,cmd.path??'material')
+      p=program(gl,shader,depth,packed,cmd.path??'material')
       table.set(shader,p)
     }
     if(this.bound!==p){gl.useProgram(p.p);this.bound=p}
