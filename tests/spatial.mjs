@@ -134,6 +134,14 @@ assert.throws(()=>shaderSource('shader_type sky;'),/Expected spatial/)
 assert.throws(()=>shaderSource('shader_type spatial; uniform sampler2D maps[2];'),/array declaration/)
 assert.throws(()=>shaderSource('shader_type spatial; void fragment(){'),/Missing/)
 
+// TapTap Android exposes vertexAttrib4f but not vertexAttrib3f.
+const defaults={}
+new Device({
+  getParameter:()=>16,pixelStorei(){},frontFace(){},
+  vertexAttrib4f:(index,...values)=>{defaults[index]=values}
+})
+assert.deepEqual(defaults,{1:[0,0,1,1],4:[1,1,1,1],11:[1,0,0,1]})
+
 // Shadow and color passes reuse the same shader program for many materials.
 // Inspect writes for consecutive draws where one material omits part of an array.
 const writes=[],active=[{name:'amount',size:1},{name:'palette[0]',size:2}]

@@ -6,7 +6,7 @@ const path=require('node:path')
 const fs=require('node:fs')
 const {chromium}=require(process.env.PW_CORE||'playwright-core')
 const [directory,target='browser',...flags]=process.argv.slice(2)
-assert.ok(directory,'Usage: node compat/spatial.cjs <payload> [browser|wechat|douyin|taptap] [--restore] [--deferred [--prefetch]]')
+assert.ok(directory,'Usage: node compat/spatial.cjs <payload> [browser|wechat|douyin|taptap] [--restore] [--shadow-fallbacks] [--deferred [--prefetch]]')
 const payload=path.resolve(directory)
 const origin='https://gdmini.test'
 const sdkName={wechat:'wx',douyin:'tt',taptap:'tap'}[target]
@@ -14,11 +14,12 @@ assert.ok(sdkName||target==='browser',target)
 const manifest=sdkName?JSON.parse(fs.readFileSync(path.join(payload,'game.json'),'utf8')):{}
 const packages=manifest.subpackages??manifest.subPackages??[]
 const deferred=flags.includes('--deferred'),prefetch=flags.includes('--prefetch')
+const shadows=flags.includes('--shadow-fallbacks')
 const startup=packages.filter(p=>/^gmboot\d+$/.test(p.name))
 assert.ok(!deferred||sdkName&&packages.length>startup.length,'--deferred requires a mini-game with optional packs')
 assert.ok(!prefetch||deferred,'--prefetch requires --deferred')
 
-function environment({sdkName,packages}){
+function environment({sdkName,packages,shadows}){
   const pending=new Map(),events=new Map()
   let next=0,now=0,screen
   window.requestAnimationFrame=fn=>{pending.set(++next,fn);return next}
@@ -64,6 +65,28 @@ function environment({sdkName,packages}){
       for(let i=0;i<pixels.length;i+=4*29)colors.add(pixels[i]*65536+pixels[i+1]*256+pixels[i+2])
       return {width:c.width,height:c.height,colors:colors.size,status:gl.getError(),
         png:c.toDataURL('image/png')}
+    }
+  }
+  if(shadows){
+    // TapTap Android lacks vertexAttrib3f. The lighting fixture has only
+    // one offscreen target, so reject selected shadow formats on restore.
+    const gl=WebGL2RenderingContext.prototype
+    gl.vertexAttrib3f=undefined
+    const check=gl.checkFramebufferStatus
+    const optional=['drawBuffers','readBuffer','createRenderbuffer']
+    const methods=optional.map(key=>gl[key])
+    let accepted
+    test.acceptShadow=format=>{
+      accepted=format
+      optional.forEach((key,i)=>{gl[key]=format==='missing'?undefined:methods[i]})
+    }
+    gl.checkFramebufferStatus=function(target){
+      const status=check.call(this,target)
+      if(!accepted)return status
+      const depth=key=>this.getFramebufferAttachmentParameter(target,this.DEPTH_ATTACHMENT,key)
+      const format=depth(this.FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE)===this.RENDERBUFFER?
+        'rgba':String(depth(this.FRAMEBUFFER_ATTACHMENT_DEPTH_SIZE))
+      return format===accepted?status:this.FRAMEBUFFER_UNSUPPORTED
     }
   }
   if(!sdkName)return
@@ -140,7 +163,7 @@ async function run(){
       }
       await route.fulfill({path:file})
     })
-    await page.addInitScript(environment,{sdkName,packages})
+    await page.addInitScript(environment,{sdkName,packages,shadows})
     await page.goto(origin+'/',{waitUntil:'domcontentloaded'})
     await page.waitForFunction(()=>test.ready()||test.failures.length||document.querySelector('pre')?.textContent,
       undefined,{polling:40,timeout:60000})
@@ -196,11 +219,14 @@ async function run(){
       })
       await advance(2)
     }
-    if(flags.includes('--restore')){
+    const restores=shadows?['16','rgba','none','missing']:[]
+    if(flags.includes('--restore'))restores.push(null)
+    for(const format of restores){
+      if(shadows)await page.evaluate(value=>test.acceptShadow(value),format)
       await page.evaluate(()=>Promise.race([test.restore(),
         new Promise((_,reject)=>setTimeout(()=>reject(Error('Context restore timed out')),10000))]))
       await advance(2)
-      await capture('restored')
+      await capture(format?'shadow-'+format:'restored')
     }
     assert.deepEqual(await page.evaluate(()=>test.failures),[])
     assert.deepEqual(errors,[])

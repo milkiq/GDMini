@@ -4,6 +4,7 @@ import {Vector2,Vector2i,Vector3,Color} from '../dist/value.js'
 import {Transform3D} from '../dist/spatial/math.js'
 import {Transform2D} from '../dist/affine.js'
 import {Lights,environmentFrame} from '../dist/spatial/lighting.js'
+import {WorldRenderer} from '../dist/spatial/world-render.js'
 import {standard} from '../dist/spatial/standard.js'
 import {shaderSource} from '../dist/spatial/shader.js'
 import {SpatialGame} from '../dist/spatial/runtime.js'
@@ -137,6 +138,45 @@ near(spot.spot_angle,30)
 spot.set_param(4,4)
 assert.equal(spot.get_param(4),4)
 const sun=make('DirectionalLight3D',{shadow_enabled:true,light_cull_mask:1})
+// Model a host rejecting individual framebuffer formats. Each failed probe must
+// release its attachments, and even a negative result should last across frames.
+function checkShadows(accepted,expected,missingBuffers=false){
+  const probes=[],draws=[],live=new Set()
+  const allocate=()=>{const handle={};live.add(handle);return handle}
+  const release=handle=>assert.ok(live.delete(handle),'unexpected GL resource release')
+  const gl={
+    DEPTH_COMPONENT24:24,DEPTH_COMPONENT16:16,RGBA8:8,FRAMEBUFFER_COMPLETE:1,
+    getParameter:()=>2048,createFramebuffer:allocate,createTexture:allocate,
+    deleteFramebuffer:release,deleteTexture:release,bindFramebuffer(){},bindTexture(){},
+    texImage2D(target,level,format){probes.push(format)},texParameteri(){},framebufferTexture2D(){},
+    checkFramebufferStatus:()=>Number(probes.at(-1)===accepted),
+    viewport(){},disable(){},enable(){},depthMask(){},depthFunc(){},clear(){},clearColor(){},
+    polygonOffset(){},cullFace(){},blendEquation(){},
+  }
+  if(!missingBuffers)Object.assign(gl,{
+    drawBuffers(){},readBuffer(){},createRenderbuffer:allocate,deleteRenderbuffer:release,
+    bindRenderbuffer(){},framebufferRenderbuffer(){},
+    renderbufferStorage(target,format){assert.equal(format,gl.DEPTH_COMPONENT16)}
+  })
+  const world=new WorldRenderer({gl,draw(frame,cmd,depth){
+    draws.push(depth?'caster':frame.shadow?'receiver':'lit')
+  }},()=>null)
+  const mesh=make('MeshInstance3D',{mesh:make('BoxMesh'),position:v(0,0,-4)})
+  const view={width:800,height:600,viewport:[0,0,800,600],time:0}
+  for(let i=0;i<2;i++)world.render(view,camera,[sun],null,new Color(),[mesh],null)
+  assert.deepEqual(probes,expected)
+  assert.deepEqual(draws,accepted?['caster','receiver','caster','receiver']:['lit','lit'])
+  assert.equal(live.size,accepted===8?3:accepted?2:0)
+  world.dispose()
+  assert.equal(live.size,0)
+}
+checkShadows(24,[24])
+checkShadows(16,[24,16])
+checkShadows(8,[24,16,8])
+checkShadows(null,[24,16,8])
+checkShadows(null,[24,16],true)
+console.log('PASS shadow target fallback, caching and resource disposal')
+
 const point=make('OmniLight3D',{light_color:new Color(1,0,0),light_negative:true})
 const lamps=new Lights(identity,[sun,point,spot,make('SpotLight3D',{layers:4}),make('OmniLight3D',{editor_only:true})],camera.cull_mask)
 assert.equal(lamps.shadow,sun)

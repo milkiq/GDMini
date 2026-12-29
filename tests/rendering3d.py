@@ -135,6 +135,9 @@ grow_amount = 0.01
 [sub_resource type="QuadMesh" id="Plate"]
 size = Vector2(1.8, 1.7)
 material = SubResource("Flat")
+[sub_resource type="QuadMesh" id="Caster"]
+size = Vector2(0.5, 0.5)
+material = SubResource("Mask")
 [sub_resource type="CylinderMesh" id="Cylinder"]
 top_radius = 0.3
 bottom_radius = 0.7
@@ -200,6 +203,10 @@ size = 6.0
 current = true
 [node name="World" type="WorldEnvironment" parent="."]
 environment = SubResource("Env")
+[node name="ShadowOnly" type="MeshInstance3D" parent="."]
+position = Vector3(-2.5, 2, 1)
+mesh = SubResource("Caster")
+cast_shadow = 3
 [node name="Red" type="DirectionalLight3D" parent="."]
 light_color = Color(1, 0, 0, 1)
 light_energy = 0.24
@@ -258,10 +265,19 @@ def pixels(directory, target):
     with Image.open(directory / f'{target}-start.png') as start, Image.open(directory / f'{target}-restored.png') as restored:
         assert start.size == restored.size == (800, 600)
         assert start.tobytes() == restored.tobytes(), 'context restore changed the static scene'
-        def sample(x, y, expected):
-            actual = start.getpixel((x, y))[:3]
+        def sample(x, y, expected, image=start):
+            actual = image.getpixel((x, y))[:3]
             assert max(abs(a-b) for a, b in zip(actual, expected)) <= 3, (x, y, actual, expected)
         sample(100, 100, (124, 134, 0))  # two additive and one subtractive directional light
+        # The shadow-only quad's left half is clipped. Its right half blocks
+        # only the red sun, unless every framebuffer format was rejected.
+        sample(137, 100, (124, 134, 0))
+        sample(163, 100, (0, 134, 0))
+        if target == 'taptap':
+            for mode in ('16', 'rgba', 'none', 'missing'):
+                with Image.open(directory / f'{target}-shadow-{mode}.png') as image:
+                    sample(137, 100, (124, 134, 0), image)
+                    sample(163, 100, (124 if mode in ('none', 'missing') else 0, 134, 0), image)
         sample(700, 100, (124, 134, 0))  # custom light(), same result
         sample(300, 100, (171, 0, 0))
         sample(500, 100, (0, 207, 0))
@@ -298,7 +314,8 @@ def run(root, targets):
                 assert not modules.get(f'dist/spatial/{name}.js'), (name, 'unexpected optional feature')
             subprocess.run(['node', HOME / 'tests/rendering3d.mjs', out / 'payload/game.mjs'], cwd=HOME, check=True)
         else:
-            subprocess.run(['node', HOME / 'compat/spatial.cjs', out / 'payload', target, '--restore'],
+            extra = ['--shadow-fallbacks'] if target == 'taptap' else []
+            subprocess.run(['node', HOME / 'compat/spatial.cjs', out / 'payload', target, '--restore', *extra],
                            cwd=HOME, check=True, timeout=150, env=dict(os.environ, GDMINI_CAPTURE=str(root)))
             pixels(root, target)
 

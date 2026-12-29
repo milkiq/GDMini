@@ -17,33 +17,72 @@ import {Geometry3D,Light3D,Camera3D} from './nodes.js'
 import {Basis,CameraProjection,Transform3D,multiply4,minus,length,up,right,rad} from './math.js'
 
 type Item=Draw&{order:number,depth:number,cull:number,cast:number,blend:boolean,test:boolean,write:boolean,flip:boolean,layers:number}
+type ShadowTarget={fbo:Handle,depth:Handle,buffer:Handle|null,width:number}
 const plane=quad()
 export class WorldRenderer {
-  private target?:{fbo:Handle,depth:Handle,width:number}
+  // undefined until the first caster, null if this context cannot render shadows.
+  private target?:ShadowTarget|null
   constructor(readonly device:Device,private readonly label:(n:Geometry3D)=>Texture|null){}
-  private createShadow(){
+  private freeShadow(fbo:Handle|null,depth:Handle|null,buffer:Handle|null){
     const gl=this.device.gl
-    const fbo=gl.createFramebuffer(),depth=gl.createTexture()
-    if(!depth||!fbo)throw Error('WebGL shadow target allocation failed')
-    const width=Math.min(Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)),1024)
-    gl.bindFramebuffer(gl.FRAMEBUFFER,fbo)
-    gl.bindTexture(gl.TEXTURE_2D,depth)
-    gl.texImage2D(gl.TEXTURE_2D,0,gl.DEPTH_COMPONENT24,width,width,0,gl.DEPTH_COMPONENT,gl.UNSIGNED_INT,null)
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR)
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR)
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE)
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_COMPARE_MODE,gl.COMPARE_REF_TO_TEXTURE)
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_COMPARE_FUNC,gl.LEQUAL)
-    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,depth,0)
-    gl.drawBuffers([gl.NONE]);gl.readBuffer(gl.NONE)
-    if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('WebGL depth textures required')
-    gl.bindTexture(gl.TEXTURE_2D,null)
-    return {fbo,depth,width}
+    if(fbo)gl.deleteFramebuffer?.(fbo)
+    if(depth)gl.deleteTexture?.(depth)
+    if(buffer)gl.deleteRenderbuffer(buffer)
+  }
+  private shadowTarget(width:number,format:24|16|'rgba'):ShadowTarget|null{
+    const gl=this.device.gl,packed=format==='rgba'
+    if(packed&&[gl.createRenderbuffer,gl.bindRenderbuffer,gl.renderbufferStorage,
+        gl.framebufferRenderbuffer,gl.deleteRenderbuffer].some(fn=>typeof fn!=='function'))return null
+    let fbo:Handle|null=null,depth:Handle|null=null,buffer:Handle|null=null,complete=false
+    try{
+      fbo=gl.createFramebuffer()
+      if(!fbo)return null
+      depth=gl.createTexture()
+      if(!depth)return null
+      gl.bindFramebuffer(gl.FRAMEBUFFER,fbo)
+      gl.bindTexture(gl.TEXTURE_2D,depth)
+      const internal=packed?gl.RGBA8:format===24?gl.DEPTH_COMPONENT24:gl.DEPTH_COMPONENT16
+      const type=packed?gl.UNSIGNED_BYTE:format===24?gl.UNSIGNED_INT:gl.UNSIGNED_SHORT
+      gl.texImage2D(gl.TEXTURE_2D,0,internal,width,width,0,packed?gl.RGBA:gl.DEPTH_COMPONENT,type,null)
+      // Packed bytes must be decoded and compared before filtering.
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,packed?gl.NEAREST:gl.LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,packed?gl.NEAREST:gl.LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE)
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)
+      if(packed){
+        buffer=gl.createRenderbuffer()
+        if(!buffer)return null
+        gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,depth,0)
+        gl.bindRenderbuffer(gl.RENDERBUFFER,buffer)
+        gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,width,width)
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,buffer)
+      }else{
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_COMPARE_MODE,gl.COMPARE_REF_TO_TEXTURE)
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_COMPARE_FUNC,gl.LEQUAL)
+        gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,depth,0)
+        gl.drawBuffers?.([gl.NONE]);gl.readBuffer?.(gl.NONE)
+      }
+      const status=gl.checkFramebufferStatus(gl.FRAMEBUFFER)
+      if(buffer)gl.bindRenderbuffer(gl.RENDERBUFFER,null)
+      gl.bindTexture(gl.TEXTURE_2D,null)
+      gl.bindFramebuffer(gl.FRAMEBUFFER,null)
+      complete=status!=null&&status===gl.FRAMEBUFFER_COMPLETE
+      return complete?{fbo,depth,buffer,width}:null
+    }catch{
+      // Some mini-game bridges throw for unsupported attachments.
+      return null
+    }finally{
+      if(!complete)this.freeShadow(fbo,depth,buffer)
+    }
+  }
+  private createShadow(){
+    const gl=this.device.gl,width=Math.min(Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)),1024)
+    if(!(width>0))return null
+    return this.shadowTarget(width,24)??this.shadowTarget(width,16)??this.shadowTarget(width,'rgba')
   }
   dispose(){
-    const gl=this.device.gl
-    if(this.target){gl.deleteFramebuffer(this.target.fbo);gl.deleteTexture(this.target.depth);this.target=undefined}
+    if(this.target)this.freeShadow(this.target.fbo,this.target.depth,this.target.buffer)
+    this.target=undefined
   }
   private collect(eye:Transform3D,geometry:Geometry3D[],mask:number,lights:Lights){
     const items:Item[]=[]
@@ -126,7 +165,9 @@ export class WorldRenderer {
   }
   private shadow(scene:Frame,items:Item[],sun:Light3D,frustum:CameraProjection){
     const gl=this.device.gl
-    const {depth,width,fbo}=this.target??=this.createShadow()
+    if(this.target===undefined)this.target=this.createShadow()
+    if(!this.target)return
+    const {depth,width,fbo,buffer}=this.target,packed=!!buffer
     const basis=sun.global_basis.orthonormalized()
     // Fit one stable orthographic map to the visible receivers. Snap its
     // origin to texels to prevent crawling shadows under a moving camera.
@@ -141,11 +182,14 @@ export class WorldRenderer {
     const eye=new Transform3D(basis,basis.transform(new Vector3(snap(local.x),snap(local.y),local.z+range)))
     const projection=new CameraProjection(eye,new Vector2(width,width),true,true,extent,.001,2*range).matrix()
     const view=eye.inverse().matrix()
-    const frame:Frame={width,height:width,viewport:[0,0,width,width],projection,view,eye:eye.matrix(),camera:scene.eye,time:scene.time}
+    const frame:Frame={width,height:width,viewport:[0,0,width,width],projection,view,
+      eye:eye.matrix(),camera:scene.eye,time:scene.time,packDepth:packed}
     gl.bindFramebuffer(gl.FRAMEBUFFER,fbo)
     gl.viewport(0,0,width,width)
     gl.disable(gl.SCISSOR_TEST);gl.disable(gl.BLEND)
-    gl.enable(gl.DEPTH_TEST);gl.depthMask(true);gl.clear(gl.DEPTH_BUFFER_BIT)
+    gl.enable(gl.DEPTH_TEST);gl.depthMask(true)
+    if(packed){gl.disable(gl.DITHER);gl.clearColor(1,1,1,1)}
+    gl.clear(gl.DEPTH_BUFFER_BIT|(packed?gl.COLOR_BUFFER_BIT:0))
     gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1,2)
     for(const cmd of items){
       if(!cmd.cast||!(cmd.layers&sun.shadow_caster_mask)||
@@ -154,7 +198,8 @@ export class WorldRenderer {
       this.device.draw(frame,cmd,true)
     }
     gl.disable(gl.POLYGON_OFFSET_FILL)
-    scene.shadow={depth,matrix:multiply4(projection,view),
+    if(packed)gl.enable(gl.DITHER)
+    scene.shadow={depth,packed,matrix:multiply4(projection,view),
       bias:[step*(sun.shadow_bias+sun.shadow_normal_bias*.25)/(2*range),sun.shadow_blur/width,sun.shadow_opacity]}
   }
   render(view:Frame,camera:Camera3D,nodes:Light3D[],env:any,background:Color,geometry:Geometry3D[],fbo:Handle|null,
