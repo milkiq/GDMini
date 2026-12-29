@@ -1,5 +1,7 @@
 """Exercise one frozen SDK, replay shipped games and recheck the evidence offline."""
 from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor,as_completed
+from tempfile import TemporaryDirectory
 import argparse,datetime,os,re,shutil,subprocess,sys,time,xml.etree.ElementTree as ET
 from suite import HOME,HERE,save,read,sha,toolcheck
 from source import RECORDER,Unsupported
@@ -7,11 +9,14 @@ from cli import tree_hash
 from p5_inputs import inputs
 BASE=HERE/'p6'
 sys.path.insert(0,str(BASE))
+sys.path.append(str(HOME/'tests'))
 from evidence import need,golden,verify_official
 
 PY=[sys.executable,'-B','-X','utf8']
+CONTRACTS=('catalog','scene','domains','connections','paths','order','locale','regex','recording','messages',
+           'static','expression','node_arrays','canvas_layers','surface','shader','noise','draw')
 CORE=('typescript','unit','boundaries','official','matrix','sdk','gestures','negative','editor','import_settings',
-      'catalog','scene','domains','connections','paths','order','locale','regex','recording','messages','static','expression','node_arrays','canvas_layers','surface','shader','noise','draw','scripts','media','space')
+      *CONTRACTS,'scripts','media','space')
 
 
 def groups(mode):
@@ -60,7 +65,7 @@ def commands(out,live,samples,project=None,application=False):
     yield 'negative',PY+[BASE/'guards.py',matrix,out/'web',out/'guards.json'],180
     yield 'editor',PY+['tests/p6_editor.py',out/'editor'],960
     yield 'import_settings',PY+['tests/p6_import_settings.py',out/'import_settings'],300
-    for case in ('catalog','scene','domains','connections','paths','order','locale','regex','recording','messages','static','expression','node_arrays','canvas_layers','surface','shader','noise','draw'):
+    for case in CONTRACTS:
         yield case,PY+['tests/p6_'+case+'.py',out/case,*(args if case in ('canvas_layers','surface','shader','draw') else [])],600
     yield 'scripts',PY+['tests/p6_scripts.py',out/'scripts',*(['--project',project] if project else [])],3600
     yield 'media',PY+['tests/p6_media.py',out/'media',*(['--native-window'] if live else [])],3600
@@ -78,8 +83,49 @@ def unverified(out,name):
     return []
 
 
+def check_reports(out):
+    # The other groups are read and cross-checked in evidence(). These small
+    # suites compare their own results and must also leave a readable report.
+    need(read(out/'boundaries.json')['status']=='passed','boundary report')
+    need(read(out/'import_settings/summary.json')['status']=='pass','import settings report')
+    files={'catalog':'js','connections':'warnings','recording':'accessors','canvas_layers':'trace'}
+    for name in CONTRACTS:
+        need(read(out/name/(files.get(name,'actual')+'.json')),('missing contract evidence',name))
+
+
+def check_suites(out,live,external):
+    import p6_scripts,p6_media,p6_space_ci
+    games=read(out/'scripts/summary.json')
+    media=read(out/'media/report.json')
+    space=read(out/'space/summary.json')
+    expected=['script_runtime',*p6_scripts.CASES,*p6_scripts.EXTERNAL]
+    skipped=[] if external else list(p6_scripts.EXTERNAL)
+    junit=ET.parse(out/'scripts/junit.xml')
+    need(games['status']=='pass' and not games['failed'] and games['not_run']==len(skipped)
+         and list(games['cases'])==expected and [c.get('name') for c in junit.findall('testcase')]==expected
+         and not junit.findall('testcase/failure'),'incomplete script profile')
+    for name in expected:
+        status='not_run' if name in skipped else 'pass'
+        need(games['cases'][name]['status']==status,('script status',name))
+        if name!='script_runtime' and name not in skipped:
+            need(read(out/'scripts'/name/'summary.json')['status']=='pass',('script evidence',name))
+    need(media['status']=='pass' and media['native_window']==live and
+         [c['name'] for c in media['cases']]==[k for k,_ in p6_media.commands(out/'media',live)] and
+         all(c['status']=='pass' for c in media['cases']),'incomplete media checks')
+    expected_skips=[] if live else ['input','controls.framebuffer','view.framebuffer','lines.framebuffer','masks.framebuffer']
+    if not external:expected_skips.append('camera.external_plugin')
+    spatial=[k for k,_ in p6_space_ci.commands(live,external)]
+    need(space['status']=='passed' and space['desktop']==live and space['skipped']==expected_skips and
+         list(space['cases'])==['host',*spatial] and all(c['status']=='passed' for c in space['cases'].values()),
+         'incomplete spatial checks')
+    for name in spatial:
+        need(read(out/'space'/name/'summary.json')['status']=='passed',('spatial evidence',name))
+    return games,media,space
+
+
 def evidence(out,mode):
     import builds,hosts,web
+    check_reports(out)
     ref=golden()
     live,samples=mode['live'],mode['samples']
     native=verify_official(out/'official',live)
@@ -97,17 +143,7 @@ def evidence(out,mode):
     editor=read(out/'editor/editor.json')
     need(editor['zip']==sha((out/'editor/cli.zip').read_bytes()) and len(editor['checks'])==6,'editor mismatch')
     need(editor['policy']==builds.RULES,'editor package policy changed')
-    games=read(out/'scripts/summary.json')
-    media=read(out/'media/report.json')
-    space=read(out/'space/summary.json')
-    need(games['status']=='pass' and not games['failed'] and
-         (not mode['external'] or not games['not_run']),'script profile')
-    need(media['status']=='pass' and media['native_window']==live and
-         all(c['status']=='pass' for c in media['cases']),'incomplete media checks')
-    expected_skips=[] if live else ['input','controls.framebuffer','view.framebuffer','lines.framebuffer','masks.framebuffer']
-    if not mode['external']:expected_skips.append('camera.external_plugin')
-    need(space['status']=='passed' and space['desktop']==live and space['skipped']==expected_skips,
-         'incomplete spatial checks')
+    games,media,space=check_suites(out,live,mode['external'])
     checks=captures['checks']
     picture_count=sum(len(r['images']) for r in checks.values())
     need(picture_count==13*len(ref['events']),'incomplete image matrix')
@@ -155,9 +191,47 @@ def recheck(out,required=()):
     print('P6 rechecked',len(hashes),'files',report['visual'],flush=True)
 
 
-def run(out,live=False,samples=3,project=None,required=(),application=False):
+def execute(task,out,env):
+    key,command,timeout=task
+    print('RUN',key,flush=True)
+    log=out/(key+'.log')
+    start=time.monotonic()
+    skipped=[]
+    with log.open('wb') as stream:
+        try:
+            # Keep scanner and media paths short on Windows. Never change the
+            # parent environment while another group is starting a subprocess.
+            with TemporaryDirectory(dir=env.get('GDMINI_TEMP') or HOME/'.work',prefix='p') as tmp:
+                child=dict(env,GDMINI_TEMP=tmp)
+                if key=='editor':child['GDMINI_RECORDER']=str(RECORDER)
+                rc=subprocess.run(command,cwd=HOME,env=child,timeout=timeout,stdout=stream,stderr=subprocess.STDOUT).returncode
+            if not rc:skipped=unverified(out,key)
+        except (subprocess.TimeoutExpired,OSError,ValueError,KeyError,TypeError) as exc:
+            stream.write(str(exc).encode('utf8'));rc=-1
+    return key,rc,time.monotonic()-start,log.read_text('utf8','replace')[-2000:] if rc else '',skipped
+
+
+def schedule(tasks,workers,out,env):
+    if workers==1:
+        for task in tasks:yield execute(task,out,env)
+        return
+    # The SDK checks consume matrix. Browser timings should have the runner
+    # to themselves, and negative controls read both matrix and web evidence.
+    tail={'sdk','gestures','negative'}
+    priority=('scripts','media','space','editor','matrix')
+    independent=[task for task in tasks if task[0] not in tail]
+    independent.sort(key=lambda t:priority.index(t[0]) if t[0] in priority else len(priority))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        pending=[pool.submit(execute,task,out,env) for task in independent]
+        for done in as_completed(pending):yield done.result()
+    for task in tasks:
+        if task[0] in tail:yield execute(task,out,env)
+
+
+def run(out,live=False,samples=3,project=None,required=(),application=False,workers=1,built_sdk=None):
     need(__debug__ and not os.getenv('PYTHONOPTIMIZE'),'assertions must be enabled')
     need(1<=samples<=50,'provide 1–50 samples per variant')
+    need(1<=workers<=4 and (workers==1 or not (live or project)),'parallel jobs require the headless, built-in fixtures')
     if project:need(not out.is_relative_to(project),'choose a build folder outside the application')
     out.mkdir(parents=True,exist_ok=False)
     (HOME/'.work').mkdir(exist_ok=True)
@@ -168,8 +242,9 @@ def run(out,live=False,samples=3,project=None,required=(),application=False):
     suite=ET.Element('testsuite',name='gdmini.p6')
     jobs={}
     sdk=fixture=None
-    def record(name,status,start,details='',skipped=()):
-        seconds=round(time.monotonic()-start,3)
+    started=time.monotonic()
+    def record(name,status,seconds,details='',skipped=()):
+        seconds=round(seconds,3)
         ok=status==0
         jobs[name]=dict(passed=ok,exit=status,seconds=seconds)
         entry=ET.SubElement(suite,'testcase',classname='gdmini.p6',name=name,time=str(seconds))
@@ -185,6 +260,8 @@ def run(out,live=False,samples=3,project=None,required=(),application=False):
             print(note,flush=True)
         save(out/'progress.json',jobs)
     def finish():
+        elapsed=round(time.monotonic()-started,3)
+        suite.set('time',str(elapsed))
         failures=len(suite.findall('testcase/failure'))
         suite.set('tests',str(len(suite)))
         suite.set('failures',str(failures))
@@ -192,6 +269,7 @@ def run(out,live=False,samples=3,project=None,required=(),application=False):
         ET.ElementTree(suite).write(out/'junit.xml',encoding='utf8',xml_declaration=True)
         save(out/'receipts.json',sealed_files(out))
         save(out/'summary.json',dict(schema=1,phase='P6',sdk=sdk,inputs=fixture,mode=mode,jobs=jobs,passed=not failures,
+                                    workers=workers,seconds=elapsed,
                                     not_run=[k for k in groups(mode)+['evidence'] if k not in jobs],
                                     receipts=sha((out/'receipts.json').read_bytes())))
         if not failures:recheck(out)
@@ -202,25 +280,27 @@ def run(out,live=False,samples=3,project=None,required=(),application=False):
         prerequisites(env,project,required)
     except (ValueError,OSError,subprocess.TimeoutExpired) as exc:
         (out/'prerequisites.log').write_text(str(exc),'utf8')
-        record('prerequisites',2,start,str(exc))
+        record('prerequisites',2,time.monotonic()-start,str(exc))
         return finish()
-    for key,command,timeout in commands(out,live,samples,project,application):
-        print('RUN',key,flush=True)
-        log=out/(key+'.log')
+    compile_task,*tasks=commands(out,live,samples,project,application)
+    need(compile_task[0]=='typescript','P6 requires a compiled SDK before scheduling')
+    if built_sdk is None:
+        record(*execute(compile_task,out,env))
+        if not jobs['typescript']['passed']:return finish()
+        sdk=tree_hash()[0]
+    else:
+        # The release workflow compiled before exercising the actual ZIPs.
         start=time.monotonic()
-        # The editor plugin does not resolve a custom GDMINI_TOOLS on its own.
-        child_env=dict(env,GDMINI_RECORDER=str(RECORDER)) if key=='editor' else env
-        skipped=[]
-        with log.open('wb') as stream:
-            try:
-                rc=subprocess.run(command,cwd=HOME,env=child_env,timeout=timeout,stdout=stream,stderr=subprocess.STDOUT).returncode
-                if not rc:skipped=unverified(out,key)
-            except (subprocess.TimeoutExpired,OSError,ValueError,KeyError,TypeError) as exc:
-                stream.write(str(exc).encode('utf8'));rc=-1
-        record(key,rc,start,log.read_text('utf8','replace')[-2000:] if rc else '',skipped)
-        if key=='typescript':
-            if rc:break
-            sdk=tree_hash()[0]
+        sdk=tree_hash()[0]
+        message=f'Expected packaged SDK {built_sdk}, found {sdk}'
+        (out/'typescript.log').write_text(message,'utf8')
+        record('typescript',int(sdk!=built_sdk),time.monotonic()-start,message)
+        if sdk!=built_sdk:return finish()
+    for result in schedule(tasks,workers,out,env):record(*result)
+    # Keep the offline verifier, reports and JUnit order independent of timing.
+    order=['typescript',*(task[0] for task in tasks)]
+    jobs={key:jobs[key] for key in order if key in jobs}
+    suite[:]=sorted(suite,key=lambda case:order.index(case.get('name')))
     start=time.monotonic()
     try:
         need(list(jobs)==groups(mode) and all(job['passed'] for job in jobs.values()),'one or more test groups failed')
@@ -228,18 +308,20 @@ def run(out,live=False,samples=3,project=None,required=(),application=False):
         result=evidence(out,mode)
         save(out/'verification.json',result)
         print('visual',result['visual'],'pressure',result['matrix']['pressure'],flush=True)
-        record('evidence',0,start)
+        record('evidence',0,time.monotonic()-start)
     except Exception:
         import traceback
         message=traceback.format_exc()
         (out/'evidence.log').write_text(message,'utf8')
-        record('evidence',1,start,message)
+        record('evidence',1,time.monotonic()-start,message)
     return finish()
 
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--out',type=Path,default=HOME/'.work'/('p6-'+datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')))
+    p.add_argument('--jobs',type=int,choices=range(1,5),default=1,help='concurrent groups for the built-in headless profile')
+    p.add_argument('--built-sdk',help='verify the digest of the SDK already compiled and packaged in this release job')
     p.add_argument('--live',action='store_true',help='also render using the pinned official graphical driver')
     p.add_argument('--samples',type=int,default=3,help='fresh local browser profiles per timing variant')
     p.add_argument('--project',type=Path,help='optional additional plugin contracts from a trusted project')
@@ -248,4 +330,4 @@ if __name__=='__main__':
     p.add_argument('--recheck',action='store_true',help='verify a completed --out folder without launching any game')
     args=p.parse_args()
     if args.recheck:recheck(args.out.resolve(),args.require_sdk)
-    else:sys.exit(run(args.out.resolve(),args.live,args.samples,args.project.resolve() if args.project else None,args.require_sdk,args.application))
+    else:sys.exit(run(args.out.resolve(),args.live,args.samples,args.project.resolve() if args.project else None,args.require_sdk,args.application,args.jobs,args.built_sdk))

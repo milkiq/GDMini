@@ -63,7 +63,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .local/recorders
-          key: gdmini-recorder-win64-${{ hashFiles('build/toolchain.json', 'build/toolchain.py', 'build/recorder/**') }}
+          key: gdmini-recorder-win64-${{ hashFiles('build/toolchain.json', 'build/toolchain.py', 'build/recorder/**', '!build/recorder/**/__pycache__/**') }}
 
       - name: Check both Recorder pins or report missing optional fixtures
         if: runner.os == 'Windows'
@@ -73,20 +73,16 @@ jobs:
         run: python -B -X utf8 tests/ci_recorder.py --optional
 
       - name: Cache verified binaries
-        if: steps.recorder.outputs.ready == 'true' && steps.cache.outputs.cache-hit != 'true'
+        if: steps.recorder.outputs.current == 'true' && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: .local/recorders
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
-      - name: Check editor export and focused P6 contracts
-        if: steps.recorder.outputs.ready == 'true'
-        run: npm run test:native
-
-      - name: Preflight, export and start the unpacked preview
+      - name: Check unpacked preview, editor export and focused P6 contracts
         if: steps.recorder.outputs.ready == 'true'
         id: preview
-        run: python -B -X utf8 tests/ci_plugin.py .work/ci-plugin/gdmini-godot-plugin-v0.0.0-ci-win64.zip
+        run: npm run test:native -- --jobs 3 --preview .work/ci-plugin/gdmini-godot-plugin-v0.0.0-ci-win64.zip
 
       - name: Upload CI plugin preview artifact
         if: steps.preview.outcome == 'success'

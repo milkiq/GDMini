@@ -16,12 +16,12 @@ npm run test:godot
 # 若本机尚无锁定的 Recorder，先下载下文列出的配套独立 ZIP
 $env:GDMINI_RECORDER_ZIP = 'D:\tools\gdmini-recorder-4.8-win64.zip'
 python -B -X utf8 tests/ci_recorder.py
-npm run test:native
+npm run test:native -- --jobs 3
 
 # P6 还需要 Chrome 和 PATH 中带 libmp3lame 的 ffmpeg
 npm ci --prefix compat --ignore-scripts
 python -m pip install -r compat/requirements.txt
-npm run test:release -- --out .work/release-p6
+npm run test:release -- --jobs 3 --out .work/release-p6
 # 只复核一次已成功的运行，保留原输出目录和同一份 SDK、用例
 python -B -X utf8 compat/p6_ci.py --recheck --out .work/release-p6
 
@@ -30,6 +30,16 @@ python -B -X utf8 compat/p6_ci.py --live --samples 5 --out .work/release
 ```
 
 每次采集选择新目录。`test:release` 运行失败用例和 `python -B -X utf8 compat/p6_ci.py` 的全部默认分组，包括官方无头 Godot、浏览器、编辑器、脚本、媒体和空间对照。可用 `CHROME` 和 `PW_CORE` 指定 Chrome 可执行文件和 playwright-core 包。必需项缺失会产生非零退出码，查看 `prerequisites.log`、`summary.json` 和 `junit.xml`。未启动的分组列在 `not_run`。SDK、脚本和空间分组成功时会在 `jobs.<分组>.not_run` 中列出未验证的可选项，控制台和 JUnit 也会输出 `SKIP`。
+
+### 并行与发布校验
+
+两个入口省略 `--jobs` 都会串行运行。Windows CI 使用 3 个工作进程，在同一台机器上共用已校验的工具和只读的编译结果，各组使用独立的临时目录和日志。日常检查用 `test:native -- --jobs 3 --preview <轻量包路径>`，同时验证解压后的预览、编辑器导出和六个专项。上传前复核预览包的 SHA-256。
+
+发布先编译一次，打出轻量包、完整包和独立 Recorder，记录 SDK 与三个 ZIP 的摘要。先从完整包导出并启动四个 2D 宿主和 3D 浏览器场景，再检查两个解压后的插件和独立 Recorder。P6 通过 `--built-sdk` 核对本次打包的 SDK，避免再次编译。日常 CI 使用不同的版本号和轻量包，还允许旧版 Recorder，因此标签任务只复用锁定的工具缓存，重新验证发布包和全部必测项。
+
+无头 P6 的 `--jobs` 可取 1 到 4。并行时先派发脚本、媒体、空间等独立分组。等构建矩阵和其他分组完成，再依次检查 SDK、浏览器手势和反例，避免并发负载干扰浏览器计时。`--live` 或 `--project` 需要串行运行。完成后按原顺序汇总 JUnit 和 JSON，核对各组报告、源码和测试输入，并离线复核证据。任何必测组失败、报告缺失，或发布前 ZIP 和校验清单与启动前不一致，都会阻止发布。
+
+比较耗时时，在相同提交和缓存条件下分别运行串行与并行命令，使用不同输出目录。`summary.json` 的 `seconds` 记录从 P6 开始到分组和证据检查结束的墙钟时间，不含后续文件封存和离线复核。比较整条流水线请使用 Actions 作业的开始与结束时间。GitHub Actions 中手动运行 Release 只做验收，只有推送版本标签才会自动发布。
 
 ### Windows 长路径
 

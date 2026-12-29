@@ -21,7 +21,7 @@
     "build:plugin:full": "npm run build && python -X utf8 build/package_plugin.py --with-recorder --out .work/plugin-dist",
     "test:boundaries": "node tests/boundaries.mjs",
     "test:unit": "npm run build && node tests/unit.mjs",
-    "test:guards": "python -B -X utf8 tests/p5_manifest_guards.py && python -B -X utf8 tests/ci_guards.py",
+    "test:guards": "python -B -X utf8 tests/p5_manifest_guards.py && python -B -X utf8 tests/ci_guards.py && python -B -X utf8 tests/ci_native_guards.py",
     "test:all": "npm run build && node tests/boundaries.mjs && node tests/unit.mjs && node tests/p6_script_runtime.mjs && node tests/particle_effects.mjs && node tests/canvas_lights.mjs && npm run test:spatial:unit && npm run test:packages && npm run test:guards",
     "test:spatial:unit": "node tests/spatial.mjs && node tests/rendering3d.mjs && node tests/spatial_animation.mjs && node tests/spatial_skin.mjs && node tests/spatial_particles.mjs && node tests/spatial_sky.mjs && node tests/spatial_grid.mjs && node tests/spatial_csg.mjs && node tests/spatial_csg_runtime.mjs && node tests/spatial_sprites.mjs && node tests/spatial_path.mjs",
     "test:web": "npm run build && python -B -X utf8 tests/web_suite.py",

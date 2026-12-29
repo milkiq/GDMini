@@ -66,30 +66,15 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .local/recorders
-          key: gdmini-recorder-win64-${{ hashFiles('build/toolchain.json', 'build/toolchain.py', 'build/recorder/**') }}
+          key: gdmini-recorder-win64-${{ hashFiles('build/toolchain.json', 'build/toolchain.py', 'build/recorder/**', '!build/recorder/**/__pycache__/**') }}
 
       - name: Require pinned Recorder binaries from cache or a trusted ZIP
         env:
           GDMINI_RECORDER_URL: ${{ vars.GDMINI_RECORDER_URL }}
         run: python -B -X utf8 tests/ci_recorder.py
 
-      - name: Run guards and complete headless P6 against the SDK to be packaged
-        id: p6
-        run: npm run test:release -- --out .work/release-p6
-
-      - name: Retain P6 reports and diagnostic logs
-        if: always() && steps.p6.outcome != 'skipped'
-        uses: actions/upload-artifact@v4
-        with:
-          name: gdmini-p6-reports
-          path: |
-            .work/release-p6/**/junit.xml
-            .work/release-p6/**/summary.json
-            .work/release-p6/**/report.json
-            .work/release-p6/*.json
-            .work/release-p6/**/*.log
-          include-hidden-files: true
-          retention-days: 7
+      - name: Compile the SDK once for packaging and P6
+        run: npm run build
 
       - name: Assemble Godot Plugin packages (slim, full & standalone recorder)
         shell: pwsh
@@ -100,6 +85,16 @@ jobs:
             --with-recorder `
             --fonttools-dir .work/fonttools `
             --out release-dist
+
+      - name: Record compiled SDK and ZIP digests before unpacking
+        id: seal
+        run: python -B -X utf8 compat/release_assets.py "${{ steps.meta.outputs.tag }}"
+
+      - name: Check four 2D hosts and 3D startup on unpacked full plugin
+        shell: pwsh
+        run: |
+          python -X utf8 build/setup_tools.py smoke `
+            --plugin-zip "release-dist/gdmini-godot-plugin-${{ steps.meta.outputs.tag }}-full-win64.zip"
 
       - name: Verify standalone Recorder and run unpacked slim plugin
         run: >-
@@ -112,11 +107,27 @@ jobs:
           python -B -X utf8 tests/ci_plugin.py
           "release-dist/gdmini-godot-plugin-${{ steps.meta.outputs.tag }}-full-win64.zip" --full
 
-      - name: End-to-end 4-platform smoke test on unpacked full plugin
-        shell: pwsh
-        run: |
-          python -X utf8 build/setup_tools.py smoke `
-            --plugin-zip "release-dist/gdmini-godot-plugin-${{ steps.meta.outputs.tag }}-full-win64.zip"
+      - name: Run guards and complete headless P6 against the packaged SDK
+        id: p6
+        run: npm run test:release -- --jobs 3 --built-sdk "${{ steps.seal.outputs.sdk }}" --out .work/release-p6
+
+      - name: Retain P6 reports and diagnostic logs
+        if: always() && steps.p6.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gdmini-p6-reports
+          if-no-files-found: error
+          path: |
+            .work/release-p6/**/junit.xml
+            .work/release-p6/**/summary.json
+            .work/release-p6/**/report.json
+            .work/release-p6/*.json
+            .work/release-p6/**/*.log
+          include-hidden-files: true
+          retention-days: 7
+
+      - name: Verify the exact tested ZIPs and checksums before publishing
+        run: python -B -X utf8 compat/release_assets.py "${{ steps.meta.outputs.tag }}" --expect "${{ steps.seal.outputs.assets }}"
 
       - name: Publish GitHub Release
         if: success() && github.event_name == 'push' && steps.p6.outcome == 'success'

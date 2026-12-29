@@ -10,6 +10,32 @@ import time
 HOME=Path(__file__).resolve().parents[1]
 
 
+def commands(target,native_window):
+    python=[sys.executable,'-B','-X','utf8']
+    cases=[
+        ('package-layout',[*python,'tests/p6_packages.py']),
+        ('package-runtime',['node','--test','tests/p6_packages.mjs','tests/p6_packages_host.mjs']),
+        ('audio',[*python,'tests/p6_audio.py']),
+        ('audio-clock',[*python,'tests/p6_audio_clock.py']),
+        ('audio-optimize',[*python,'tests/p6_audio_optimize.py',*(['--native-window'] if native_window else [])]),
+        ('wav-import',[*python,'tests/p6_wav.py']),
+        ('images',[*python,'tests/p6_images.py']),
+        ('image-delivery',[*python,'tests/p6_image_optimize.py']),
+        ('gradient',[*python,'tests/p6_gradient.py',*(['--native-window'] if native_window else [])]),
+        ('ui',[*python,'tests/p6_ui.py']),
+        ('theme',[*python,'tests/p6_theme.py']),
+        ('serialized-text',[*python,'tests/p6_text.py']),
+        ('focus',[*python,'tests/p6_focus.py']),
+        ('duplicate',[*python,'tests/p6_duplicate.py']),
+        ('buttons',[*python,'tests/p6_buttons.py']),
+        ('color-math',[*python,'tests/p6_colors.py']),
+        ('animation',[*python,'tests/p6_animation.py']),
+        ('animation-tree',[*python,'tests/p6_blend.py']),
+    ]
+    if native_window:cases.append(('particles',[*python,'tests/p6_particles.py',str(target/'particles')]))
+    return cases
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('out',type=Path)
@@ -26,28 +52,7 @@ def main():
     env['GDMINI_TEMP']=str(scratch)
     for key in ('AUDIO','IMAGES','MOTION','UI'):
         env['GDMINI_'+key+'_WORK']=str(scratch)
-    python=[sys.executable,'-B','-X','utf8']
-    cases=[
-        ('package-layout',[*python,'tests/p6_packages.py']),
-        ('package-runtime',['node','--test','tests/p6_packages.mjs','tests/p6_packages_host.mjs']),
-        ('audio',[*python,'tests/p6_audio.py']),
-        ('audio-clock',[*python,'tests/p6_audio_clock.py']),
-        ('audio-optimize',[*python,'tests/p6_audio_optimize.py',*(['--native-window'] if args.native_window else [])]),
-        ('wav-import',[*python,'tests/p6_wav.py']),
-        ('images',[*python,'tests/p6_images.py']),
-        ('image-delivery',[*python,'tests/p6_image_optimize.py']),
-        ('gradient',[*python,'tests/p6_gradient.py',*(['--native-window'] if args.native_window else [])]),
-        ('ui',[*python,'tests/p6_ui.py']),
-        ('theme',[*python,'tests/p6_theme.py']),
-        ('serialized-text',[*python,'tests/p6_text.py']),
-        ('focus',[*python,'tests/p6_focus.py']),
-        ('duplicate',[*python,'tests/p6_duplicate.py']),
-        ('buttons',[*python,'tests/p6_buttons.py']),
-        ('color-math',[*python,'tests/p6_colors.py']),
-        ('animation',[*python,'tests/p6_animation.py']),
-        ('animation-tree',[*python,'tests/p6_blend.py']),
-    ]
-    if args.native_window:cases.append(('particles',[*python,'tests/p6_particles.py',str(target/'particles')]))
+    cases=commands(target,args.native_window)
     results={'schema':1,'native_window':args.native_window,'status':'running','cases':[]}
     for name,cmd in cases:
         start=time.monotonic()
