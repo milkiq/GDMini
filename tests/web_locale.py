@@ -150,6 +150,18 @@ func _initialize():
 func go():
     TranslationServer.set_locale("zh-Hans-CN")
     var page=load("res://view.tscn").instantiate()
+    # The module has no host text measurer. Give Godot the same one-em CJK
+    # advances and baked line metrics instead of relying on installed fonts.
+    var label = page.get_node("List/Title")
+    var font = label.get_theme_font("font")
+    var size = label.get_theme_font_size("font_size")
+    var fallback = FontFile.new()
+    fallback.fixed_size = size
+    fallback.set_cache_ascent(0, size, font.get_ascent(size))
+    fallback.set_cache_descent(0, size, font.get_descent(size))
+    for ch in "开始游戏你好更多名字":
+        fallback.set_glyph_advance(0, size, ch.unicode_at(0), Vector2(size, 0))
+    font.fallbacks = [fallback]
     root.add_child(page)
     var rows=[page.initial]
     for lang in ["zh-Hans-CN","fr-CA","ru-RU","en-US","de-DE","fr","off","on","zh-TW"]:

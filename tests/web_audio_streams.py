@@ -210,10 +210,18 @@ func run():
     var view = load("res://view.tscn").instantiate()
     root.add_child(view)
     var rows = [view.generator(),view.poly(),view.selections(),view.read_tail()]
+    var playback = weakref(view.live.get_stream_playback())
     view.live.stop()
     view.queue_free()
     # The dummy driver releases a stopped generator on a later audio mix.
-    await create_timer(0.15).timeout
+    await process_frame
+    var deadline = Time.get_ticks_msec() + 5000
+    while playback.get_ref() != null:
+        if Time.get_ticks_msec() >= deadline:
+            push_error("Generator playback still alive after stop")
+            quit(1)
+            return
+        await process_frame
     FileAccess.open("res://.godot/probe.json", FileAccess.WRITE).store_string(JSON.stringify(rows,"",true,true))
     quit()
 """

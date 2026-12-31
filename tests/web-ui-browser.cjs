@@ -30,7 +30,7 @@ async function exercise(browser,hasTouch){
     assert.equal(await field.inputValue(),'abc中😀d')
     await page.keyboard.press('Backspace')
     assert.equal(await field.inputValue(),'abc中d')
-    await page.keyboard.press('Control+a')
+    await page.keyboard.press('ControlOrMeta+a')
     await page.keyboard.insertText('1234567890')
     assert.equal(await field.inputValue(),'12345678')
     await page.keyboard.press('Enter')

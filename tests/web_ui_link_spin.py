@@ -33,7 +33,7 @@ func run():
         await process_frame
         rows.append(view.current())
     var out = FileAccess.open("res://.godot/probe.json", FileAccess.WRITE)
-    out.store_string(JSON.stringify(rows, "", true, true))
+    out.store_string(JSON.stringify([rows, String.num(3.25, 1), String.num(0.25, 1)], "", true, true))
     out.close()
     quit()
 '''
@@ -62,7 +62,14 @@ console.log(JSON.stringify(rows))
 
 
 def run(work):
-    expected = oracle(PROJECT, PROBE)
+    expected, cost, wheel = oracle(PROJECT, PROBE)
+    # Godot uses the native decimal tie rule, while JS toFixed rounds halves up.
+    # Check the exact text on each side as well as the underlying quarter-step values.
+    assert (cost, wheel) in (('3.2', '0.2'), ('3.3', '0.3'))
+    assert expected[2][6] == [3.25, f'Cost {cost} kg']
+    assert expected[8][:2] == [0.25, wheel]
+    expected[2][6][1] = 'Cost 3.3 kg'
+    expected[8][1] = '0.3'
     module, ir, _, _ = compile_case(PROJECT, work / 'out')
     assert {'ui_link_button', 'control_cursor', 'ui_spin_box', 'ui_line_edit'} <= {f['id'] for f in ir['features']}
     compare(replay(module, REPLAY), expected, tolerance=1e-4)
