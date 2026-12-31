@@ -219,4 +219,41 @@ assert.deepEqual(writes.slice(2),[
 assert.equal(device.triangles,6)
 assert.throws(()=>device.draw(frame,{...draw,surface:{0:[0,0,0],12:[0,1,2]}}),/index out of range/)
 device.finish(true)
+
+// Column order must survive both the material API and the device upload.
+{
+  const mat=game.makeNative('ShaderMaterial')
+  mat.shader=game.makeNative('Shader')
+  for(const defaults of [false,true]){
+    mat.shader.code=`shader_type spatial;
+      uniform mat3 basis ${defaults?'= mat3(1.0)':''};
+      uniform mat4 pose ${defaults?'= mat4(1.0)':''};
+      void vertex(){VERTEX=(pose * vec4(basis * VERTEX,1.0)).xyz;}`
+    assert.deepEqual(mat.get_shader_parameter('basis'),new Basis())
+    assert.deepEqual(mat.get_shader_parameter('pose'),new Transform3D())
+  }
+  const basis=new Basis(new Vector3(0,2,0),new Vector3(-3,0,0),new Vector3(0,0,4))
+  mat.set_shader_parameter('basis',basis)
+  mat.set_shader_parameter('pose',new Transform3D(basis,new Vector3(5,6,7)))
+  active.splice(0,active.length,{name:'basis',size:1},{name:'pose',size:1})
+  const matrices=[]
+  gl.uniformMatrix3fv=gl.uniformMatrix4fv=(name,transpose,values)=>matrices.push([name,transpose,[...values]])
+  const cmd={...draw,shader:shaderSource(mat.shader.code),params:mat.$params}
+  device.begin()
+  device.draw(frame,cmd)
+  mat.set_shader_parameter('basis',null)
+  mat.set_shader_parameter('pose',null)
+  device.draw(frame,cmd)
+  assert.deepEqual(matrices,[
+    ['basis',false,[0,2,0,-3,0,0,0,0,4]],
+    ['pose',false,[0,2,0,0,-3,0,0,0,0,0,4,0,5,6,7,1]],
+    ['basis',false,[1,0,0,0,1,0,0,0,1]],
+    ['pose',false,[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]]
+  ])
+  mat.set_shader_parameter('pose',basis)
+  assert.throws(()=>device.draw(frame,cmd),/mat4 pose expects Transform3D/)
+  device.finish(true)
+  for(const decl of ['mat2 offset','mat3 offset[2]','mat4 offset=mat4(2.0)','mat3 offset=mat4(1.0)'])
+    assert.throws(()=>shaderSource('shader_type spatial; uniform '+decl+';'),/matrix uniform mat[234] offset/)
+}
 console.log('PASS spatial transforms, camera projections, subviewports, mesh, tween and shader uniforms')

@@ -21,6 +21,10 @@
 - [PanoramaSkyMaterial](https://docs.godotengine.org/en/stable/classes/class_panoramaskymaterial.html) 支持等距柱状投影的普通贴图和 Godot 能导入的 `.hdr`、`.exr`，可设置过滤及能量。天空照明和粗糙反射使用方向采样和预生成的 mipmap 近似，不包含预滤波辐照度立方图。`Sky.process_mode` 和 `radiance_size` 保留属性值。尚未实现 `PhysicalSkyMaterial` 或自定义 `shader_type sky`。
 - HDR 贴图由 Godot 生成 [RGBE9995](https://docs.godotengine.org/en/stable/classes/class_image.html) 和各级 mipmap，通过两个不透明 PNG 传送四个字节，避免宿主对透明通道预乘。WebGL 2 使用 [RGB9_E5](https://developer.mozilla.org/en-US/docs/Web/API/WebGLRenderingContext/texImage2D) 直接采样，可保留大于 1 的辐亮度。共享指数会限制暗部精度，不保留负值和独立透明通道。`Texture2D.get_image()` 支持读取 HDR 像素，转到普通画布或 RGBA8 时超出范围的值会被截断。加载时需要容纳两张传输图、合并后的像素以及 GPU 纹理，移动设备建议先用低分辨率全景图测量峰值。
 
+## 自定义矩阵参数
+
+使用 `ShaderMaterial.set_shader_parameter()` 时，单个 `mat3` 参数传入 `Basis`，单个 `mat4` 参数传入 `Transform3D`。两者都按列上传，平移量在第四列。未设置参数时使用单位阵。可省略初始值或显式写 `mat3(1.0)`、`mat4(1.0)`。暂不支持实例矩阵参数、矩阵数组、其他矩阵类型和其他初始化表达式。
+
 ## 几何与材质
 
 - `BoxMesh`、`PlaneMesh`、`QuadMesh`、`SphereMesh`、`CapsuleMesh`、`CylinderMesh`、`TorusMesh`、`PrismMesh` 可在脚本里新建和修改。静态资源保留原版生成的顶点、索引、法线、切线、颜色和两套 UV 等可用通道，分包路径保留同样的数据。动态生成暂不自动展开光照贴图 UV2。

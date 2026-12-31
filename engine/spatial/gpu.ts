@@ -2,6 +2,7 @@ import type {GL,Handle} from './graphics-port.js'
 import {Color} from '../value.js'
 import type {Affine} from '../ports.js'
 import {parts} from './values.js'
+import {Basis,Transform3D} from './math.js'
 import {fragmentSource,shaderIdentifier,type ShaderSource} from './shader.js'
 import {Texture,type Surface} from './resources.js'
 import type {MultiMesh} from './multi-mesh.js'
@@ -358,6 +359,16 @@ export class Device {
       const srgb=!shader.canvas&&spec.hints.includes('source_color')
       const count=p.lengths[key]
       switch(spec.type){
+        case 'mat3':{
+          if(!(v instanceof Basis))throw TypeError('mat3 '+spec.name+' expects Basis')
+          const {x,y,z}=v
+          gl.uniformMatrix3fv(loc,false,new Float32Array([x.x,x.y,x.z,y.x,y.y,y.z,z.x,z.y,z.z]))
+          break
+        }
+        case 'mat4':
+          if(!(v instanceof Transform3D))throw TypeError('mat4 '+spec.name+' expects Transform3D')
+          gl.uniformMatrix4fv(loc,false,v.matrix())
+          break
         case 'sampler2D':
           if(unit>=this.shadowSlot)throw Error('Texture unit limit exceeded')
           this.texture(unit,v,srgb,spec.hints)

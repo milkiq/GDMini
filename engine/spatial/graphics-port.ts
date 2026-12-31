@@ -50,6 +50,7 @@ export interface GL extends WebGL2Surface<unknown>,Readonly<Record<MoreConstants
   uniform2fv(loc:Handle,values:number[]):void
   uniform3fv(loc:Handle,values:number[]):void
   uniform4fv(loc:Handle,values:number[]):void
+  uniformMatrix3fv(loc:Handle,transpose:boolean,values:Float32Array):void
   uniformMatrix4fv(loc:Handle,transpose:boolean,values:Float32Array):void
   blendFuncSeparate(srcRGB:number,dstRGB:number,srcAlpha:number,dstAlpha:number):void
   frontFace(mode:number):void

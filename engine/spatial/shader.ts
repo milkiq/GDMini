@@ -1,6 +1,7 @@
 // Godot shader code is close to GLSL ES 3.00. Keep the authored expressions,
 // split the entry points and provide the built-ins for each programmable stage.
 import {Vector2,Vector3,Vector4,Color} from '../value.js'
+import {Basis,Transform3D} from './math.js'
 import {skyHeader,skyLighting} from './sky-shader.js'
 import {toneShader} from './tonemap.js'
 declare const GDMINI_SPATIAL_SKY:boolean
@@ -309,8 +310,16 @@ export function shaderSource(source:string):ShaderSource{
     .replace(/\b(instance\s+)?uniform\s+(\w+)\s+(\w+)\s*(\[[^\]]+\])?\s*(?::([^;=]+))?\s*(?:=([^;]+))?;/g,
       (_,instance,type,name,dim='',hints='',expr='')=>{
         const flags=split(hints)
-        if(dim&&(type==='sampler2D'||expr))throw Error('Unsupported shader array declaration '+name)
-        const value=uniformValue(type,expr,flags)
+        let value
+        if(type.startsWith('mat')){
+          const identity=/^(mat[34])\s*\(\s*1(?:\.0*)?f?\s*\)$/.exec(expr.trim())
+          if((type!=='mat3'&&type!=='mat4')||instance||dim||flags.length||(expr&&identity?.[1]!==type))
+            throw Error('Unsupported shader matrix uniform '+type+' '+name+dim+(expr?' = '+expr.trim():''))
+          value=type==='mat3'?new Basis():new Transform3D()
+        }else{
+          if(dim&&(type==='sampler2D'||expr))throw Error('Unsupported shader array declaration '+name)
+          value=uniformValue(type,expr,flags)
+        }
         uniforms.set(name,{name,type,instance:!!instance,hints:flags,value:dim?[]:value})
         return `uniform ${type} ${name}${dim};`
       })
