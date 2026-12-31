@@ -92,6 +92,49 @@ def check_wechat_rejection(root):
     print('PASS WeChat preflight rejects incompatible subpackage script and media')
 
 
+def check_script_constants(root):
+    from source import STOCK, invoke
+    game = root / 'prices'
+    game.mkdir()
+    (game / 'project.godot').write_text((HOME / 'examples/spatial/project.godot').read_text('utf8'), 'utf8')
+    (game / 'main.tscn').write_text('''[gd_scene format=3]
+[ext_resource type="Script" path="res://main.gd" id="1"]
+[node name="Root" type="Node3D"]
+script = ExtResource("1")
+''', 'utf8')
+    (game / 'base.gd').write_text('extends Node2D\nconst PRICE := 17\n', 'utf8')
+    (game / 'item.gd').write_text('extends "res://base.gd"\nconst TINT := Color.RED\n', 'utf8')
+    (game / 'main.gd').write_text('''extends Node3D
+const Item = preload("res://item.gd")
+var probe: Array
+
+func read_value(item):
+    return [item.PRICE, item.TINT.r, item.TINT.g]
+
+func _ready():
+    var item = Item.new()
+    add_child(item)
+    probe = read_value(item)
+    print("price=", probe[0], " red=", probe[1], " green=", probe[2])
+''', 'utf8')
+    log = invoke(STOCK, game, root / 'profile', ['--quit-after', '2'])
+    assert 'price=17 red=1.0 green=0.0' in log, log[-1000:]
+    output = root / 'constants'
+    result = project_build(game, output, 'module', renderer='webgl3d')
+    assert result['status'] == 'built', result['issues']
+    subprocess.run(['node', '--input-type=module', '-e', '''
+        import assert from 'node:assert/strict'
+        import {pathToFileURL} from 'node:url'
+        const {createGame}=await import(pathToFileURL(process.argv[1]))
+        const game=createGame().startGame(),root=game.tree.current_scene,item=root.get_child(0)
+        assert.deepEqual(root.probe,[17,1,0])
+        assert.throws(()=>game.set(item,'PRICE',8),TypeError)
+        assert.equal(game.get(item,'PRICE'),17)
+        assert.throws(()=>game.get(item,'MISSING'),/Unknown property/)
+    ''', output / 'payload/game.mjs'], check=True)
+    print('PASS native and exported dynamic access to inherited and local script constants')
+
+
 def run():
     toolcheck()
     parent = HOME / '.work/spatial'
@@ -113,6 +156,7 @@ def run():
                     assert not any(Path(f).suffix in ('.gd', '.tscn', '.gdshader', '.wasm') for f in files.namelist())
             return result
 
+        check_script_constants(root)
         mod = build('module', 'module')
         assert mod['status'] == 'built', mod['issues']
         assert mod['spatial']['meshes'] == 2 and mod['spatial']['shaders'] == 1
