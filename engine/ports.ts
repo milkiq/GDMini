@@ -156,7 +156,7 @@ export type DrawCommand={transform:Affine;clip?:Bounds;snap?:boolean;z?:number;a
 export type ScriptDiagnostic={code:'NULL_RECEIVER'|'NODE_NOT_FOUND'|'NODE_MOVE_CHILD';script:string;method:string;
   line:number;member:string;detail:string}
 export type SaveStorage={getItem(key:string):string|null;setItem(key:string,value:string):void;
-  removeItem?(key:string):void;keys?():readonly string[]}
+  removeItem?(key:string):void;keys?():readonly string[];isPending?(key:string):boolean}
 export type WindowEvent='focus_entered'|'focus_exited'|'mouse_entered'|'mouse_exited'|'dpi_changed'|
   'size_changed'|'paused'|'resumed'|'orientation_changed'
 export type WindowState={

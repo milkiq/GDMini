@@ -114,3 +114,55 @@ test('Time conversions use UTC epoch days including negative seconds, year zero 
     assert.equal(time.get_date_dict_from_unix_time(t).get('weekday'),date.getUTCDay())
   }
 })
+
+test('a failed save stays readable and the next explicit write survives restart',t=>{
+  const warn=t.mock.method(console,'warn',()=>{})
+  for(const spatial of [true,false]){
+    const data=new Map(),path='user://progress.json'
+    let attempts=0
+    const sdk={getStorageSync:k=>data.get(k)??'',getStorageInfoSync:()=>({keys:[...data.keys()]}),
+      setStorageSync(k,v){
+        if(++attempts===1)throw Error('temporary quota')
+        data.set(k,v)
+      }}
+    const launch=()=>new UserFiles(saveStorage(sdk,spatial),'game',{},[],spatial)
+    const fs=launch()
+    function save(value){
+      const f=fs.open(path,2)
+      f.store_string(value)
+      f.close()
+      return f.get_error()
+    }
+    assert.equal(save('level 1'),13)
+    assert.equal(fs.get_file_as_string(path),'level 1')
+    assert.deepEqual(fs.list('user://',false),['progress.json'])
+    assert.equal(launch().file_exists(path),false)
+    assert.equal(save('level 2'),0)
+    assert.equal(attempts,2)
+    assert.equal(launch().get_file_as_string(path),'level 2')
+  }
+  assert.equal(warn.mock.callCount(),2)
+})
+
+test('read protection, quota errors and failed removals keep their session view',t=>{
+  const warn=t.mock.method(console,'warn',()=>{})
+  let blocked=true,writes=0
+  const sdk={getStorageSync:()=>{if(blocked)throw Error('denied');return '1:old'},
+    getStorageInfoSync:()=>({keys:['a','b']}),setStorageSync(){writes++;throw Error('quota')}}
+  const denied=saveStorage(sdk)
+  assert.equal(denied.getItem('a'),null)
+  blocked=false
+  denied.setItem('a','scratch')
+  assert.equal(denied.getItem('a'),'scratch')
+  assert.equal(writes,0)
+  const storage=saveStorage(sdk)
+  storage.setItem('a','first')
+  storage.setItem('a','last')
+  assert.equal(storage.getItem('a'),'last')
+  assert.equal(storage.getItem('b'),'old')
+  storage.removeItem('a')
+  assert.equal(storage.getItem('a'),null)
+  assert.deepEqual(storage.keys(),['b'])
+  assert.equal(writes,3)
+  assert.equal(warn.mock.callCount(),2)
+})

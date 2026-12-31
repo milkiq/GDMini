@@ -76,8 +76,8 @@ export class FileAccess extends FileBase {
   #error=0
   #dirty:boolean
   readonly #wrap?:DictionaryFactory
-  #commit?: (value:string)=>void
-  constructor(content:DataFile|string|Uint8Array='',commit?:(value:string)=>void,
+  #commit?: (value:string)=>unknown
+  constructor(content:DataFile|string|Uint8Array='',commit?:(value:string)=>unknown,
               private readonly path='',private readonly mode=commit?2:1,wrap?:DictionaryFactory,
               private readonly compressed=-1){
     super()
@@ -228,7 +228,7 @@ export class FileAccess extends FileBase {
   flush(){
     if(this.compressed>=0)return
     if(!this.#closed&&this.#commit&&this.#dirty){
-      this.#commit(encodeRecord(this.#data.subarray(0,this.#length)))
+      if(this.#commit(encodeRecord(this.#data.subarray(0,this.#length)))===false)this.#error=13
       this.#dirty=false
     }
   }
@@ -236,8 +236,7 @@ export class FileAccess extends FileBase {
     if(this.#closed)return
     if((typeof GDMINI_COMPRESSED_FILE==='undefined'||GDMINI_COMPRESSED_FILE)&&this.compressed>=0&&this.#commit){
       const data=saveCompressed(this.#data.subarray(0,this.#length),this.compressed)
-      if(data)this.#commit(encodeRecord(data))
-      else this.#error=13
+      if(!data||this.#commit(encodeRecord(data))===false)this.#error=13
     }else this.flush()
     this.#closed=true
     this.#commit=undefined
@@ -350,6 +349,7 @@ export class UserFiles {
     }else{
       this.#storage.setItem(this.#prefix+key,value)
       this.#known.add(key)
+      return !this.#storage.isPending?.(this.#prefix+key)
     }
   }
   #writer(key:string){
