@@ -86,6 +86,42 @@ for(let i=0;i<surface[2].length;i+=4){
   near(surface[2][i],1)
   near(surface[2][i+3],1)
 }
+{
+  const {CanvasRenderer}=await import('../dist/spatial/canvas-render.js')
+  const {Paint}=await import('../dist/spatial/paint.js')
+  const {Rect2}=await import('../dist/value.js')
+  const panels=[],gl={enable(){},disable(){},blendFuncSeparate(){}}
+  game.project.lineage.Node2D=['CanvasItem']
+  const node=make('Node2D'),style=make('StyleBoxFlat')
+  game.host.surface=(width,height)=>{
+    const fills=[],corners=[]
+    const ctx={beginPath(){},moveTo(x,y){corners.push(x-y)},lineTo(){},quadraticCurveTo(){},closePath(){},
+      fill(){fills.push([this.fillStyle,this.shadowBlur??0])}}
+    panels.push({fills,corners})
+    return {width,height,getContext:()=>ctx}
+  }
+  node._draw=()=>{
+    style.bg_color=new Color(1,0,0)
+    style.shadow_size=2
+    style.set_corner_radius_all(5)
+    game.call(node,'draw_style_box',style,new Rect2(new Vector2(),new Vector2(40,40)))
+    style.bg_color=new Color(0,1,0)
+    style.shadow_size=0
+    style.set_corner_radius_all(0)
+    style.set_border_width_all(2)
+    style.border_color=new Color(0,0,1)
+    game.call(node,'draw_style_box',style,new Rect2(new Vector2(40,0),new Vector2(40,40)))
+  }
+  const renderer=new CanvasRenderer({gl,draw(){}},new Paint())
+  const items=[{node,color:new Color(1,1,1),matrix:[1,0,0,1,0,0]}]
+  renderer.render({},items)
+  renderer.render({},items)
+  assert.deepEqual(panels,[
+    {fills:[['rgba(255,0,0,1)',2]],corners:[5]},
+    {fills:[['rgba(0,0,255,1)',0],['rgba(0,255,0,1)',0]],corners:[0,0]}
+  ])
+  delete game.host.surface
+}
 const brush=make('StandardMaterial3D')
 tool.set_material(brush)
 const result=tool.commit()
