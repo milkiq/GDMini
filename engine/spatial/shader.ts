@@ -166,7 +166,7 @@ export function fragmentSource(source:ShaderSource,depth:boolean,packed:boolean)
 }
 // The light() hook sees the same per-light values as the built-in material.
 // Colors already include PI. Keep shadow loss local to its owning light.
-function lighting(modes:Set<string>,custom:boolean){
+function lighting(modes:Set<string>,light?:string){
   if(modes.has('unshaded'))return 'vec3 _gdColorOut=ALBEDO+EMISSION;'
   const diffuse=modes.has('diffuse_lambert_wrap')?
     'max(0.0,(ndotl+ROUGHNESS)/((1.0+ROUGHNESS)*(1.0+ROUGHNESS)))':
@@ -221,7 +221,7 @@ function lighting(modes:Set<string>,custom:boolean){
         ATTENUATION*=1.0-pow(rim,params.y);
       }
     }
-    ${custom?'light();':standard}
+    ${light?light+'();':standard}
   }
   vec3 ambient=${modes.has('ambient_light_disabled')?'vec3(0.0)':'_gdAmbient*AO'};
   float direct=mix(1.0,AO,AO_LIGHT_AFFECT);
@@ -246,6 +246,7 @@ function uniformValue(type:string,expr:string,hints:string[]){
 const split=(s:string)=>s.split(',').map(x=>x.trim()).filter(Boolean)
 function functions(code:string){
   const fns:{name:string,body:string}[]=[]
+  const entries:Record<string,string>=Object.create(null)
   const start=/\b(?:void|bool|int|uint|float|[iub]?vec[234]|mat[234])\s+(\w+)\s*\([^;{}]*\)\s*\{/g
   let m,decl='',last=0
   while((m=start.exec(code))){
@@ -255,7 +256,18 @@ function functions(code:string){
       if(code[i]==='}')level--
     }
     if(level)throw Error('Missing } in '+m[1])
-    fns.push({name:m[1],body:code.slice(m.index,i)})
+    const name=m[1]
+    let body=code.slice(m.index,i)
+    // Moving declarations above functions can put a later varying in the
+    // same GLSL namespace as a stage entry. Only rename the function header
+    // and our generated call, never reads or writes of the user's variable.
+    if(name==='vertex'||name==='fragment'||name==='light'){
+      let id='_gd_'+name
+      for(let n=1;code.includes(id);n++)id='_gd_'+name+n
+      entries[name]=id
+      body=body.replace(name,id)
+    }
+    fns.push({name,body})
     decl+=code.slice(last,m.index)
     last=start.lastIndex=i
   }
@@ -274,8 +286,7 @@ function functions(code:string){
     }while(names.size!==before)
     return fns.filter(f=>names.has(f.name)).map(f=>f.body).join('\n')
   }
-  return {decl:decl+code.slice(last),vertex:stage('vertex'),fragment:stage('fragment','light'),
-    light:fns.some(f=>f.name==='light'),hasFragment:fns.some(f=>f.name==='fragment')}
+  return {decl:decl+code.slice(last),vertex:stage('vertex'),fragment:stage('fragment','light'),entries}
 }
 const cached=new Map<string,ShaderSource>()
 // Godot permits several ES reserved words as identifiers. Keep the external
@@ -304,7 +315,8 @@ export function shaderSource(source:string):ShaderSource{
         return `uniform ${type} ${name}${dim};`
       })
     .replace(/\bconst\s+(\w+)(\s+\w+\s*\[\s*\d+\s*\]\s*=\s*)\{([^{}]+)\}\s*;/g,'const $1$2$1[]($3);')
-  const {decl,vertex,fragment,light,hasFragment}=functions(code)
+  const {decl,vertex,fragment,entries}=functions(code)
+  const fragmentCall=entries.fragment?entries.fragment+'();':''
   const declarations=(vert:boolean)=>decl.replace(/\bvarying\s+(?:(flat|smooth)\s+)?(\w+)\s+(\w+)\s*;/g,
     (_,style,type,name)=>{
       const varying=new RegExp('\\b'+name+'\\b').test(vertex)
@@ -333,7 +345,7 @@ void main(){
   COLOR=_gdColor*_gdTint*(_gdInstanced?_gdColorMul:vec4(1.0));
   ${world?`VERTEX=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;NORMAL=MODEL_NORMAL_MATRIX*NORMAL;
     TANGENT=mat3(MODEL_MATRIX)*TANGENT;BINORMAL=mat3(MODEL_MATRIX)*BINORMAL;`:''}
-  ${vertex?'vertex();':''}
+  ${entries.vertex?entries.vertex+'();':''}
   ${canvas?
     `_gdEye=(${skip?'':'MODEL_MATRIX*'}vec4(VERTEX,0.0,1.0)).xyz;
      _gdN=NORMAL;`:
@@ -362,7 +374,7 @@ void main(){
   ${canvas?
     `vec2 _gdSampleUV=_gdUVClip.x<=_gdUVClip.z?clamp(UV,_gdUVClip.xy,_gdUVClip.zw):UV;
      COLOR*=texture(TEXTURE,_gdSampleUV);
-     ${hasFragment?'fragment();':''}
+     ${fragmentCall}
      _gdResult=COLOR;`:
     `ALBEDO=vec3(1.0);ALPHA=1.0;EMISSION=vec3(0.0);METALLIC=0.0;ROUGHNESS=1.0;SPECULAR=0.5;
      LIGHT_VERTEX=VERTEX;VIEW=PROJECTION_MATRIX[3].w==1.0?vec3(0.0,0.0,1.0):normalize(-VERTEX);
@@ -371,7 +383,7 @@ void main(){
      RIM=0.0;RIM_TINT=0.0;BACKLIGHT=vec3(0.0);CLEARCOAT=0.0;CLEARCOAT_ROUGHNESS=.5;
      FOG=vec4(0.0);
      DIFFUSE_LIGHT=vec3(0.0);SPECULAR_LIGHT=vec3(0.0);
-     ${hasFragment?'fragment();':''}
+     ${fragmentCall}
      ${cutout?`
        if(ALPHA<ALPHA_SCISSOR_THRESHOLD)discard;
        if(ALPHA_HASH_SCALE>0.0){
@@ -391,7 +403,7 @@ void main(){
        vec3 mapped=mapXY.x*TANGENT+mapXY.y*BINORMAL+sqrt(max(0.0,1.0-dot(mapXY,mapXY)))*NORMAL;
        NORMAL=normalize(mix(NORMAL,mapped,NORMAL_MAP_DEPTH));`:''}
      vec3 _gdScatter=vec3(0.0);
-     ${lighting(modes,light)}
+     ${lighting(modes,entries.light)}
      ${modes.has('fog_disabled')?'':'_gdColorOut=_gdAtmosphere(_gdColorOut,VERTEX,_gdScatter);'}
      _gdColorOut=mix(_gdColorOut,FOG.rgb,FOG.a);
      _gdResult=vec4(_gdSRGB(${tone?'_gdTonemap(_gdColorOut*_gdExposure)':'_gdColorOut*_gdExposure'}),ALPHA*_gdOpacity);
