@@ -1,6 +1,6 @@
 # 从源码构建与测试
 
-在 Windows x64 上使用 Node.js 24 和 Python 3.12，从 GDMini 仓库根目录运行命令。只使用已打包插件时，参见[首次导出](../README.md#第一次导出)。
+Windows x64 使用 Node.js 24 和 Python 3.12，从 GDMini 仓库根目录运行命令。macOS 用户请参阅 [Apple Silicon CLI](#在-apple-silicon-上从源码使用-cli)。只使用已打包插件时，参见[首次导出](../README.md#第一次导出)。
 
 ## 构建插件
 
@@ -32,3 +32,21 @@ npm run build:plugin:full
 | 2D 导出变体、绘制与存档 | `npm run test:export2d` |
 
 使用本机 Chrome 做宿主测试前，运行 `npm ci --prefix compat --ignore-scripts`。运行 `npm run test:package-delivery -- --chrome` 可验证微信分包。构建完整插件后，运行 `npm run test:smoke` 可检查四个 2D 宿主和 3D WebGL 2 示例。更多环境要求及原生对照见[兼容性测试](../compat/README.md)。
+
+## 在 Apple Silicon 上从源码使用 CLI
+
+使用原生 arm64 Python、Node.js 和官方 Godot 4.8-stable。工具链会选择 [macOS arm64 清单](../build/toolchain.macos-arm64.json)。Windows x64 仍使用 [Windows 清单](../build/toolchain.json)。当前 macOS 支持范围为源码和命令行导出，发布页的 Windows 插件包不能用作 macOS Recorder。
+
+```sh
+npm ci
+npm run build
+export GDMINI_GODOT="/Applications/Godot.app"
+python3 -B build/setup_tools.py godot
+export GDMINI_RECORDER="/path/to/recorder-directory"
+python3 -B build/cli.py examples/spatial --target module --renderer webgl3d --out .work/demo-module
+python3 -B tests/spatial_export.py
+```
+
+将示例中的路径换成本机的应用和 Recorder 目录。也可用 `--godot-exe` 和 `--recorder` 指定程序，支持 `.app`、`Contents/MacOS/Godot` 和 `godot.macos.template_debug.arm64`。设置工具会核对编辑器摘要，调用已安装的应用生成并校验 `extension_api.json`。默认缓存为 `.local`，可通过 `GDMINI_TOOLS` 指向独立目录。运行微信图片测试还需 Pillow 与 fontTools。
+
+自行编译需要 Xcode、macOS SDK、SCons 和清单指定的 zstandard。运行 `python3 -B build/setup_tools.py recorder --install-deps`，默认下载并校验锁定的源码包，或用 `--src` 指定对应的 Git 检出。使用默认安装位置时不要设置 `GDMINI_RECORDER`。工具链不同可能导致二进制摘要不同，构建命令会保留候选文件并停止安装。核对源码、构建参数和兼容性后，可在独立的 SDK 副本中用 `--force --update-pin` 更新该平台的清单。导出时仍会检查编辑器、Recorder、API 摘要、版本和脚本协议。
