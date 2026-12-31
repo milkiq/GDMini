@@ -2,6 +2,8 @@
 
 GDMini 是 Godot 4.8 的 2D 和 3D 导出插件，支持**微信小游戏、抖音小游戏、TapTap 小游戏和 Web**。你可以在编辑器里预检包体、按资源依赖分包。游戏逻辑以 JavaScript 运行，无需加载 Godot Wasm 引擎。
 
+[更新日志](CHANGELOG.md) · [正式发布页](https://github.com/milkiq/GDMini/releases/latest) · [Apple Silicon 源码构建](docs/build.md#在-apple-silicon-上从源码使用-cli)
+
 ## 第一次导出
 
 准备 Windows x64、官方 [Godot 4.8-stable](https://godotengine.org/download/archive/4.8-stable/)、Python 3.10+ 和 Node.js 18+。导入会执行工程代码，请只构建可信工程。
