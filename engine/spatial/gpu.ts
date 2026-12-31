@@ -81,7 +81,7 @@ export interface Draw {
 type ChannelStream={slot:0|1|2,buffer:Handle,data:Float32Array}
 type Buffers={vao:Handle,list:Handle[],vertices:number,indices:number,frame:number,
   streams?:ChannelStream[],revision?:number}
-type Sample={texture:Handle,frame:number}
+type Sample={texture:Handle,frame:number,revision?:number}
 type Uniforms=Record<string,Handle>
 type Program={p:Handle,uniforms:Uniforms,lengths:Record<string,number>,frame?:Frame,lights?:number[]}
 // A linked program can be reused by materials with differently sized arrays.
@@ -249,9 +249,16 @@ export class Device {
     const map=this.samples[+srgb],id=image??(hints.includes('hint_default_black')?'black':'white')
     let item=map.get(id)
     if(item){
-      item.frame=this.frame;gl.bindTexture(gl.TEXTURE_2D,item.texture);return
+      item.frame=this.frame
+      gl.bindTexture(gl.TEXTURE_2D,item.texture)
+      if(image?.rgba8&&item.revision!==image.revision){
+        gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,image.width,image.height,gl.RGBA,gl.UNSIGNED_BYTE,image.rgba8)
+        gl.generateMipmap(gl.TEXTURE_2D)
+        item.revision=image.revision
+      }
+      return
     }
-    item={texture:must(gl.createTexture()),frame:this.frame}
+    item={texture:must(gl.createTexture()),frame:this.frame,revision:image?.revision}
     map.set(id,item);gl.bindTexture(gl.TEXTURE_2D,item.texture)
     if((typeof GDMINI_SPATIAL_HDR==='undefined'||GDMINI_SPATIAL_HDR)&&tex instanceof HDRTexture){
       uploadHDR(gl,tex,image?.rgba8)

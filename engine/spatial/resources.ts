@@ -401,6 +401,11 @@ export class BitmapImage extends DataObject {
     return (this.$pixels??=this.$canvas?.getContext('2d').getImageData(0,0,this.$width,this.$height)??
       {data:new Uint8ClampedArray(this.$width*this.$height*4)}).data
   }
+  $copyRGBA8(bytes=new Uint8Array(this.$width*this.$height*4)){
+    if(this.get_format()!==5)this.convert(5)
+    bytes.set(this.$data())
+    return bytes
+  }
   pixels(){
     if(this.$dirty&&this.$canvas)this.$canvas.getContext('2d').putImageData(this.$pixels,0,0)
     this.$dirty=false
@@ -451,9 +456,24 @@ export class Texture extends DataObject {
     return image.init(this.width,this.height,this.source())
   }
   static fromImage(image:BitmapImage){
-    const out=new Texture(image.$world,'ImageTexture')
-    out.width=image.get_width();out.height=image.get_height();out.$image=image.pixels()
-    return out
+    return new ImageTexture(image)
+  }
+}
+
+// A texture owns its pixels independently of the mutable Image and of other
+// textures made from that Image. Only an explicit update changes the snapshot.
+class ImageTexture extends Texture {
+  constructor(image:BitmapImage){
+    super(image.$world,'ImageTexture')
+    this.width=image.get_width();this.height=image.get_height()
+    this.$image={width:this.width,height:this.height,rgba8:image.$copyRGBA8(),revision:0}
+  }
+  update(image:BitmapImage){
+    if(this.width!==image.get_width()||this.height!==image.get_height())
+      throw RangeError('ImageTexture.update requires the original image size')
+    if(image.get_format()!==5)throw TypeError('ImageTexture.update requires RGBA8')
+    image.$copyRGBA8(this.$image.rgba8)
+    this.$image.revision++
   }
 }
 export class BitMap extends DataObject {
