@@ -56,6 +56,95 @@ for(const [name,props,count,triangles] of [
   arrays[12].length=0
   assert.equal(arrayMesh.surface_get_array_index_len(0),triangles*3)
 }
+{
+  const {CanvasRenderer}=await import('../dist/spatial/canvas-render.js')
+  const {Device}=await import('../dist/spatial/gpu.js')
+  const {CanvasNode}=await import('../dist/spatial/canvas.js')
+  const node=new CanvasNode(game,'Node2D'),red=new Color(1,0,0,.5),blue=new Color(0,0,1,.25)
+  const item={node,color:new Color(1,1,1),matrix:[1,0,0,1,0,0]}
+  const frame={width:320,height:240,viewport:[0,0,320,240],time:0}
+  const line=(x,c)=>game.call(node,'draw_line',new Vector2(x,0),new Vector2(x+10,0),c,2)
+  const live=new Set(),uploads=[],draws=[],models=[],reserve=[]
+  let vaos=0,buffers=0
+  const allocate=()=>{const handle={};live.add(handle);return handle}
+  const release=handle=>assert.ok(live.delete(handle))
+  const gl=new Proxy({
+    ACTIVE_UNIFORMS:1,ARRAY_BUFFER:2,ELEMENT_ARRAY_BUFFER:3,getParameter:()=>16,
+    getProgramParameter:(_,key)=>key===1?1:true,
+    getActiveUniform:()=>({name:'_gdModel',size:1}),getUniformLocation:()=>({}),
+    uniformMatrix4fv:(_,transpose,m)=>models.push(m[12]),
+    createVertexArray(){vaos++;return allocate()},createBuffer(){buffers++;return allocate()},
+    deleteBuffer:release,deleteVertexArray:release,
+    bufferData:(_,bytes)=>reserve.push(bytes),
+    bufferSubData(target,offset,data){
+      assert.equal(offset,0)
+      assert.ok(target===2?data instanceof Float32Array:data instanceof Uint32Array)
+      uploads.push(data.slice())
+    },
+    drawElements:(_,n)=>draws.push(n)
+  },{get:(obj,key)=>obj[key]??(()=>({}))})
+  const device=new Device(gl),canvas=new CanvasRenderer(device)
+  const render=(redraw=true)=>{
+    if(redraw)node.queue_redraw()
+    device.begin()
+    canvas.render(frame,[item])
+    device.finish()
+  }
+  let start=0,size=10
+  node._draw=()=>{for(let i=0;i<size;i++)line(start,i%2?blue:red)}
+  for(;start<5;start++){
+    render()
+    assert.equal(device.triangles,20)
+    assert.equal(uploads.at(-2)[0],start)
+  }
+  assert.deepEqual([vaos,buffers,reserve.length],[1,2,2])
+  assert.deepEqual(draws,[60,60,60,60,60])
+  assert.equal(uploads.reduce((n,v)=>n+v.byteLength,0),6000)
+  assert.deepEqual([...uploads[0].slice(2,6)],[1,0,0,.5])
+  assert.deepEqual([...uploads[0].slice(26,30)],[0,0,1,.25])
+  assert.deepEqual([...uploads[1].slice(0,12)],[0,1,2,1,2,3,4,5,6,5,6,7])
+  item.matrix[4]=10
+  render(false)
+  assert.equal(models.at(-1),10)
+  assert.equal(uploads.length,10)
+  size=40;render()
+  size=2;render()
+  assert.deepEqual(draws.slice(-2),[240,12])
+  assert.deepEqual([vaos,buffers,reserve.length],[1,2,4])
+  assert.equal(uploads.at(-2).length,48)
+  const tex=make('ImageTexture',{width:1,height:1})
+  node._draw=()=>{
+    line(0,red);line(0,blue)
+    game.call(node,'draw_texture_rect',tex,{position:new Vector2(),size:new Vector2(1,1)},false)
+    line(0,red);line(0,blue)
+    game.call(node,'draw_set_transform',new Vector2(5,0))
+    game.call(node,'draw_circle',new Vector2(),10,blue)
+  }
+  render()
+  assert.deepEqual(draws.slice(-4),[12,6,12,114])
+  assert.deepEqual(models.slice(-4),[10,10,10,15])
+  node._draw=()=>{line(0,red);line(0,blue)}
+  item.clip=[1,1,10,10]
+  render()
+  assert.equal(device.draws,2)
+  delete item.clip
+  node.material={shader:{code:'shader_type canvas_item; void fragment(){ COLOR.r=0.0; }'}}
+  render()
+  assert.equal(device.draws,2)
+  node.material=null
+  node._draw=()=>{for(let i=0;i<4097;i++)line(i,red)}
+  render()
+  assert.deepEqual(draws.slice(-2),[4096*6,6])
+  device.finish(true)
+  assert.equal(live.size,0)
+  const restored=new Device(gl)
+  new CanvasRenderer(restored).render(frame,[item])
+  assert.equal(restored.triangles,4097*2)
+  restored.finish(true)
+  assert.equal(live.size,0)
+  console.log('PASS spatial canvas batch order, uploads, state boundaries and context replacement')
+}
+
 const cap=make('CapsuleMesh')
 cap.set_radius(2)
 near(cap.height,4)

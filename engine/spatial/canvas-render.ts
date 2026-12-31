@@ -2,6 +2,7 @@ import {Rect2,Vector2,Color} from '../value.js'
 import {compose,local,identity,type Bounds} from '../affine.js'
 import type {Affine} from '../ports.js'
 import {childrenOf} from '../tree.js'
+import {CanvasBatch} from './canvas-batch.js'
 import {CanvasNode,type DrawOp} from './canvas.js'
 import {Texture,Style,type Mesh,type Surface} from './resources.js'
 import type {MultiMesh} from './multi-mesh.js'
@@ -55,12 +56,38 @@ function circle(at:Vector2,r:number,start:number,end:number,count:number){
   })
 }
 
+// Upper bound before tessellation. Oversized commands use the ordinary path.
+function batchSize({name,args}:DrawOp){
+  switch(name){
+    case 'draw_circle':return 160
+    case 'draw_arc':return 4*args[4]
+    case 'draw_line':return 4
+    case 'draw_multiline':case 'draw_polyline':return 4*args[0].length
+    default:return 0
+  }
+}
+
 export class CanvasRenderer {
+  private batches=new WeakMap<CanvasNode,CanvasBatch[]>()
   private shapes=new WeakMap<DrawOp|Vector2[],Surface>()
   constructor(readonly device:Device,readonly paint:Paint){}
   private shape(key:DrawOp|Vector2[],fn:()=>Surface){
     if(!this.shapes.has(key))this.shapes.set(key,fn())
     return this.shapes.get(key)!
+  }
+  private geometry(op:DrawOp){
+    const [a,b,c,d,e,f,g]=op.args
+    switch(op.name){
+      case 'draw_circle':{
+        const pts=()=>circle(a,b,0,Math.PI*2,41)
+        return {surface:this.shape(op,()=>d===false?lines(pts(),Math.max(1,e??1),true):polygon(pts().slice(0,-1))),ink:c}
+      }
+      case 'draw_arc':return {surface:this.shape(op,()=>lines(circle(a,b,c,d,e),Math.max(1,g??1),true)),ink:f}
+      case 'draw_line':return {surface:this.shape(op,()=>lines([a,b],Math.max(1,d??1),true)),ink:c}
+      case 'draw_multiline':case 'draw_polyline':
+        return {surface:this.shape(op,()=>lines(a,Math.max(1,c??1),op.name==='draw_polyline')),ink:b}
+      default:throw Error('Unsupported spatial draw command '+op.name)
+    }
   }
   render(frame:Frame,items:CanvasItem[]){
     const gl=this.device.gl
@@ -77,7 +104,7 @@ export class CanvasRenderer {
     }
     gl.disable(gl.SCISSOR_TEST)
   }
-  private item(frame:Frame,{node:n,color,matrix}:CanvasItem){
+  private item(frame:Frame,{node:n,color,matrix,clip:scissor}:CanvasItem){
     n.$redraw()
     const style=n.material,shader=style?.shader?.code?shaderSource(style.shader.code):basic
     const gl=this.device.gl
@@ -186,8 +213,33 @@ export class CanvasRenderer {
         for(const child of childrenOf(n))if(child instanceof SpatialWindow&&child.$target)rect(full,child.get_texture())
         break
     }
-    for(const op of n.$ops){
-      const [a,b,c,d,e,f,g]=op.args
+    let batches=this.batches.get(n),run=0
+    for(let i=0;i<n.$ops.length;){
+      const op=n.$ops[i]
+      if(shader===basic&&!scissor){
+        let end=i,budget=16384
+        while(end<n.$ops.length){
+          const size=batchSize(n.$ops[end])
+          if(!(size>0&&size<=budget))break
+          budget-=size
+          end++
+        }
+        if(end>i){
+          if(!batches)this.batches.set(n,batches=[])
+          const batch=batches[run++]??=new CanvasBatch()
+          if(batch.begin(op,end-i)){
+            for(let j=i;j<end;j++){
+              const {surface,ink}=this.geometry(n.$ops[j])
+              batch.append(surface,ink??white)
+            }
+          }
+          if(batch.count)this.device.draw(frame,{surface:batch,shader,model:matrix2(transform),tint:color,filter})
+          i=end
+          continue
+        }
+      }
+      i++
+      const [a,b,c,d,,f]=op.args
       switch(op.name){
         case 'draw_set_transform':transform=compose(matrix,local(a,b??0,c??one));break
         case 'draw_set_transform_matrix':transform=compose(matrix,a.affine);break
@@ -197,17 +249,12 @@ export class CanvasRenderer {
         case 'draw_style_box':panel(a,b);break
         case 'draw_rect':rect(a,null,b);break
         case 'draw_colored_polygon':draw(this.shape(op,()=>polygon(a,c)),d,b);break
-        case 'draw_circle':{
-          const pts=()=>circle(a,b,0,Math.PI*2,41)
-          draw(this.shape(op,()=>d===false?lines(pts(),Math.max(1,e??1),true):polygon(pts().slice(0,-1))),null,c)
-          break
+        default:{
+          const {surface,ink}=this.geometry(op)
+          draw(surface,null,ink)
         }
-        case 'draw_arc':draw(this.shape(op,()=>lines(circle(a,b,c,d,e),Math.max(1,g??1),true)),null,f);break
-        case 'draw_line':draw(this.shape(op,()=>lines([a,b],Math.max(1,d??1),true)),null,c);break
-        case 'draw_multiline':case 'draw_polyline':
-          draw(this.shape(op,()=>lines(a,Math.max(1,c??1),op.name==='draw_polyline')),null,b);break
-        default:throw Error('Unsupported spatial draw command '+op.name)
       }
     }
+    if(batches)batches.length=run
   }
 }

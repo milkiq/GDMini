@@ -5,6 +5,7 @@ import {parts} from './values.js'
 import {fragmentSource,shaderIdentifier,type ShaderSource} from './shader.js'
 import {Texture,type Surface} from './resources.js'
 import type {MultiMesh} from './multi-mesh.js'
+import {CanvasBatch} from './canvas-batch.js'
 import {InstanceDevice} from './instance-gpu.js'
 import {SkinDevice} from './skin-gpu.js'
 import type {Palette} from './skeleton.js'
@@ -61,7 +62,7 @@ export interface Frame {
   shadow?:{depth:Handle,matrix:Float32Array,bias:number[],packed:boolean}
 }
 export interface Draw {
-  surface:Surface
+  surface:Surface|CanvasBatch
   shader:ShaderSource
   model:Float32Array
   instance?:Record<string,any>
@@ -79,7 +80,7 @@ export interface Draw {
   path?:string
 }
 type ChannelStream={slot:0|1|2,buffer:Handle,data:Float32Array}
-type Buffers={vao:Handle,list:Handle[],vertices:number,indices:number,frame:number,
+type Buffers={vao:Handle,list:Handle[],vertices:number,indices:number,frame:number,vertexBytes?:number,indexBytes?:number,
   streams?:ChannelStream[],revision?:number}
 type Sample={texture:Handle,frame:number}
 type Uniforms=Record<string,Handle>
@@ -132,7 +133,7 @@ export class Device {
   private bound?:Program
   private colorPrograms=[new Map<ShaderSource,Program>(),new Map<ShaderSource,Program>()]
   private depthPrograms=[new Map<ShaderSource,Program>(),new Map<ShaderSource,Program>()]
-  private meshes=new Map<Surface,Buffers>()
+  private meshes=new Map<Surface|CanvasBatch,Buffers>()
   private readonly instances?:InstanceDevice
   private samples=[new Map<any,Sample>(),new Map<any,Sample>()]
   private readonly samplers=new Map<string,Handle>()
@@ -178,7 +179,51 @@ export class Device {
       this.bound=undefined
     }
   }
-  private buffers(surface:Surface){
+  private batchBuffers(batch:CanvasBatch){
+    const gl=this.gl
+    let entry=this.meshes.get(batch)
+    if(!entry){
+      const vao=must(gl.createVertexArray()),list:Handle[]=[]
+      try{
+        list.push(must(gl.createBuffer()))
+        list.push(must(gl.createBuffer()))
+        gl.bindVertexArray(vao)
+        gl.bindBuffer(gl.ARRAY_BUFFER,list[0])
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,list[1])
+        gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,24,0)
+        gl.enableVertexAttribArray(4);gl.vertexAttribPointer(4,4,gl.FLOAT,false,24,8)
+      }catch(error){
+        gl.deleteVertexArray(vao)
+        for(const buffer of list)gl.deleteBuffer(buffer)
+        throw error
+      }
+      entry={list,vao,vertices:0,indices:0,frame:this.frame}
+      this.meshes.set(batch,entry)
+    }else{
+      gl.bindVertexArray(entry.vao)
+      entry.frame=this.frame
+    }
+    if(entry.revision!==batch.revision){
+      const vertices=batch.vertices,indices=batch[12]
+      gl.bindBuffer(gl.ARRAY_BUFFER,entry.list[0])
+      if(vertices.buffer.byteLength>(entry.vertexBytes??0)){
+        gl.bufferData(gl.ARRAY_BUFFER,vertices.buffer.byteLength,gl.DYNAMIC_DRAW)
+        entry.vertexBytes=vertices.buffer.byteLength
+      }
+      if(indices.buffer.byteLength>(entry.indexBytes??0)){
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices.buffer.byteLength,gl.DYNAMIC_DRAW)
+        entry.indexBytes=indices.buffer.byteLength
+      }
+      gl.bufferSubData(gl.ARRAY_BUFFER,0,vertices)
+      gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER,0,indices)
+      entry.vertices=vertices.length/6
+      entry.indices=indices.length
+      entry.revision=batch.revision
+    }
+    return entry
+  }
+  private buffers(surface:Surface|CanvasBatch){
+    if(surface instanceof CanvasBatch)return this.batchBuffers(surface)
     const gl=this.gl
     let entry=this.meshes.get(surface)
     if(!entry){

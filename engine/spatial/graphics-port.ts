@@ -37,6 +37,7 @@ export interface GL extends WebGL2Surface<unknown>,Readonly<Record<MoreConstants
                 format:number,type:number,pixels:Float32Array):void
   getActiveUniform(program:Handle,index:number):{name:string,size:number}|null
   bufferData(target:number,bytes:number|Uint32Array|Float32Array,usage:number):void
+  bufferSubData(target:number,offset:number,data:Float32Array|Uint32Array):void
   pixelStorei(key:number,value:number|boolean):void
   disableVertexAttribArray(i:number):void
   vertexAttrib4f(i:number,x:number,y:number,z:number,w:number):void
