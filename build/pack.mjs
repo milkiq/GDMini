@@ -21,6 +21,8 @@ if(spatial){
     'transform_2d','scene_bindings','gui_router'].map(id=>({id}))
   if(usesActions)plan.features.push({id:'actions'},{id:'event_actions'})
   if(plan.package_manifest)plan.features.push({id:'packages'})
+  if(Object.values(plan.package_manifest?.assets??{}).some(asset=>asset.encoding==='zlib'))
+    plan.features.push({id:'mesh_zlib'})
   if(plan.lineage?.HTTPRequest||plan.lineage?.HTTPClient)plan.features.push({id:'http'})
   if(plan.lineage?.WebSocketPeer)plan.features.push({id:'websocket'})
   if(plan.lineage?.WebSocketMultiplayerPeer)plan.features.push({id:'websocket_multiplayer'})
@@ -46,7 +48,8 @@ if(spatial){
 }
 const hasPhysics=plan.features.some(f=>['physics','areas','picking'].includes(f.id))
 const notices=['Godot-MIT.txt']
-const usesCompression=plan.features.some(f=>['compression','compressed_file','zip_reader','zip_packer'].includes(f.id))
+const compressedTables=plan.features.some(f=>f.id==='mesh_zlib')
+const usesCompression=compressedTables||plan.features.some(f=>['compression','compressed_file','zip_reader','zip_packer'].includes(f.id))
 if(usesCompression)notices.push('build/Pako-MIT-Zlib.txt')
 if(plan.features.some(f=>['compression','compressed_file'].includes(f.id)))notices.push('build/FastLZ-MIT.txt')
 if(plan.features.some(f=>f.id==='noise'))notices.push('build/FastNoiseLite-MIT.txt')
@@ -84,6 +87,7 @@ const spatialEntry=[
   'const createGame=(host={})=>new SpatialGame(data,{classes,bind},host)',
   ...(target==='module'?[
     'export {createGame,data,SpatialGame}',
+    ...(compressedTables?['export {decodePackageTable} from "./hosts/packages.mjs"']:[]),
     ...(plan.package_manifest?['export {PackageManager} from "./dist/packages.js"',
       'export const packageManifest=data.package_manifest']:[]),
       'export {Vector2,Vector3,Vector4,Quaternion,Color} from "./dist/value.js"',

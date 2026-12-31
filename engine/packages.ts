@@ -37,6 +37,7 @@ export function decodePackageValue(table:unknown,index:number):unknown{
 
 export type PackageAsset={
   path:string;kind:'image'|'audio'|'data'|'font';bytes:number;crc32:number
+  encoding?:'zlib';plainBytes?:number;plainCrc32?:number
 }
 type PackageGroup={assets:readonly string[],dependencies?:readonly string[],mounts?:readonly string[]}
 export type PackageManifest={
@@ -125,6 +126,11 @@ export class PackageManager {
            !Number.isSafeInteger(asset.bytes)||asset.bytes<0||!Number.isInteger(asset.crc32)||
            asset.crc32<0||asset.crc32>0xffffffff||typeof asset.path!=='string'||
            asset.path.split('/').some(part=>!(/^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/).test(part)||part.endsWith('.'))||
+           (asset.encoding!==undefined&&(asset.kind!=='data'||asset.encoding!=='zlib'||
+             asset.plainBytes===undefined||!Number.isSafeInteger(asset.plainBytes)||
+             asset.plainBytes<=0||asset.plainBytes>8*1024*1024||
+             asset.plainCrc32===undefined||!Number.isInteger(asset.plainCrc32)||
+             asset.plainCrc32<0||asset.plainCrc32>0xffffffff))||
            paths.has(asset.path.toLowerCase()))
           throw Error('Invalid or duplicate package asset '+key)
         seen.add(key)

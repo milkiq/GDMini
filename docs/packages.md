@@ -85,3 +85,9 @@ export async function start(host, transport) {
 ```
 
 `transport.mount(name, signal)` 等待物理分包可读，`load(key, asset, signal)` 校验文件长度和 CRC32，解码媒体或返回解析好的数据表。`commit(name)` 可在文件全部到齐时发布资源，`release(key, asset)` 释放相应缓存。传入绘制回调的 `game.step` 才会触发首帧预取。2D 的 `bootPackages` 继续接收宿主、传输接口、清单、游戏工厂和预取列表。
+
+## 3D 网格数据表的无损压缩
+
+在 `gdmini.json` 的 `packages` 对象中加入 `"media": {"mesh_zlib": true}`，可以对分包中的 3D 网格表尝试 zlib 压缩。该选项默认关闭，可与 `--compact-3d` 一起使用。内联网格和超过 8 MiB 的单表保持原样。每张表为清单多预留 96 字节，扣除预留后合计节省至少 64 KiB 才会启用解码器。最终包体请查看预检结果，解码时间和内存开销需要在目标设备上测量。
+
+`report/packages.json` 的 `mesh_zlib` 记录实际压缩的表数和前后字节数。分包按落盘大小规划。清单中的 `bytes` 和 `crc32` 对应落盘文件，压缩表另有 `encoding: "zlib"`、`plainBytes` 和 `plainCrc32`。小游戏和浏览器宿主会核对两组长度与校验值，再解析 JSON。包含压缩表的 ESM 模块导出 `decodePackageTable(asset, bytes)`，自定义宿主可对所有 `kind === "data"` 的文件传入清单条目和 `Uint8Array`，直接返回其解析结果。

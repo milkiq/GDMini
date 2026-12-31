@@ -241,7 +241,7 @@ def deliver(ir, script, graph, paths, target, policy, compact, audio_files=None)
     mini = target not in ('browser', 'module')
     compact = mini if compact is None else compact
     media_options = policy.get('media', {})
-    check(isinstance(media_options, dict) and not any(media_options.values()), 'PACKAGE_RULE', 'webgl3d',
+    check(isinstance(media_options, dict) and not any(media_options.get(k) for k in ('images', 'audio')), 'PACKAGE_RULE', 'webgl3d',
           'use --compact-3d for platform-specific textures and font subsetting')
     files, fonts, encodings = dict(audio_files or {}), {}, []
     media = {**ir['textures'], **{k: v for k, v in ir['catalog'].items()

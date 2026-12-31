@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {crc32} from 'node:zlib'
+import {crc32,deflateSync} from 'node:zlib'
 import {resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {packageHost} from '../hosts/packages.mjs'
@@ -66,6 +66,46 @@ test('mini-game file reads follow SDK mounting, check delivered bytes and never 
   ticket.release()
   manager.endFrame()
   assert.deepEqual(events.slice(-2),['free:panel','free:tone'])
+})
+
+test('compressed tables require a complete bounded stream, intact plain bytes and valid JSON',async()=>{
+  const {manifest,files,sdk,host}=demo()
+  const asset=manifest.assets.text
+  const plain=new TextEncoder().encode(JSON.stringify([Array(12000).fill(0.5),'雪']))
+  const packed=deflateSync(plain)
+  function replace(bytes,raw=plain){
+    Object.assign(asset,{encoding:'zlib',bytes:bytes.length,crc32:crc32(bytes),plainBytes:raw.length,plainCrc32:crc32(raw)})
+    files.set(asset.path,Uint8Array.from(bytes))
+  }
+  replace(packed)
+  for(const invalid of [{plainBytes:8*1024*1024+1},{plainCrc32:-1},{encoding:'gzip'},{kind:'audio'}]){
+    assert.throws(()=>new PackageManager({...manifest,assets:{...manifest.assets,text:{...asset,...invalid}}},
+      packageHost(host,sdk)),/package asset text/)
+  }
+  const manager=new PackageManager(manifest,packageHost(host,sdk))
+  const load=()=>manager.request('bonus').ready
+  for(const bad of [packed.subarray(0,-1),Buffer.concat([packed,Buffer.of(0)])]){
+    replace(bad)
+    await assert.rejects(load(),/compressed table.*text/)
+  }
+  replace(packed)
+  asset.plainBytes--
+  await assert.rejects(load(),/compressed table.*text/)
+  asset.plainBytes+=2
+  await assert.rejects(load(),/compressed table.*text/)
+  replace(packed)
+  asset.plainCrc32=0
+  await assert.rejects(load(),/checksum mismatch.*text/)
+  const invalid=Buffer.from('broken')
+  replace(deflateSync(invalid),invalid)
+  await assert.rejects(load(),/JSON.*text/)
+  replace(packed)
+  files.get(asset.path)[0]^=1
+  await assert.rejects(load(),/Package checksum mismatch.*text/)
+  replace(packed)
+  await load()
+  assert.deepEqual(manager.data('text'),JSON.parse(new TextDecoder().decode(plain)))
+  manager.dispose()
 })
 
 test('browser fetch verifies and decodes each asset once, then revokes the blob URL',async()=>{
