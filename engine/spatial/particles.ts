@@ -284,7 +284,7 @@ class Particles extends Geometry3D {
       m.$custom[i]=item.custom??new Color(angle,t,animation,item.life)
     }
     m.visible_instance_count=live.length
-    m.$version++
+    m.$changed()
     return {multi:m,local}
   }
   $particleBatches(eye=new Transform3D()){

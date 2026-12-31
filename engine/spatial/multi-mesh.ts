@@ -6,6 +6,7 @@ import {DataObject,white,type Mesh} from './resources.js'
 import {accessors} from './accessors.js'
 declare const GDMINI_SPATIAL_INSTANCING:boolean
 
+const blockSize=32
 export class MultiMesh extends DataObject {
   transform_format=0
   visible_instance_count=-1
@@ -17,6 +18,27 @@ export class MultiMesh extends DataObject {
   $colors:Color[]=[]
   $custom:Color[]=[]
   $version=0
+  private $blocks=new Float64Array(0)
+  $changed(i?:number){
+    const version=++this.$version
+    if(i===undefined)this.$blocks.fill(version)
+    else this.$blocks[Math.floor(i/blockSize)]=version
+  }
+  // Each device knows which prefix it has uploaded at its own revision.
+  // Newly visible instances need uploading even if their block hasn't changed.
+  $changes(version:number,uploaded:number,count:number,send:(start:number,end:number)=>void){
+    let start=-1
+    for(let i=0;i<count;i+=blockSize){
+      const end=Math.min(i+blockSize,count)
+      if(this.$blocks[i/blockSize]>version||end>uploaded){
+        if(start<0)start=i
+      }else if(start>=0){
+        send(start,i)
+        start=-1
+      }
+    }
+    if(start>=0)send(start,count)
+  }
   get instance_count(){return this.$poses.length}
   set instance_count(n:number){
     if(!Number.isSafeInteger(n)||n<0)throw RangeError('Invalid MultiMesh instance count')
@@ -24,7 +46,8 @@ export class MultiMesh extends DataObject {
     this.$poses=Array(n).fill(this.transform_format?new Transform3D():new Transform2D())
     this.$colors=Array(n).fill(white)
     this.$custom=Array(n).fill(new Color(0,0,0,0))
-    this.$version++
+    this.$blocks=new Float64Array(Math.ceil(n/blockSize))
+    this.$changed()
   }
   private checkInstance(i:number){
     if(!Number.isInteger(i)||i<0||i>=this.instance_count)throw RangeError('MultiMesh instance index '+i)
@@ -34,10 +57,10 @@ export class MultiMesh extends DataObject {
   get_instance_transform_2d(i:number){return this.$poses[this.checkInstance(i)]}
   get_instance_color(i:number){return this.$colors[this.checkInstance(i)]}
   get_instance_custom_data(i:number){return this.$custom[this.checkInstance(i)]}
-  set_instance_transform(i:number,t:Transform3D){this.$poses[this.checkInstance(i)]=t;this.$version++}
-  set_instance_transform_2d(i:number,t:Transform2D){this.$poses[this.checkInstance(i)]=t;this.$version++}
-  set_instance_color(i:number,c:Color){this.$colors[this.checkInstance(i)]=c;this.$version++}
-  set_instance_custom_data(i:number,c:Color){this.$custom[this.checkInstance(i)]=c;this.$version++}
+  set_instance_transform(i:number,t:Transform3D){this.$poses[this.checkInstance(i)]=t;this.$changed(i)}
+  set_instance_transform_2d(i:number,t:Transform2D){this.$poses[this.checkInstance(i)]=t;this.$changed(i)}
+  set_instance_color(i:number,c:Color){this.$colors[this.checkInstance(i)]=c;this.$changed(i)}
+  set_instance_custom_data(i:number,c:Color){this.$custom[this.checkInstance(i)]=c;this.$changed(i)}
   // MultiMesh.buffer stores row vectors with the translation in the last
   // lane. WebGL matrices and Godot's Basis fields use columns instead.
   get buffer(){
@@ -71,7 +94,7 @@ export class MultiMesh extends DataObject {
       if(this.use_colors)this.$colors[i]=rgba()
       if(this.use_custom_data)this.$custom[i]=rgba()
     }
-    this.$version++
+    this.$changed()
   }
   duplicate(deep=false){
     const copy=super.duplicate(deep) as MultiMesh

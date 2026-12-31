@@ -30,26 +30,28 @@ export class InstanceDevice {
         gl.bufferData(gl.ARRAY_BUFFER,item.values.byteLength,gl.DYNAMIC_DRAW)
       }
       const v=item.values
-      for(let i=0;i<count;i++){
-        const t=multi.$poses[i],j=i*24
-        if(t instanceof Transform2D){
-          const [a,b,c,d,x,y]=t.affine
-          v[j]=a;v[j+1]=b;v[j+2]=0;v[j+3]=0
-          v[j+4]=c;v[j+5]=d;v[j+6]=0;v[j+7]=0
-          v[j+8]=0;v[j+9]=0;v[j+10]=1;v[j+11]=0
-          v[j+12]=x;v[j+13]=y;v[j+14]=0;v[j+15]=1
-        }else{
-          const {x,y,z}=t.basis,o=t.origin
-          v[j]=x.x;v[j+1]=x.y;v[j+2]=x.z;v[j+3]=0
-          v[j+4]=y.x;v[j+5]=y.y;v[j+6]=y.z;v[j+7]=0
-          v[j+8]=z.x;v[j+9]=z.y;v[j+10]=z.z;v[j+11]=0
-          v[j+12]=o.x;v[j+13]=o.y;v[j+14]=o.z;v[j+15]=1
+      multi.$changes(item.version,item.uploaded,count,(start,end)=>{
+        for(let i=start;i<end;i++){
+          const t=multi.$poses[i],j=i*24
+          if(t instanceof Transform2D){
+            const [a,b,c,d,x,y]=t.affine
+            v[j]=a;v[j+1]=b;v[j+2]=0;v[j+3]=0
+            v[j+4]=c;v[j+5]=d;v[j+6]=0;v[j+7]=0
+            v[j+8]=0;v[j+9]=0;v[j+10]=1;v[j+11]=0
+            v[j+12]=x;v[j+13]=y;v[j+14]=0;v[j+15]=1
+          }else{
+            const {x,y,z}=t.basis,o=t.origin
+            v[j]=x.x;v[j+1]=x.y;v[j+2]=x.z;v[j+3]=0
+            v[j+4]=y.x;v[j+5]=y.y;v[j+6]=y.z;v[j+7]=0
+            v[j+8]=z.x;v[j+9]=z.y;v[j+10]=z.z;v[j+11]=0
+            v[j+12]=o.x;v[j+13]=o.y;v[j+14]=o.z;v[j+15]=1
+          }
+          const c=multi.$colors[i],d=multi.$custom[i]
+          v[j+16]=c.r;v[j+17]=c.g;v[j+18]=c.b;v[j+19]=c.a
+          v[j+20]=d.r;v[j+21]=d.g;v[j+22]=d.b;v[j+23]=d.a
         }
-        const c=multi.$colors[i],d=multi.$custom[i]
-        v[j+16]=c.r;v[j+17]=c.g;v[j+18]=c.b;v[j+19]=c.a
-        v[j+20]=d.r;v[j+21]=d.g;v[j+22]=d.b;v[j+23]=d.a
-      }
-      gl.bufferSubData(gl.ARRAY_BUFFER,0,count===n?v:v.subarray(0,count*24))
+        gl.bufferSubData(gl.ARRAY_BUFFER,start*96,start===0&&end===n?v:v.subarray(start*24,end*24))
+      })
       item.uploaded=count
       item.version=multi.$version
     }

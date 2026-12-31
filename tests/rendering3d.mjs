@@ -147,6 +147,52 @@ flatBatch.set_instance_transform_2d(0,pose)
 assert.deepEqual(flatBatch.buffer,[1,3,0,5,2,4,0,6])
 assert.deepEqual(flatBatch.duplicate().get_instance_transform_2d(0),pose)
 
+{
+  const {InstanceDevice}=await import('../dist/spatial/instance-gpu.js')
+  const probe=()=>{
+    const writes=[],values=new Float32Array(1024*24)
+    const gpu=new InstanceDevice({
+      createBuffer:()=>({}),bindBuffer(){},bufferData(){values.fill(NaN)},
+      enableVertexAttribArray(){},vertexAttribPointer(){},vertexAttribDivisor(){},
+      bufferSubData(_,offset,data){writes.push([offset,data.byteLength]);values.set(data,offset/4)}
+    })
+    return {values,bind(mesh,count,frame=1){
+      gpu.bind(mesh,count,frame)
+      return writes.splice(0)
+    }}
+  }
+  const a=probe(),b=probe(),m=make('MultiMesh',{transform_format:1,use_colors:true,use_custom_data:true,instance_count:1024})
+  assert.deepEqual(a.bind(m,1024),[[0,98304]])
+  assert.deepEqual(b.bind(m,1024),[[0,98304]])
+  m.set_instance_color(33,new Color(1,0,0,1))
+  assert.deepEqual(a.bind(m,1024,2),[[3072,3072]])
+  assert.deepEqual(a.bind(m,1024,2),[]) // depth and color pass
+  assert.deepEqual(a.bind(m,1024,3),[])
+  assert.equal(a.values[33*24+17],0)
+  m.set_instance_transform(69,new Transform3D(undefined,v(4,5,6)))
+  m.set_instance_custom_data(150,new Color(.5,0,0,1))
+  assert.deepEqual(b.bind(m,1024),[[3072,6144],[12288,3072]])
+  assert.equal(b.values[69*24+12],4)
+  assert.equal(b.values[150*24+20],.5)
+  assert.deepEqual(a.bind(m,64),[])
+  m.set_instance_color(47,new Color(0,0,1,1))
+  assert.deepEqual(a.bind(m,34),[[3072,2*96]])
+  assert.deepEqual(a.bind(m,151),[[3072,119*96]])
+  assert.equal(a.values[47*24+16],0)
+  assert.equal(a.values[150*24+20],.5)
+  m.buffer=m.buffer
+  assert.deepEqual(a.bind(m,151),[[0,151*96]])
+  m.instance_count=33
+  assert.deepEqual(a.bind(m,33),[[0,33*96]])
+  assert.equal(a.values[32*24+16],1)
+  const flat=make('MultiMesh',{instance_count:40})
+  a.bind(flat,40)
+  flat.set_instance_transform_2d(39,pose)
+  assert.deepEqual(a.bind(flat,40),[[3072,8*96]])
+  assert.equal(a.values[39*24+13],6)
+  console.log('PASS per-device MultiMesh block uploads, visibility and reallocation')
+}
+
 const camera=make('Camera3D')
 game.tree.current_scene.add_child(camera)
 const room=make('SubViewport',{size:new Vector2i(240,120)}),lens=make('Camera3D')
