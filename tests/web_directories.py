@@ -47,12 +47,18 @@ func directories() -> Array:
     d.set_include_navigational(false)
     result.append([d.get_include_hidden(), d.get_include_navigational(),
         DirAccess.get_files_at(root), DirAccess.get_directories_at(root)])
-    result.append([d.is_equivalent(".", root), d.is_equivalent("stage2", "./stage2"),
-        d.is_equivalent("archive/../Z.bin", root + "/Z.bin"), d.is_equivalent("stage2", "stage10"),
-        d.is_equivalent("missing", "missing"), d.is_equivalent("missing", "./missing"),
-        d.is_equivalent(root, "res://catalog"), d.is_equivalent("..", "user://")])
-    result.append([d.is_case_sensitive(root), d.is_equivalent("Zoo", "zoo")])
     return result
+
+func identities(prefix: String) -> Array:
+    var root := "user://catalog"
+    var d := DirAccess.open(root)
+    return [[d.is_equivalent(prefix + ".", root), d.is_equivalent(prefix + "stage2", prefix + "./stage2"),
+        d.is_equivalent(prefix + "archive/../Z.bin", root + "/Z.bin"),
+        d.is_equivalent(prefix + "stage2", prefix + "stage10"),
+        d.is_equivalent(prefix + "missing", prefix + "missing"),
+        d.is_equivalent(prefix + "missing", prefix + "./missing"),
+        d.is_equivalent(root, "res://catalog"), d.is_equivalent(prefix + "..", "user://")],
+        [d.is_case_sensitive(root), d.is_equivalent(prefix + "Zoo", prefix + "zoo")]]
 
 func scratch() -> Array:
     var f := FileAccess.create_temp(FileAccess.WRITE_READ, "probe", ".dat")
@@ -121,7 +127,8 @@ func exists(path: String) -> bool:
 PROBE = '''extends SceneTree
 func _initialize():
     var n = load("res://main.tscn").instantiate()
-    var rows = [n.directories(), n.scratch(), n.keep(),
+    # Native is_equivalent can resolve relative paths outside the open directory.
+    var rows = [n.directories(), n.identities("user://catalog/"), n.scratch(), n.keep(),
         n.exists(n.local_folder()), n.exists(n.local_file()), n.release_block()]
     var out = FileAccess.open("res://probe.json", FileAccess.WRITE)
     out.store_string(JSON.stringify(rows))
@@ -141,11 +148,13 @@ const host={storage:saveStorage(sdk,spatial)}
 const game=spatial?pkg.createGame(host).startGame():pkg.createGame(undefined,undefined,host)
 const n=spatial?game.tree.current_scene:pkg.entryNode(game.tree.root)
 const files=n.directories(), baseline=[...records]
+const identities=n.identities('')
+assert.deepEqual(identities,n.identities('user://catalog/'))
 const scratch=n.scratch(), kept=n.keep()
 assert.deepEqual([...records],baseline)
 const folder=n.local_folder(), file=n.local_file()
 assert.ok(folder.startsWith('user://')&&file.startsWith('user://'))
-const rows=[files,scratch,kept,n.exists(folder),n.exists(file),n.release_block()]
+const rows=[files,identities,scratch,kept,n.exists(folder),n.exists(file),n.release_block()]
 assert.deepEqual([...records],baseline)
 console.log(JSON.stringify(rows))
 '''
@@ -185,11 +194,11 @@ def observe(work, project):
 
 def compare_directories(actual, expected):
     # Godot uses the host filesystem's case policy. Virtual keys always match exactly.
-    sensitive, same = expected[0][-1]
+    sensitive, same = expected[1][1]
     assert sensitive != same
-    compare(actual[0][-1], [True, False])
-    compare(actual[0][:-1], expected[0][:-1])
-    compare(actual[1:], expected[1:])
+    compare(actual[1], [expected[1][0], [True, False]])
+    compare(actual[0], expected[0])
+    compare(actual[2:], expected[2:])
 
 
 def run(work):
