@@ -13,11 +13,13 @@ from toolchain import verify_recorder
 
 
 def install(archive, *, allow_legacy=False):
-    # Only write the two reviewed members, and only after both hashes match.
+    # Only write the reviewed members after checking all hashes.
     binaries = recorder_files(archive, allow_legacy=allow_legacy)
     RECORDER.mkdir(parents=True, exist_ok=False)
     for name, data in binaries.items():
         (RECORDER / name).write_bytes(data)
+        if 'platform=macos' in PIN['options']:
+            (RECORDER / name).chmod(0o755)
 
 
 def prepare(optional, url, local):

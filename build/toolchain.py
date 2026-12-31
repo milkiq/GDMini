@@ -3,17 +3,33 @@ from contextlib import ExitStack
 import hashlib
 import json
 import os
+import platform
 from pathlib import Path
 import shutil
 import tempfile
 
 HOME = Path(__file__).resolve().parents[1]
-TOOLCHAIN_FILE = HOME / 'build/toolchain.json'
-RECORDER_CONSOLE = 'godot.windows.template_debug.x86_64.console.exe'
+
+
+def manifest_path(system, machine):
+    if system == 'Darwin':
+        if machine.lower() != 'arm64':
+            raise ValueError('The macOS toolchain requires native arm64 Python on Apple Silicon')
+        return HOME / 'build/toolchain.macos-arm64.json'
+    # Linux CI also reads the Windows profile for archive and configuration checks.
+    if system == 'Windows' and machine.lower() not in ('amd64', 'x86_64'):
+        raise ValueError('The Windows toolchain requires x86_64')
+    return HOME / 'build/toolchain.json'
+
+
+TOOLCHAIN_FILE = manifest_path(platform.system(), platform.machine())
 
 
 def load_pin() -> dict:
-    return json.loads(TOOLCHAIN_FILE.read_text('utf8'))
+    pin = json.loads(TOOLCHAIN_FILE.read_text('utf8'))
+    if pin['recorder_console'] not in pin['binaries'] or pin['editor_console'] not in pin['editor']:
+        raise ValueError(f'Unpinned executable in {TOOLCHAIN_FILE}')
+    return pin
 
 
 def tools_root() -> Path:
@@ -27,6 +43,8 @@ def editor_path(pin, root, override=None):
         return root / console
     path = Path(selected).resolve()
     if path.is_dir():
+        if console == 'Godot' and path.suffix == '.app':
+            return path / 'Contents/MacOS' / console
         return path / console
     if path.name == console.replace('_console', ''):
         return path.with_name(console)
@@ -82,6 +100,8 @@ def verify_editor(pin, console):
         raise ToolError('EDITOR_VERSION', console, f'expected {pin["editor_console"]}')
     for name, digest in pin['editor'].items():
         verify_file(console.parent / name, digest, 'EDITOR_VERSION', 'MISSING_EDITOR')
+    if 'platform=macos' in pin['options'] and not os.access(console, os.X_OK):
+        raise ToolError('EDITOR_VERSION', console, 'macOS editor is not executable')
 
 
 def recorder_hashes(pin):
@@ -103,7 +123,9 @@ def verify_recorder(pin, directory, *, require_current=False):
     if actual not in recorder_hashes(pin):
         name = next(k for k in actual if actual[k] != pin['binaries'][k])
         raise ToolError('TOOL_VERSION', directory / name,
-                        f"Recorder pair SHA-256 mismatch, expected {pin['binaries'][name]}, got {actual[name]}")
+                        f"Recorder SHA-256 mismatch, expected {pin['binaries'][name]}, got {actual[name]}")
+    if 'platform=macos' in pin['options'] and not os.access(directory / pin['recorder_console'], os.X_OK):
+        raise ToolError('TOOL_VERSION', directory, 'macOS Recorder is not executable')
     current = actual == pin['binaries']
     if require_current and not current:
         raise ToolError('TOOL_VERSION', directory,

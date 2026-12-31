@@ -76,5 +76,6 @@
       "godot.windows.template_debug.x86_64.console.exe": "20603f3107b0463a8072f275d3f03343432e33ef151a03a7500874ff12a4c18f",
       "godot.windows.template_debug.x86_64.exe": "02da09c76b091f0d7173544edb77229433b2fefc8d765a7b7556680738730058"
     }
-  }
+  },
+  "recorder_console": "godot.windows.template_debug.x86_64.console.exe"
 }

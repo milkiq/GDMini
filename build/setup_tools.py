@@ -5,7 +5,7 @@ Single source of truth for:
   - Downloading Godot 4.8 source & building the custom GDScript Recorder
   - Exporting examples/route-lab and booting the four shipped bundles in Chromium
 
-All pinned versions, commits, and SHA-256 checksums come from build/toolchain.json.
+All pinned versions, commits, and SHA-256 checksums come from the host toolchain manifest.
 """
 from __future__ import annotations
 
@@ -128,15 +128,29 @@ def cmd_godot(args: argparse.Namespace) -> int:
     CACHE.mkdir(parents=True, exist_ok=True)
     api_path = CACHE / 'extension_api.json'
 
+    mac = 'platform=macos' in pin['options']
+    console = toolchain.editor_path(pin, CACHE) if mac else CACHE / pin['editor_console']
     if not args.force:
         try:
-            toolchain.verify_editor(pin, CACHE / pin['editor_console'])
+            toolchain.verify_editor(pin, console)
             toolchain.verify_file(api_path, pin['api_sha256'], 'API_VERSION')
         except toolchain.ToolError:
             pass
         else:
             print(f'[ok] Pinned Godot {release} & extension_api.json already verified in {CACHE}')
             return 0
+
+    if mac:
+        # Use the official installed .app, never flatten or re-sign the bundle.
+        toolchain.verify_editor(pin, console)
+        with tempfile.TemporaryDirectory(prefix='gdmini-api-', dir=CACHE) as tmp:
+            stage = Path(tmp)
+            subprocess.run([console, '--headless', '--log-file', stage / 'godot.log', '--dump-extension-api'],
+                           cwd=stage, check=True)
+            toolchain.verify_file(stage / api_path.name, pin['api_sha256'], 'API_VERSION')
+            toolchain.publish([(stage / api_path.name, api_path)])
+        print(f'[ok] Ready: {console} and {api_path}')
+        return 0
 
     zip_name = f'Godot_v{release}_win64.exe.zip'
     rel_info = pin['releases'][zip_name]
@@ -173,6 +187,8 @@ def install_recorder_zip(archive: Path, out_dir: Path, pin: dict, *, select_prof
                     raise SystemExit(f'Expected exactly one {member} in {archive}')
                 with zf.open(member) as src, (stage / name).open('wb') as dst:
                     shutil.copyfileobj(src, dst)
+        if 'platform=macos' in pin['options']:
+            (stage / pin['recorder_console']).chmod(0o755)
         current = toolchain.verify_recorder(pin, stage)
         if not current and select_profile:
             out_dir = CACHE / pin['legacy_recorder']['recorder_dir']
@@ -208,7 +224,7 @@ def cmd_recorder(args: argparse.Namespace) -> int:
                 print(f'[ok] Pinned {profile} Recorder verified in {out_dir}')
                 return 0
 
-    env = find_mingw_env()
+    env = os.environ.copy() if 'platform=macos' in pin['options'] else find_mingw_env()
     ensure_recorder_deps(pin, args.install_deps, env)
     if not args.src:
         release = pin['release']
@@ -302,7 +318,7 @@ def cmd_smoke(args: argparse.Namespace) -> int:
 
         sdk = work / 'plugin/addons/gdmini/sdk'
         cli = sdk / 'build/cli.py'
-        if not cli.is_file() or json.loads((sdk / 'build/toolchain.json').read_text('utf8')) != pin:
+        if not cli.is_file() or json.loads((sdk / 'build' / TOOLCHAIN_FILE.name).read_text('utf8')) != pin:
             raise SystemExit('Missing CLI or incorrect toolchain inside the plugin')
         # A developer cache must never make an incomplete full ZIP pass.
         toolchain.verify_file(sdk / 'tools/extension_api.json', pin['api_sha256'], 'API_VERSION')
@@ -352,7 +368,7 @@ def main() -> int:
         command.add_argument('--force', action='store_true', help='Rebuild even if already installed')
         command.add_argument('--install-deps', action='store_true', help='Install missing SCons / pinned zstandard via pip')
         command.add_argument('--accept-existing', action='store_true', help='Reuse pinned binaries, fail on cached hash mismatch')
-        command.add_argument('--update-pin', action='store_true', help='Explicitly replace the source build hashes in build/toolchain.json')
+        command.add_argument('--update-pin', action='store_true', help='Explicitly replace the source build hashes in the selected toolchain manifest')
     p_rec.set_defaults(func=cmd_recorder)
     p_all.set_defaults(func=cmd_all)
 

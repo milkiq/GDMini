@@ -29,7 +29,7 @@ def configure_tools(godot_exe=None,recorder=None):
     CACHE=toolchain.tools_root()
     STOCK=toolchain.editor_path(PIN,CACHE,godot_exe)
     RECORDER=toolchain.recorder_dir(PIN,CACHE,recorder)
-    TRACE=RECORDER/toolchain.RECORDER_CONSOLE
+    TRACE=RECORDER/PIN['recorder_console']
     API=toolchain.api_path(CACHE)
 
 configure_tools()
@@ -175,6 +175,8 @@ def frontend_errors(text,stock,plugin_shutdown=False,enabled_plugins=()):
 def invoke(exe,project,user,args,env=None,*,plugin_shutdown=False,enabled_plugins=()):
     user.mkdir(exist_ok=True,parents=True)
     custom=dict(os.environ,APPDATA=str(user),LOCALAPPDATA=str(user),GDMINI_TRACE_FILE='')
+    if 'platform=macos' in PIN['options']:
+        custom['HOME']=str(user)
     custom.update(env or {})
     if exe==STOCK and '--verbose' not in args:args=['--verbose',*args]
     result=subprocess.run([exe,'--headless','--path',project,'--log-file',user/'run.log',*args],env=custom,

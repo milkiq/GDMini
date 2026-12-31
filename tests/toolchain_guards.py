@@ -31,6 +31,67 @@ def snapshot(root):
     return {p.relative_to(root): p.read_bytes() for p in root.rglob('*') if p.is_file()}
 
 
+class HostProfiles(unittest.TestCase):
+    def setUp(self):
+        with patch.object(toolchain, 'TOOLCHAIN_FILE', toolchain.manifest_path('Darwin', 'arm64')):
+            self.mac = toolchain.load_pin()
+        with patch.object(toolchain, 'TOOLCHAIN_FILE', toolchain.manifest_path('Windows', 'AMD64')):
+            self.win = toolchain.load_pin()
+
+    def test_platform_selection_and_shared_protocol(self):
+        self.assertEqual(self.mac['recorder_console'], 'godot.macos.template_debug.arm64')
+        self.assertIn('platform=macos', self.mac['options'])
+        self.assertIn('arch=arm64', self.mac['options'])
+        self.assertIn('platform=windows', self.win['options'])
+        for field in ('commit', 'protocol', 'version', 'editor_version', 'api_sha256'):
+            self.assertEqual(self.win[field], self.mac[field], field)
+        with self.assertRaisesRegex(ValueError, 'arm64'):
+            toolchain.manifest_path('Darwin', 'x86_64')
+        with self.assertRaisesRegex(ValueError, 'x86_64'):
+            toolchain.manifest_path('Windows', 'ARM64')
+
+    def test_app_bundle_and_cross_platform_mismatch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            app = root / 'Godot.app'
+            exe = write(app / 'Contents/MacOS/Godot', 'mac editor')
+            exe.chmod(0o755)
+            rec = write(root / self.mac['recorder_console'], 'mac recorder')
+            rec.chmod(0o755)
+            self.mac['editor']['Godot'] = toolchain.sha256_file(exe)
+            self.mac['binaries'][rec.name] = toolchain.sha256_file(rec)
+            self.assertEqual(toolchain.editor_path(self.mac, root, app), exe)
+            self.assertEqual(toolchain.editor_path(self.mac, root, exe), exe)
+            self.assertEqual(toolchain.recorder_dir(self.mac, root, rec), root)
+            toolchain.verify_editor(self.mac, exe)
+            self.assertTrue(toolchain.verify_recorder(self.mac, root))
+            with self.assertRaisesRegex(toolchain.ToolError, 'EDITOR_VERSION'):
+                toolchain.verify_editor(self.win, exe)
+            with self.assertRaisesRegex(toolchain.ToolError, 'MISSING_RECORDER'):
+                toolchain.verify_recorder(self.win, root)
+            write(rec, 'different architecture')
+            with self.assertRaisesRegex(toolchain.ToolError, 'TOOL_VERSION'):
+                toolchain.verify_recorder(self.mac, root)
+
+    def test_mac_setup_uses_verified_app_without_windows_download(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            exe = write(root / 'Godot.app/Contents/MacOS/Godot')
+            exe.chmod(0o755)
+            self.mac['editor']['Godot'] = toolchain.sha256_file(exe)
+            self.mac['api_sha256'] = toolchain.sha256_file(write(root / 'expected', 'api'))
+            def dump(argv, cwd, check):
+                self.assertEqual(argv[0], exe)
+                self.assertIn('--dump-extension-api', argv)
+                write(cwd / 'extension_api.json', 'api')
+            with patch.object(setup, 'CACHE', root), patch.object(setup, 'load_pin', return_value=self.mac), \
+                    patch.dict(os.environ, GDMINI_GODOT=str(root / 'Godot.app')), \
+                    patch.object(setup.subprocess, 'run', side_effect=dump), \
+                    patch.object(setup, 'download_verified', side_effect=AssertionError):
+                setup.cmd_godot(type('Args', (), {'force': True})())
+            self.assertEqual((root / 'extension_api.json').read_bytes(), b'api')
+
+
 class Tools(unittest.TestCase):
     def setUp(self):
         stack = ExitStack()
@@ -41,7 +102,8 @@ class Tools(unittest.TestCase):
         self.out = self.home / '.work/plugin-dist'
         self.plugin = self.home / 'addons/gdmini'
         self.lock = self.home / 'build/toolchain.json'
-        self.pin = toolchain.load_pin()
+        with patch.object(toolchain, 'TOOLCHAIN_FILE', toolchain.manifest_path('Windows', 'AMD64')):
+            self.pin = toolchain.load_pin()
         self.rec = self.tools / self.pin['recorder_dir']
         for files, folder in [('editor', self.tools), ('binaries', self.rec)]:
             for name in self.pin[files]:
@@ -243,9 +305,9 @@ class Packaging(Tools):
         custom = self.root / 'shared'
         shutil.copytree(self.rec, custom)
         gui = self.tools / self.pin['editor_console'].replace('_console', '')
-        source.configure_tools(gui, custom / toolchain.RECORDER_CONSOLE)
+        source.configure_tools(gui, custom / self.pin['recorder_console'])
         source.toolcheck()
-        write(custom / toolchain.RECORDER_CONSOLE, 'wrong')
+        write(custom / self.pin['recorder_console'], 'wrong')
         with self.assertRaisesRegex(source.Unsupported, 'TOOL_VERSION'):
             source.toolcheck()
         with patch.dict(os.environ, GDMINI_RECORDER=str(custom)):
@@ -499,7 +561,7 @@ class Recorder(Tools):
 
         def corrupt(argv, env):
             result = build(argv, env)
-            write(Path(argv[-1]) / toolchain.RECORDER_CONSOLE, 'changed after compilation')
+            write(Path(argv[-1]) / self.pin['recorder_console'], 'changed after compilation')
             return result
 
         with self.assertRaisesRegex(SystemExit, 'metadata'):

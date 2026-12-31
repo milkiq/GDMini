@@ -70,8 +70,9 @@ def build(source, dest):
     pin = toolchain.load_pin()
     if source.is_dir() and dest.is_relative_to(source):
         raise SystemExit('Choose a candidate directory outside the source checkout')
-    if not shutil.which('scons') or not shutil.which('g++'):
-        raise SystemExit('Requires SCons and MinGW-w64')
+    mac = 'platform=macos' in pin['options']
+    if not shutil.which('scons') or not shutil.which('clang++' if mac else 'g++'):
+        raise SystemExit('Requires SCons and ' + ('Xcode with the macOS SDK' if mac else 'MinGW-w64'))
     try:
         import zstandard
     except ImportError:
@@ -96,8 +97,8 @@ def build(source, dest):
             subprocess.run([shutil.which('scons'), *pin['options'], 'custom_modules=' + overlay.as_posix(), '-j6'],
                            cwd=src, check=True, stdout=log, stderr=subprocess.STDOUT)
         for name in pin['binaries']:
-            shutil.copyfile(src / 'bin' / name, dest / name)
-    version = subprocess.check_output([dest / toolchain.RECORDER_CONSOLE, '--version'], text=True).strip()
+            shutil.copy(src / 'bin' / name, dest / name)
+    version = subprocess.check_output([dest / pin['recorder_console'], '--version'], text=True).strip()
     if version != pin['version']:
         raise SystemExit(f'Unexpected Recorder version: {version}')
     pin['binaries'] = {name: toolchain.sha256_file(dest / name) for name in pin['binaries']}
