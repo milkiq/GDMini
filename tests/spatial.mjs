@@ -103,6 +103,32 @@ sub.remove_child(subCam)
 assert.equal(sub.get_camera_3d(),null)
 assert.equal(subCam.get_viewport(),null)
 assert.equal(game.camera,camera)
+{
+  const preview=simple()
+  preview.project.lineage.SubViewportContainer=['Control','CanvasItem']
+  const box=preview.makeNative('SubViewportContainer')
+  const tall=preview.makeNative('SubViewport'),wide=preview.makeNative('SubViewport')
+  preview.tree.current_scene.add_child(box)
+  box.stretch=false
+  box.add_child(tall)
+  tall.size=new Vector2(720,1322)
+  preview.step(1/60)
+  near(box.get_combined_minimum_size(),tall.size)
+  near(box.size,tall.size)
+  box.add_child(wide)
+  wide.size=new Vector2(800,200)
+  preview.step(1/60)
+  near(box.size,new Vector2(800,1322))
+  tall.size=new Vector2(100,300)
+  box.custom_minimum_size=new Vector2(320,400)
+  preview.step(1/60)
+  near(box.size,new Vector2(800,400))
+  box.stretch=true
+  preview.step(1/60)
+  near(box.size,new Vector2(320,400))
+  near(tall.size,box.size)
+  near(wide.size,box.size)
+}
 const parent=game.makeNative('Node3D'),child=game.makeNative('MeshInstance3D')
 parent.transform=pose
 child.position=pt
