@@ -236,10 +236,10 @@ def project_settings(project, scene):
     return config
 
 
-def link_spatial(project, scene, records, seed=None):
+def link_spatial(project, scene, records, seed=None, *, startup_data=False):
     paths = inventory(project)
     compiler = Compiler(scene, records)
-    script = compiler.compile()
+    script = compiler.compile(startup_data=startup_data)
     natives = set(compiler.natives)
     if 'WebSocketMultiplayerPeer' in natives:
         natives.add('WebSocketPeer')
@@ -563,6 +563,9 @@ def link_spatial(project, scene, records, seed=None):
         config['engine_version'] = sorted(Registry().engine_version.items())
     if compiler.file_probes:
         ir['fileProbes'] = sorted(compiler.file_probes.intersection(paths))
+    if startup_data:
+        # Keep pooled literals in the IR while subsetting fonts.
+        ir['scriptLiterals'] = [json.loads(value) for value in compiler.values]
     return ir, script, compiler
 
 
@@ -570,11 +573,15 @@ def build(src, work, target, raw, events, seed, rules, compact, platform_cfg, on
     import tempfile
     from dependencies import spatial_dependencies
     from spatial_media import deliver
+    from spatial_startup import split_startup
     prepared, audio_files = prepare_audio(src, raw)
-    ir, script, compiler = link_spatial(src, prepared, events, seed)
+    ir, script, compiler = link_spatial(src, prepared, events, seed, startup_data=rules.get('startup_data', False))
     graph = spatial_dependencies({**raw, 'project': ir['project']}, events)
     source.save(work / 'report/dependencies.json', graph)
     files, packages = deliver(ir, script, graph, inventory(src), target, rules, compact, audio_files)
+    inline = split_startup(ir, files, packages)
+    if 'startupIndex' in inline:
+        ir['startupIndex'] = inline['startupIndex']
     info.update(dependencies=packages['dependencies'], logical_digest=packages['logical_digest'])
     config = dict(platform_cfg or {})
     if not config.get('title'):
@@ -586,7 +593,7 @@ def build(src, work, target, raw, events, seed, rules, compact, platform_cfg, on
                 spatial=dict(textures=len(ir['textures']), classes=len(compiler.metadata),
                              shaders=sum(s['kind'] == 'Shader' for s in ir['catalog'].values()),
                              meshes=sum('surfaces' in s for s in ir['catalog'].values()),
-                             compact=packages['media']['compact'], startup=ir['startup']))
+                             compact=packages['media']['compact'], startup=packages.get('startup', ir['startup'])))
     info['features'].extend(f for f in ir.get('extensions', ()) if f.startswith('audio') or
                             f in ('compressed_audio', 'interactive_music'))
     info['features'].extend(f for f in ir.get('extensions', ()) if f in ('scene_rpc','callable_rpc','scene_replication','scene_spawn'))
@@ -658,7 +665,7 @@ def build(src, work, target, raw, events, seed, rules, compact, platform_cfg, on
             filename.write_bytes(content)
         # Keep source locations and dependency edges in build reports only.
         source.save(stage / 'report/linked.json', dict(ir, graph=graph))
-        (stage / 'report/generated.mjs').write_text(script + '\nexport const data=' + js(ir) + '\n',
+        (stage / 'report/generated.mjs').write_text(script + '\nexport const data=' + js(inline) + '\n',
                                                     'utf8', newline='\n')
         try:
             members = bundle(stage, target, ir, 'webgl3d', 'planck', packages, config)

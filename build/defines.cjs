@@ -50,6 +50,7 @@ module.exports=function defines(work,plan,target,renderer,physics='planck'){
     GDMINI_SPATIAL_ENVIRONMENT:JSON.stringify(renderer==='webgl3d'&&
       (target==='module'||!!plan.lineage?.Environment||!!plan.lineage?.WorldEnvironment||!!plan.project?.sky3d)),
     GDMINI_SPATIAL_HDR:JSON.stringify(renderer==='webgl3d'&&!!plan.hdrTextures),
+    GDMINI_STARTUP_ZLIB:JSON.stringify(!!plan.startupIndex?.parts.some(item=>item.encoding==='zlib')),
     GDMINI_SPATIAL_MESH_DATA:JSON.stringify(renderer==='webgl3d'&&!!plan.packedMeshes),
     // The ESM API also allows host-created geometry absent from GDScript.
     GDMINI_SPATIAL_SURFACE_TOOL:JSON.stringify(renderer==='webgl3d'&&(target==='module'||!!plan.lineage?.SurfaceTool)),

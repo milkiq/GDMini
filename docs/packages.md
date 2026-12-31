@@ -51,6 +51,14 @@ python -B -X utf8 build/cli.py examples/spatial --renderer webgl3d --target wech
 
 运行时使用现有的 Godot 异步加载接口。发出请求后先检查返回值，随后在帧回调中轮询 `load_threaded_get_status`，确认 `THREAD_LOAD_LOADED` 后再调用 `load_threaded_get`，可将结果传给 `change_scene_to_packed`。处理失败状态并允许重试。未完成时直接同步读取不会阻塞等待下载。
 
+## 微信 3D 启动数据分包
+
+当 `game.js` 中的场景和脚本常量占用较大时，可在微信 `webgl3d` 工程的 `gdmini.json` 中设置 `"packages": {"startup_data": true}`。已有分包规则时，将 `startup_data` 加入原来的 `packages` 对象。该选项默认关闭，可通过 `--config` 或独立分包规则文件启用，`--single-package` 会忽略它。
+
+导出器把场景、资源目录、数据文件、分包清单和脚本字面量池写入独立的 `gminit1` 等启动分包。主包保留索引、脚本函数和构造逻辑。每段都受 `startup_pack_bytes` 限制，预计能抵消解码器成本时才采用 zlib 压缩。宿主先挂载并核对文件长度、CRC32 和完整 JSON，再初始化游戏。读取失败会显示文件路径，可点击“重试”。关卡的按需分包仍由原有异步加载接口控制。
+
+预检时在 `report/packages.json` 查看 `startup_data` 的原始和落盘大小。启动表计入 `startup_bytes` 和 `total_bytes`，不计入 `main_bytes`。比较两次预检的主包和启动合计后再决定是否启用。大型启动表还会增加启动时的内存和解码开销。
+
 ## 解释预检报告
 
 - `report/dependencies.json` 保存依赖图。`dependencies` 和 `preloads` 记录直接引用，`startup` 表示能否从启动入口同步到达，`threaded` 列出可确定的异步调用和位置。`dynamic` 会标注动态目标的分析方式，例如 2D 的已声明清单、3D 的路径模板或无法缩小范围时保留的整个资源目录。

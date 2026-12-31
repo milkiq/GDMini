@@ -1,10 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {crc32} from 'node:zlib'
+import {crc32,deflateSync} from 'node:zlib'
 import {PackageManager} from '../dist/packages.js'
 import {ResourceNotReady} from '../dist/resources.js'
 import {bootPackages} from '../dist/package-boot.js'
 import {SpatialGame} from '../dist/spatial/runtime.js'
+import {bootStartup,readStartup} from '../hosts/spatial-startup.mjs'
 import {spatialAssets} from '../hosts/spatial-assets.mjs'
 import {spatialAudio} from '../hosts/spatial-audio.mjs'
 
@@ -32,6 +33,65 @@ function transport(){
   return {events,async mount(name){events.push('mount:'+name)},async load(key){events.push('load:'+key)},
     release(key){events.push('release:'+key)}}
 }
+
+test('startup data retries atomically before scripts, synchronous files and late scene loads',async()=>{
+  const data=project()
+  data.scenes.room.nodes.pop()
+  data.textures={}
+  const table={scriptLiterals:[{k:'Array',v:[17]}],scenes:data.scenes,catalog:data.catalog,
+    dataFiles:{'res://levels.json':'["雪❄️"]'},
+    package_manifest:{version:1,packages:{main:{assets:[]},room:{assets:[]}},resources:{room:'room'},assets:{}}}
+  delete data.scenes
+  delete data.catalog
+  delete data.dataFiles
+  const plain=Buffer.from(JSON.stringify(table))
+  // Split a multibyte character between two files, with different encodings.
+  const split=plain.indexOf('雪')+1
+  const files=[deflateSync(plain.subarray(0,split)),plain.subarray(split)]
+  const parts=files.map((body,i)=>({name:'gminit1',path:'packs/gminit1/startup/'+i+'.bin',
+    bytes:body.length,crc32:crc32(body),plainBytes:i?plain.length-split:split,...(i?{}:{encoding:'zlib'})}))
+  const index=data.startupIndex={parts,plainBytes:plain.length,crc32:crc32(plain),packaged:true,literals:1}
+  let tries=0,starts=0
+  const sdk={
+    loadSubpackage({name,success}){assert.equal(name,'gminit1');tries++;success()},
+    getFileSystemManager:()=>({readFile({filePath,success}){
+      const i=parts.findIndex(item=>item.path===filePath)
+      const bytes=Uint8Array.from(files[i])
+      if(tries===1&&i===1)bytes[0]^=1
+      success({data:bytes})
+    }}),
+    showModal({content,success}){
+      assert.match(content,/startup\/1.bin/)
+      assert.equal(data.catalog,undefined)
+      assert.equal(starts,0)
+      success({confirm:true})
+    }
+  }
+  const host=transport()
+  const game=await bootStartup(data,sdk,async()=>{
+    starts++
+    const packages=new PackageManager(data.package_manifest,host)
+    await packages.start()
+    return new SpatialGame(data,{classes:[],bind(runtime){
+      assert.deepEqual(runtime.decode(data.scriptLiterals[0]),[17])
+      return []
+    }},{packages}).startGame()
+  })
+  assert.deepEqual([tries,starts],[2,1])
+  assert.equal(game.staticCall('FileAccess','get_file_as_string','res://levels.json'),'["雪❄️"]')
+  assert.deepEqual(host.events,[])
+  const room=await game.globals.ResourceLoader.preload('uid')
+  assert.equal(room.instantiate().name,'Room')
+  assert.deepEqual(host.events,['mount:room'])
+  game.host.packages.dispose()
+  await assert.rejects(readStartup({...index,crc32:0},sdk),/Startup checksum mismatch.*0.bin/)
+  await assert.rejects(readStartup({...index,literals:2},sdk),/Invalid startup data/)
+  await assert.rejects(readStartup({...index,parts:[{...parts[0],plainBytes:1},parts[1]]},sdk),/Invalid startup length/)
+  sdk.loadSubpackage=({fail})=>fail({errMsg:'offline'})
+  sdk.showModal=({content,success})=>{assert.match(content,/0.bin.*offline/);success({confirm:false})}
+  await bootStartup({startupIndex:index},sdk,()=>starts++)
+  assert.equal(starts,1)
+})
 
 test('spatial startup-only builds keep synchronous threaded access without a manager',()=>{
   const data=project(),progress=[]
