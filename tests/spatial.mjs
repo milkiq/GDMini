@@ -72,6 +72,35 @@ for(const key of ['','1key','a b','a.b','a-b','$a'])assert.throws(()=>meta.set_m
 assert.equal(JSON.stringify(new Dictionary(['__proto__',42,'plain',3])),'{"__proto__":42,"plain":3}')
 const shape=[[0,0],[4,0],[4,4],[2,2],[0,4]].map(([x,y])=>new Vector2(x,y))
 assert.equal(triangulate(shape).length,9)
+{
+  const {CanvasRenderer}=await import('../dist/spatial/canvas-render.js')
+  const {Color}=await import('../dist/value.js')
+  const white=new Color(1,1,1)
+  const gl={enable(){},disable(){},blendFuncSeparate(){}}
+  for(const reverse of [false,true])for(const closed of [false,true]){
+    const points=[[0,40],[40,40],[40,80],[0,80]].map(p=>new Vector2(...p))
+    if(reverse)points.reverse()
+    if(closed)points.push(new Vector2(points[0].x,points[0].y))
+    const uv=points.map(p=>p.times(1/80))
+    const surfaces=[],canvas=new CanvasRenderer({gl,draw(_,draw){surfaces.push(draw.surface)}})
+    const drawing=simple()
+    drawing.project.lineage.Node2D=['CanvasItem']
+    const node=drawing.makeNative('Node2D')
+    node._draw=()=>node.$ops.push(
+      {name:'draw_colored_polygon',args:[points,white]},
+      {name:'draw_colored_polygon',args:[points,white,uv]},
+      {name:'draw_polyline',args:[points,white,2]})
+    canvas.render({},[{node,color:white,matrix:[1,0,0,1,0,0]}])
+    const [fill,textured,line]=surfaces
+    assert.equal(fill[12].length,6)
+    assert.deepEqual(textured[12],fill[12])
+    assert.deepEqual(textured[0],points.slice(0,4).flatMap(p=>[p.x,p.y,0]))
+    assert.deepEqual(textured[4],uv.slice(0,4).flatMap(p=>[p.x,p.y]))
+    assert.equal(line[12].length,closed?24:18)
+    assert.equal(points.length,closed?5:4)
+    assert.equal(uv.length,points.length)
+  }
+}
 
 function simple(){
   const scene={nodes:[{type:'Node3D',path:'.',name:'Root',props:[]},

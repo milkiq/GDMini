@@ -32,6 +32,11 @@ function flat(points:Vector2[],stride:2|3){
   return values
 }
 function polygon(points:Vector2[],uv?:Vector2[]):Surface{
+  // A closing vertex used by a shared polyline would block ear clipping.
+  if(points.length>1&&points[0].equals(points[points.length-1])){
+    if(uv?.length===points.length)uv=uv.slice(0,-1)
+    points=points.slice(0,-1)
+  }
   return {0:flat(points,3),4:uv&&flat(uv,2),12:triangulate(points)}
 }
 function lines(points:Vector2[],width:number,continuous:boolean):Surface{
