@@ -969,7 +969,13 @@ export class SpatialGame implements World {
         return copy
       }
       if(name==='free'&&!(obj instanceof Node)){obj[dispose]();return null}
-      if(obj instanceof CanvasNode&&name.startsWith('draw_')){obj.$ops.push({name,args});return null}
+      if(obj instanceof CanvasNode&&name.startsWith('draw_')){
+        // Drawing is deferred until _draw has finished. Flat paint fields are
+        // scalars and immutable Color/Vector2 values, so capture them now.
+        if(name==='draw_style_box'&&args[0]?.$kind==='StyleBoxFlat')args[0]={...args[0]}
+        obj.$ops.push({name,args})
+        return null
+      }
     }
     const fn=obj[checked(name)]
     if(typeof fn!=='function')throw TypeError('Unknown method '+(obj.$kind??valueType(obj)??'object')+'.'+name)
