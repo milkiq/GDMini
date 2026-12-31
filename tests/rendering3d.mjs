@@ -177,6 +177,57 @@ checkShadows(null,[24,16,8])
 checkShadows(null,[24,16],true)
 console.log('PASS shadow target fallback, caching and resource disposal')
 
+{
+  const {SpatialRenderer}=await import('../dist/spatial/renderer.js')
+  const view={size:{x:720,y:1322},transparent_bg:true}
+  // Reuse the viewport across devices to exercise context replacement.
+  for(const mode of ['24','16','reject24','incomplete','missing','throw','partial','unbind']){
+    const depths=[],live=new Set(),bound=new Map()
+    const allocate=()=>{const h={};live.add(h);return h}
+    const release=h=>{assert.ok(live.delete(h))}
+    const bind=(target,h)=>bound.set(target,h)
+    const gl={
+      FRAMEBUFFER:1,RENDERBUFFER:2,TEXTURE_2D:3,DEPTH_COMPONENT24:24,DEPTH_COMPONENT16:16,
+      FRAMEBUFFER_COMPLETE:1,getParameter:()=>16,pixelStorei(){},frontFace(){},vertexAttrib4f(){},bindVertexArray(){},
+      createFramebuffer:allocate,createRenderbuffer:()=>mode==='missing'?null:allocate(),
+      createTexture(){if(mode==='partial')throw Error('createTexture');return allocate()},
+      bindFramebuffer:bind,bindTexture:bind,bindRenderbuffer(target,h){
+        bind(target,h)
+        if(!h&&mode==='unbind')throw Error('unbind')
+      },
+      texImage2D(){},texParameteri(){},framebufferTexture2D(){},framebufferRenderbuffer(){},
+      renderbufferStorage(_,format){
+        depths.push(format)
+        if(mode==='throw'||mode==='reject24'&&format===24)throw Error('renderbufferStorage')
+      },
+      checkFramebufferStatus:()=>Number(mode!=='incomplete'&&(mode==='24'||depths.at(-1)===16)),
+      deleteFramebuffer:release,deleteRenderbuffer:release,deleteTexture:release
+    }
+    const renderer=new SpatialRenderer(gl)
+    if(['24','16','reject24'].includes(mode)){
+      const target=renderer.output(view)
+      assert.equal(renderer.output(view),target)
+      assert.deepEqual(depths,mode==='24'?[24]:[24,16])
+      assert.equal(view.$target,target)
+      assert.equal(live.size,3)
+      view.size.x++
+      const resized=renderer.output(view)
+      assert.notEqual(resized,target)
+      assert.equal(resized.width,view.size.x)
+      assert.equal(live.size,3)
+    }else{
+      assert.throws(()=>renderer.output(view),/SubViewport|renderbufferStorage|createTexture|unbind/)
+      assert.equal(view.$target,undefined)
+      assert.equal(live.size,0)
+    }
+    for(const handle of bound.values())assert.equal(handle,null)
+    renderer.dispose()
+    assert.equal(view.$target,undefined)
+    assert.equal(live.size,0)
+  }
+  console.log('PASS SubViewport depth fallback, failed allocations, resize and device replacement')
+}
+
 const point=make('OmniLight3D',{light_color:new Color(1,0,0),light_negative:true})
 const lamps=new Lights(identity,[sun,point,spot,make('SpotLight3D',{layers:4}),make('OmniLight3D',{editor_only:true})],camera.cull_mask)
 assert.equal(lamps.shadow,sun)

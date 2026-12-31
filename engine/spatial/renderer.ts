@@ -46,22 +46,49 @@ export class SpatialRenderer {
     if(last&&last.width===width&&last.height===height)return last
     if(last)this.release(node,last)
     const gl=this.gl
-    const fbo=gl.createFramebuffer(),depth=gl.createRenderbuffer(),color=gl.createTexture()
-    if(!depth||!color||!fbo)throw Error('SubViewport allocation failed')
-    gl.bindFramebuffer(gl.FRAMEBUFFER,fbo)
-    gl.bindTexture(gl.TEXTURE_2D,color)
-    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,width,height,0,gl.RGBA,gl.UNSIGNED_BYTE,null)
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR)
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR)
-    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,color,0)
-    gl.bindRenderbuffer(gl.RENDERBUFFER,depth)
-    gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,width,height)
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,depth)
-    if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Incomplete SubViewport')
-    gl.bindTexture(gl.TEXTURE_2D,null)
-    const result={fbo,depth,color,width,height}
+    let result:Target
+    try{
+      result=this.allocate(width,height,gl.DEPTH_COMPONENT24)
+    }catch{
+      // Some mini-game bridges throw instead of reporting an unsupported format.
+      result=this.allocate(width,height,gl.DEPTH_COMPONENT16)
+    }
     this.targets.set(node,result)
     return node.$target=result
+  }
+  private allocate(width:number,height:number,format:number):Target{
+    const gl=this.gl
+    let fbo:Handle|null=null,depth:Handle|null=null,color:Handle|null=null
+    try{
+      fbo=gl.createFramebuffer()
+      depth=gl.createRenderbuffer()
+      color=gl.createTexture()
+      if(!depth||!color||!fbo)throw Error('SubViewport allocation failed')
+      gl.bindFramebuffer(gl.FRAMEBUFFER,fbo)
+      gl.bindTexture(gl.TEXTURE_2D,color)
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,width,height,0,gl.RGBA,gl.UNSIGNED_BYTE,null)
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR)
+      gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,color,0)
+      gl.bindRenderbuffer(gl.RENDERBUFFER,depth)
+      gl.renderbufferStorage(gl.RENDERBUFFER,format,width,height)
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,depth)
+      const status=gl.checkFramebufferStatus(gl.FRAMEBUFFER)
+      if(status==null||status!==gl.FRAMEBUFFER_COMPLETE)throw Error('Incomplete SubViewport')
+      gl.bindTexture(gl.TEXTURE_2D,null)
+      gl.bindRenderbuffer(gl.RENDERBUFFER,null)
+      gl.bindFramebuffer(gl.FRAMEBUFFER,null)
+      return {fbo,depth,color,width,height}
+    }catch(error){
+      // Preserve the original error and still try every release if the bridge throws again.
+      try{gl.bindTexture(gl.TEXTURE_2D,null)}catch{}
+      try{gl.bindRenderbuffer(gl.RENDERBUFFER,null)}catch{}
+      try{gl.bindFramebuffer(gl.FRAMEBUFFER,null)}catch{}
+      try{if(fbo)gl.deleteFramebuffer(fbo)}catch{}
+      try{if(depth)gl.deleteRenderbuffer(depth)}catch{}
+      try{if(color)gl.deleteTexture(color)}catch{}
+      throw error
+    }
   }
   render(game:SpatialGame){
     this.device.begin()
