@@ -97,6 +97,7 @@ export function spatialAudio(sdk,syncLoops=false){
       async load(file){if(!ready.has(file))throw Error('Audio is not mounted: '+file)},
       suspend:()=>pause(true),resume:()=>pause(false)}:undefined,
     load,pause,dispose,
+    unlock(){if(!disposed&&!paused)backend?.unlock?.()},
     release(file){
       ready.delete(file)
       fallback.delete(file)
