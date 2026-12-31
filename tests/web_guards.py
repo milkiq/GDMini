@@ -37,7 +37,11 @@ def main(work):
     script.write_text('extends Node\nfunc unpack(value: PackedByteArray):\n    return value.decode_var(0, true)\n', 'utf8')
     for renderer in ['webgl2', 'webgl3d']:
         rejected(project, work / renderer, renderer, 'VARIANT_OBJECTS')
-    legacy = source.CACHE / source.PIN['legacy_recorder']['recorder_dir']
+    previous = source.PIN.get('legacy_recorder')
+    if not previous:
+        print('SKIP optional old Recorder diagnostic, no previous Recorder for this host')
+        return
+    legacy = source.CACHE / previous['recorder_dir']
     if not legacy.is_dir():
         print('SKIP optional old Recorder diagnostic, previous toolchain absent')
         return
