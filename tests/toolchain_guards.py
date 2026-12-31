@@ -423,9 +423,10 @@ class Packaging(Tools):
 class Recorder(Tools):
     def git(self, *args):
         env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+        # Snapshots include .git, so fixture commits must not leave background maintenance racing them.
         return subprocess.check_output(
             ['git', '-C', self.src, '-c', 'user.name=fixture', '-c', 'user.email=test@example.invalid',
-             '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=disabled', *args],
+             '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=disabled', '-c', 'maintenance.auto=false', *args],
             env=env, stderr=subprocess.PIPE, text=True).strip()
 
     def setUp(self):
