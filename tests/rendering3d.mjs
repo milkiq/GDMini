@@ -223,7 +223,21 @@ assert.ok(clipped.depthFragment)
 assert.equal(clipped.alpha,false)
 assert.notEqual(shader,clipped)
 const custom=shaderSource('shader_type spatial; void light(){DIFFUSE_LIGHT+=LIGHT_COLOR*ATTENUATION/PI;}')
-assert.ok(custom.fragment.includes('light();'))
+assert.ok(custom.fragment.includes('_gd_light();'))
+const collision=shaderSource(`shader_type spatial;
+  void light() { DIFFUSE_LIGHT += ALBEDO; }
+  varying vec3 light;
+  void vertex() { light = vec3(1.0); }
+  void fragment() { ALBEDO = light; }`)
+assert.ok(collision.vertex.includes('out vec3 light;'))
+assert.ok(collision.vertex.includes('light = vec3(1.0);'))
+assert.ok(collision.fragment.includes('in vec3 light;'))
+assert.ok(collision.fragment.includes('ALBEDO = light;'))
+assert.ok(collision.fragment.includes('void _gd_light()'))
+assert.ok(collision.fragment.includes('_gd_light();'))
+const reserved=shaderSource('shader_type spatial; uniform float _gd_light; void light(){DIFFUSE_LIGHT+=vec3(_gd_light);}')
+assert.ok(reserved.fragment.includes('void _gd_light1()'))
+assert.ok(reserved.fragment.includes('_gd_light1();'))
 assert.ok(custom.fragment.includes('LIGHT_IS_DIRECTIONAL'))
 const env=make('Environment',{ambient_light_source:2,ambient_light_color:new Color(0,0,1),ambient_light_energy:.6})
 env.set_fog_enabled(true)
