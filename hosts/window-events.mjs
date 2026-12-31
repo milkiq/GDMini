@@ -12,8 +12,11 @@ export function webFeatures(nav){
   if(/Linux|X11|CrOS|BSD/.test(name))features.push('web_linuxbsd')
   return features
 }
+export function miniInfo(sdk,method){
+  try{return sdk[method]?.()}catch{/* Optional SDK query may be unavailable. */}
+}
 export function miniFeatures(sdk,info){
-  const name=info?.platform??sdk.getDeviceInfo?.()?.platform??sdk.getSystemInfoSync?.()?.platform??''
+  const name=info?.platform??miniInfo(sdk,'getDeviceInfo')?.platform??miniInfo(sdk,'getSystemInfoSync')?.platform??''
   return ['mobile',...(/ios/i.test(name)?['ios']:/android/i.test(name)?['android']:[])]
 }
 

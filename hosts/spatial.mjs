@@ -6,7 +6,7 @@ import {spatialAudio} from './spatial-audio.mjs'
 import {spatialInput} from './spatial-input.mjs'
 import {InputEventKey} from '../dist/ports.js'
 import {keyParams} from './keyboard.mjs'
-import {webFeatures,miniFeatures,windowEvents} from './window-events.mjs'
+import {webFeatures,miniFeatures,miniInfo,windowEvents} from './window-events.mjs'
 import {browserArea,safePixels} from './handheld.mjs'
 import {bufferMotion} from './pointer-details.mjs'
 import {pollGamepads} from './gamepads.mjs'
@@ -27,8 +27,8 @@ function context(canvas){
 }
 
 function settings(sdk){
-  if(sdk)return {locale:sdk.getAppBaseInfo?.()?.language||sdk.getWindowInfo?.()?.language||
-    sdk.getSystemInfoSync?.()?.language||'en',mobile:true}
+  if(sdk)return {locale:miniInfo(sdk,'getAppBaseInfo')?.language||miniInfo(sdk,'getWindowInfo')?.language||
+    miniInfo(sdk,'getSystemInfoSync')?.language||'en',mobile:true}
   const query=new URLSearchParams(window.location.search),args=[]
   const level=query.get('level')
   if(level&&/^[1-9]\d*$/.test(level))args.push('--level',level)
@@ -107,10 +107,15 @@ export async function bootSpatial(data,createGame,sdk){
     }
   }
   function resize(event={}){
-    const info=sdk&&(sdk.getWindowInfo?.()??sdk.getSystemInfoSync())
-    rect=sdk?{left:0,top:0,width:event.windowWidth??info.windowWidth,height:event.windowHeight??info.windowHeight}:
+    let fallback
+    const system=()=>fallback??=miniInfo(sdk,'getSystemInfoSync')??{}
+    const info=sdk&&(miniInfo(sdk,'getWindowInfo')??system())
+    const valid=n=>Number.isFinite(n)&&n>0?n:undefined
+    rect=sdk?{left:0,top:0,width:event.windowWidth??info?.windowWidth??system().windowWidth,
+      height:event.windowHeight??info?.windowHeight??system().windowHeight}:
       canvas.getBoundingClientRect()
-    const ratio=(sdk?event.pixelRatio??info.pixelRatio:window.devicePixelRatio)||1
+    const ratio=(sdk?valid(event.pixelRatio)??valid(info?.pixelRatio)??valid(system().pixelRatio):
+      valid(window.devicePixelRatio))??1
     if(!(rect.width>0&&rect.height>0)){
       if(mapping)return
       throw Error('Invalid host canvas dimensions')
