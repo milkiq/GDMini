@@ -83,6 +83,7 @@ def _validate_packages(rules):
     _fields(rules, 'packages.', ('media',), dict)
     _fields(rules, 'packages.', ('packages',), list)
     media = rules.get('media', {})
+    _fields(media, 'packages.media.', ('mesh_zlib',), bool)
     _fields(media, 'packages.media.', ('audio', 'images'), dict)
     _fields(media.get('audio', {}), 'packages.media.audio.', ('mp3_kbps', 'wav_rate', 'wav_to_mp3_kbps'), int)
     _fields(media.get('images', {}), 'packages.media.images.', ('jpeg_quality', 'webp_quality', 'rgb_bits', 'min_bytes'), int)

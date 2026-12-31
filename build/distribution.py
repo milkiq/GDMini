@@ -86,6 +86,7 @@ def arrange(ir, source_files, rules, target):
         # the delivery copy before cost/ownership analysis or emitting JS keys.
         package_owners(linked,rules)
         options=rules['media']
+        check(not options.get('mesh_zlib'),'PACKAGE_RULE','media.mesh_zlib','requires webgl3d')
         before=sum(map(len,files.values()))
         if options.get('images'):
             from image_optimize import optimize_images

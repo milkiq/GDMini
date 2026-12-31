@@ -197,6 +197,7 @@ module.exports=function defines(work,plan,target,renderer,physics='planck'){
       (ids.has('scene_timers')&&ids.has('areas'))),
     GDMINI_PHYSICS:has('physics'),
     GDMINI_PACKAGES:has('packages'),
+    GDMINI_TABLE_ZLIB:has('mesh_zlib'),
     GDMINI_SCRIPT_CLASSES:has('scripts'),
     GDMINI_SCRIPT_SERVICES:has('script_services'),
     GDMINI_SIGNAL_INFO:has('signal_info'),

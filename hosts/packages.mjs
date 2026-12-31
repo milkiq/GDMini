@@ -1,6 +1,8 @@
 // The mini-game SDK owns package storage; the game owns decoded resources.
 // Browser loads the same physical files independently. Neither path inlines
 // missing assets or evaluates anything received as resource data.
+import {inflateStream} from '../dist/compression.js'
+
 let table
 function checksum(bytes){
   if(!table)table=Uint32Array.from({length:256},(_,i)=>{
@@ -31,6 +33,27 @@ function parse(bytes,path){
     }
     return JSON.parse(src)
   }catch{throw Error('Invalid JSON payload '+path)}
+}
+
+function verify(asset,bytes){
+  const {path}=asset
+  if(bytes.byteLength!==asset.bytes)throw Error('Package size mismatch '+path)
+  if(checksum(bytes)!==asset.crc32)throw Error('Package checksum mismatch '+path)
+}
+
+// Also exported for custom ESM transports. Verify both representations before
+// publishing anything to the package manager.
+export function decodePackageTable(asset,bytes){
+  verify(asset,bytes)
+  const {path}=asset
+  if(asset.encoding===undefined)return parse(bytes,path)
+  if((typeof GDMINI_TABLE_ZLIB==='undefined'||GDMINI_TABLE_ZLIB)&&asset.encoding==='zlib'){
+    const plain=inflateStream(bytes,15,asset.plainBytes)
+    if(!plain||plain.byteLength!==asset.plainBytes)throw Error('Invalid compressed table '+path)
+    if(checksum(plain)!==asset.plainCrc32)throw Error('Table checksum mismatch '+path)
+    return parse(plain,path)
+  }
+  throw Error('Unsupported table encoding '+path)
 }
 
 // A task may call its callbacks synchronously, after a timeout, or after its
@@ -91,9 +114,8 @@ export function packageHost(host,sdk,{timeout=30000,loadVerified}={}){
       if(signal.aborted)throw Error('Package request cancelled: '+path)
       if(typeof raw?.byteLength!=='number')throw Error('Expected binary file '+path)
       const bytes=ArrayBuffer.isView(raw)?new Uint8Array(raw.buffer,raw.byteOffset,raw.byteLength):new Uint8Array(raw)
-      if(bytes.byteLength!==asset.bytes)throw Error('Package size mismatch '+path)
-      if(checksum(bytes)!==asset.crc32)throw Error('Package checksum mismatch '+path)
-      if(kind==='data')return parse(bytes,path)
+      if(kind==='data')return decodePackageTable(asset,bytes)
+      verify(asset,bytes)
       // Spatial textures can have a separate alpha file. Keep transport,
       // timeout, integrity and cancellation common to all media consumers.
       if(loadVerified)return timed(signal,path,timeout,()=>loadVerified(key,asset,bytes,signal))

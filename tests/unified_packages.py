@@ -214,6 +214,51 @@ class UnifiedPackages(unittest.TestCase):
                 channels[key] = [v for v, in struct.iter_unpack('<' + encoded[0], binary)]
         self.assertEqual(channels, data)
 
+    def test_zlib_mesh_budget_and_raw_fallback(self):
+        import json
+        import zlib
+        from spatial_media import deliver
+
+        def build(count, limit, media):
+            ir, _ = fixture()
+            ir['textures'] = {}
+            graph = ir.pop('graph')
+            mesh = ROOM + '::Mesh'
+            graph[ROOM]['dependencies'] = [mesh]
+            graph[mesh] = dict(kind='ArrayMesh', dependencies=[])
+            ir['catalog'] = {mesh: dict(kind='ArrayMesh', surfaces=[{'0': [0.1] * count}, {'0': [1, 2, 3]}])}
+            rules = export_rules(dict(media=media, startup_pack_bytes=limit), 'wechat', spatial=True)
+            files, report = deliver(ir, '', graph, {}, 'wechat', rules, False)
+            assets = ir['package_manifest']['assets']
+            return [(s['asset'], assets[s['asset']]) for s in ir['catalog'][mesh]['surfaces']], files, report
+
+        with self.assertRaisesRegex(Unsupported, 'CONFIG'):
+            validate_config({'packages': {'media': {'mesh_zlib': 'yes'}}})
+        with self.assertRaisesRegex(Unsupported, 'PACKAGE_RULE'):
+            build(30000, 1024, {'mesh_zlib': 1})
+        with self.assertRaisesRegex(Unsupported, 'PACKAGE_BUDGET'):
+            build(30000, 1024, {})
+        policy = {'mesh_zlib': True}
+        expected = build(30000, 200000, {})
+        assets, files, report = build(30000, 1024, policy)
+        (key, item), (small, raw) = assets
+        self.assertEqual(key, expected[0][0][0])
+        self.assertEqual(item['encoding'], 'zlib')
+        packed = files[item['path']]
+        plain = zlib.decompress(packed)
+        self.assertEqual(plain, expected[1][expected[0][0][1]['path']])
+        self.assertEqual(json.loads(plain), [[0.1] * 30000])
+        self.assertTrue(item['path'].endswith('/' + sha(packed) + '.bin'))
+        self.assertEqual((item['bytes'], item['crc32']), (len(packed), zlib.crc32(packed)))
+        self.assertEqual((item['plainBytes'], item['plainCrc32']), (len(plain), zlib.crc32(plain)))
+        self.assertEqual(report['mesh_zlib'], dict(tables=1, before=len(plain), after=len(packed)))
+        self.assertEqual(report['files'][key]['decoded_bytes'], len(plain))
+        self.assertTrue(all(pack['bytes'] <= 1024 for pack in report['packages'].values()))
+        self.assertNotIn('encoding', raw)
+        self.assertEqual(files[raw['path']], b'[[1,2,3]]')
+        # A small but compressible project should not pay the decoder cost.
+        self.assertEqual(build(1500, 8000, policy)[:2], build(1500, 8000, {})[:2])
+
     def test_budget_includes_every_physical_entry_and_final_script(self):
         ir, files = fixture()
         rules = export_rules({'startup_pack_bytes': 16, 'packages': [

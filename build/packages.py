@@ -79,8 +79,9 @@ def _groups(ir, rules):
           'PACKAGE_RULE', 'prefetch', 'auto strategy accepts manual or first_present')
     if 'media' in rules:
         media=rules['media']
-        check(type(media) is dict and set(media)<={'images','audio'},
-              'PACKAGE_RULE','media','expected images or audio delivery options')
+        check(type(media) is dict and set(media)<={'images','audio','mesh_zlib'},
+              'PACKAGE_RULE','media','expected images, audio or mesh_zlib delivery options')
+        check(type(media.get('mesh_zlib', False)) is bool, 'PACKAGE_RULE', 'media.mesh_zlib', 'expected a boolean')
         if 'images' in media:
             from image_optimize import validate_image_options
             validate_image_options(media['images'])
@@ -301,6 +302,23 @@ def _validate_files(files):
         check(not digest or digest[1] == sha(content), 'PACKAGE_FILE', key, 'content digest mismatch')
 
 
+def _compress_mesh_tables(files, uses):
+    """Keep the raw content key for surface references. Only physical paths change."""
+    candidates = {}
+    saved = 0
+    for key, use in uses.items():
+        if use['roles'] != {'mesh'} or not 128 <= len(files[key]) <= 8 * 1024 * 1024:
+            continue  # Respect inflateStream's output ceiling.
+        packed = zlib.compress(files[key], level=9)
+        # Allow room for the additional JSON manifest fields on each table.
+        delta = len(files[key]) - len(packed) - 96
+        if delta > 0:
+            candidates[key] = packed
+            saved += delta
+    # Reserve a conservative allowance for the bundled decoder and its notice.
+    return candidates if saved >= 64 * 1024 else {}
+
+
 def _partitions(keys, files, limit):
     """First fit decreasing within a single readiness group, on every host."""
     sizes = []
@@ -375,7 +393,9 @@ def plan_packages(ir, files, rules, target, *, final_budgets=False):
             for path, name in owners.items():
                 if name in empty:
                     owners[path] = resources[path]['package'] = _MAIN
-    logical, installs, locations, mounts = _placement(rules, uses, owners, files)
+    compressed = _compress_mesh_tables(files, uses) if rules.get('media', {}).get('mesh_zlib') else {}
+    delivery = {**files, **compressed} if compressed else files
+    logical, installs, locations, mounts = _placement(rules, uses, owners, delivery)
     names = [name for group in logical for name in mounts.get(group, [group])] + installs
     roots = {_MAIN: '', **{name: 'packs/' + name + '/' for name in names}}
     physical = {}
@@ -412,16 +432,19 @@ def plan_packages(ir, files, rules, target, *, final_budgets=False):
             emit(name, roots[name] + 'game.js', _ENTRY)
     # The codecs have already assigned one content-addressed key per distinct
     # byte payload. Several logical resources can have different cache identities.
-    for key, content in sorted(files.items()):
+    if compressed:
+        report['mesh_zlib'] = dict(tables=len(compressed), before=sum(len(files[k]) for k in compressed),
+                                   after=sum(map(len, compressed.values())))
+    for key, content in sorted(delivery.items()):
         use = uses.get(key)
         check(use or key.endswith(('.txt', '.md')), 'PACKAGE_FILE', key, 'unassigned payload')
         refs = sorted(use['resources']) if use else []
         consumers = sorted({owners[p] for p in refs})
         owner = consumers[0] if len(consumers) == 1 else _MAIN
         name = locations.get(key, owner)
-        path = roots[name] + key
+        path = roots[name] + ('assets/' + sha(content) + '.bin' if key in compressed else key)
         emit(name, path, content)
-        decoded = use['decoded_bytes'] if use else None
+        decoded = len(files[key]) if key in compressed else use['decoded_bytes'] if use else None
         report['files'][key] = {'path': path, 'package': name, 'bytes': len(content), 'sha256': sha(content),
                                 'decoded_bytes': decoded, 'resources': refs, 'consumers': consumers,
                                 'roles': sorted(use['roles']) if use else ['notice']}
@@ -435,6 +458,9 @@ def plan_packages(ir, files, rules, target, *, final_budgets=False):
                 report['deduplicated_bytes'] += max(0, len(refs) - 1) * len(content)
             manifest['assets'][key] = {'path': path, 'bytes': len(content), 'kind': use['kind'],
                                        'crc32': zlib.crc32(content)}
+            if key in compressed:
+                manifest['assets'][key].update(encoding='zlib', plainBytes=decoded, plainCrc32=zlib.crc32(files[key]))
+                report['files'][key]['encoding'] = 'zlib'
             manifest['packages'][owner]['assets'].append(key)
     report['logical_digest'] = sha(json.dumps({
         'graph': ir['graph'], 'resources': report['resources'], 'aliases': report['aliases'],
