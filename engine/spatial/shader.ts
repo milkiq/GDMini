@@ -17,7 +17,9 @@ export interface ShaderSource {
   depthFragment?:string
   alpha:boolean
 }
-const prefix=`#version 300 es
+// Spatial materials feed a linear lighting pipeline before the final sRGB
+// conversion. Canvas shaders write their COLOR directly to the framebuffer.
+const preamble=(canvas:boolean)=>`#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
@@ -26,7 +28,7 @@ precision highp sampler2DShadow;
 #define CURRENT_RENDERER RENDERER_COMPATIBILITY
 #define RENDERER_MOBILE 1
 #define RENDERER_FORWARD_PLUS 2
-#define OUTPUT_IS_SRGB true
+#define OUTPUT_IS_SRGB ${canvas}
 #define CLIP_SPACE_FAR -1.0
 #define PI 3.141592653589793
 #define TAU 6.283185307179586
@@ -287,6 +289,7 @@ export function shaderSource(source:string):ShaderSource{
   const head=/\bshader_type\s+(\w+)\s*;/.exec(code)
   if(!head||!['spatial','canvas_item'].includes(head[1]))throw Error('Expected spatial or canvas_item shader')
   const canvas=head[1]==='canvas_item',modes=new Set<string>()
+  const prefix=preamble(canvas)
   const uniforms=new Map<string,Uniform>()
   code=code.replace(head[0],'').replace(/\brender_mode\s+([^;]+);/g,(_,list)=>{
     for(const name of split(list))modes.add(name)

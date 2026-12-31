@@ -11,6 +11,8 @@
 - 相机可以覆盖 `WorldEnvironment` 的环境。支持背景色及能量、关闭环境光或使用背景色、指定颜色或天空、指数雾、深度雾、高度雾和近似太阳散射。`fog_sky_affect` 独立控制天空和纯色背景上的雾，透明视口会跳过背景绘制。反射探针、实时全局照明和体积雾尚未实现。
 - [Environment](https://docs.godotengine.org/en/stable/classes/class_environment.html) 支持曝光、白点和 Linear、Reinhard、Filmic、ACES、AgX 五种 SDR 色调映射。AgX 单独使用 `tonemap_agx_white` 和 `tonemap_agx_contrast`。天空和几何体按线性颜色计算，叠加雾后变换到屏幕颜色。没有雾的纯色背景沿用 Compatibility 的直接清屏路径。未实现 HDR 屏幕输出、自动曝光和完整后处理链。
 
+空间着色器中 `OUTPUT_IS_SRGB` 为 `false`，`ALBEDO` 等颜色使用线性值，渲染器在输出时统一编码为 sRGB。`canvas_item` 中该标志为 `true`，直接输出 `COLOR`。完成 `npm run build` 和 `npm ci --prefix compat --ignore-scripts` 后，设置 `CHROME` 指向浏览器可执行文件并运行 `node compat/spatial-color.cjs`，可单独检查这两条路径的中灰像素。
+
 ## 天空和全景图
 
 在 `WorldEnvironment.environment` 或 `Camera3D.environment` 选择 `Environment.BG_SKY`，设置 `Sky.sky_material`。每个视口使用独立的相机和环境，透明视口可继续接收天空光照。支持 `sky_rotation`、`sky_custom_fov`、天空对环境光的贡献、反射来源和 `fog_sky_affect`。

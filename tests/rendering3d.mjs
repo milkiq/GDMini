@@ -20,6 +20,12 @@ const v=(x=0,y=0,z=0)=>new Vector3(x,y,z)
 const near=(a,b,eps=.0001,label='value')=>assert.ok(Math.abs(a-b)<=eps,label+': '+a+' vs '+b)
 const identity=new Transform3D()
 
+for(const type of ['spatial','canvas_item']){
+  const program=shaderSource('shader_type '+type+';')
+  for(const stage of [program.vertex,program.fragment])
+    assert.ok(stage.includes('#define OUTPUT_IS_SRGB '+(type==='canvas_item')))
+}
+
 for(const [name,props,count,triangles] of [
   ['PlaneMesh',{subdivide_width:2,subdivide_depth:1},12,12],
   ['QuadMesh',{subdivide_depth:1},6,4],
