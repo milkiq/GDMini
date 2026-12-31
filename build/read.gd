@@ -677,6 +677,8 @@ func _initialize():
     if not is_equal_approx(joint_bias,0.2) or iterations != 16:
         cfg.joint_solver2d = [joint_bias, iterations]
     if request.get("physics3d",false):
+        if ProjectSettings.get_setting("gdmini/wechat/avoid_menu_button",false) == true:
+            cfg.avoid_wechat_menu = true
         var pan3d = ProjectSettings.get_setting("audio/general/3d_panning_strength",0.5)
         if pan3d != 0.5:cfg.panning_strength_3d = pan3d
         var direction = ProjectSettings.get_setting("physics/3d/default_gravity_vector",Vector3.DOWN)

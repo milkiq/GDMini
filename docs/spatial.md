@@ -85,3 +85,14 @@ python -B -X utf8 build/cli.py examples/spatial --renderer webgl3d --target wech
 npm ci --prefix compat --ignore-scripts
 node compat/spatial.cjs .work/orbit/payload browser --restore
 ```
+
+## 微信顶部菜单避让
+
+微信 3D 小游戏默认使用系统安全区。如果整行按钮都需要避开右上角的菜单胶囊，在 `project.godot` 的 `[gdmini]` 段加入以下设置，然后重新导出。
+
+```ini
+[gdmini]
+wechat/avoid_menu_button=true
+```
+
+在游戏中读取 `DisplayServer.get_display_safe_area()`。启用后，安全区上边取系统安全区顶部和菜单底边中较低的位置，左右边界和底边保持不变。返回值使用实际绘制缓冲的像素坐标，无需再乘设备倍率。窗口大小变化和回到前台时，宿主会重新查询菜单位置。菜单信息缺失或异常时沿用系统安全区。该选项不会自动移动控件，也不影响其他平台。
