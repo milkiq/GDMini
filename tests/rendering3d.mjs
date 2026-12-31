@@ -210,6 +210,60 @@ near(new Lights(identity,[fading],1).select(1,v())[8],Math.PI/2)
 fading.position=v(0,0,7)
 assert.equal(new Lights(identity,[fading],1).select(1,v()).length,0)
 
+{
+  const {BitmapImage}=await import('../dist/spatial/resources.js')
+  const {Device}=await import('../dist/spatial/gpu.js')
+  const surface=(w,h)=>{
+    let pixels=new Uint8ClampedArray(w*h*4)
+    const ctx={createImageData:()=>({data:new Uint8ClampedArray(w*h*4)}),
+      putImageData:image=>pixels.set(image.data),getImageData:()=>({data:pixels.slice()})}
+    return {getContext:()=>ctx,width:w,height:h}
+  }
+  for(const host of [{surface},{}]){
+    const image=new BitmapImage({host},'Image').init(1,1)
+    const red=new Color(1,0,0),green=new Color(0,1,0),blue=new Color(0,0,1)
+    const uploads=[],textures=new Map()
+    let bound,mips=0
+    const device=new Device({
+      getParameter:()=>16,pixelStorei(){},frontFace(){},vertexAttrib4f(){},activeTexture(){},
+      createSampler:()=>({}),samplerParameteri(){},bindSampler(){},deleteSampler(){},
+      createTexture:()=>({}),bindTexture:(_,t)=>bound=t,deleteTexture:t=>textures.delete(t),
+      texImage2D(...args){uploads.push('new');textures.set(bound,[...args.at(-1)])},
+      texSubImage2D(...args){uploads.push('update');textures.set(bound,[...args.at(-1)])},
+      generateMipmap(){mips++},bindVertexArray(){}
+    })
+    const pixel=(tex,srgb=false)=>{
+      device.texture(0,tex,srgb,['filter_linear_mipmap'])
+      return textures.get(bound)
+    }
+    image.set_pixel(0,0,red)
+    const a=game.staticCall('ImageTexture','create_from_image',image)
+    assert.deepEqual(pixel(a),[255,0,0,255])
+    image.set_pixel(0,0,green)
+    const b=game.staticCall('ImageTexture','create_from_image',image)
+    assert.notEqual(a.source(),b.source())
+    assert.deepEqual(pixel(b),[0,255,0,255])
+    assert.deepEqual(pixel(a),[255,0,0,255])
+    assert.deepEqual(uploads,['new','new'])
+    assert.deepEqual(pixel(b,true),[0,255,0,255])
+    image.set_pixel(0,0,blue)
+    game.call(b,'update',image)
+    image.set_pixel(0,0,red)
+    assert.deepEqual(pixel(b),[0,0,255,255])
+    assert.deepEqual(pixel(b,true),[0,0,255,255])
+    assert.deepEqual(pixel(b),[0,0,255,255])
+    assert.deepEqual(pixel(a),[255,0,0,255])
+    assert.deepEqual(a.get_image().get_pixel(0,0),red)
+    assert.deepEqual(b.get_image().get_pixel(0,0),blue)
+    assert.throws(()=>b.update(new BitmapImage({host},'Image').init(2,1)),/original image size/)
+    assert.deepEqual(uploads,['new','new','new','update','update'])
+    assert.equal(mips,uploads.length)
+    device.finish(true)
+    assert.equal(textures.size,0)
+  }
+  console.log('PASS independent ImageTexture snapshots, explicit GPU updates and mipmaps')
+}
+
 const paint=make('StandardMaterial3D')
 paint.set_feature(0,true)
 paint.set_emission(new Color(.4,.3,.2))

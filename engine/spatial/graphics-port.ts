@@ -34,7 +34,7 @@ export interface GL extends WebGL2Surface<unknown>,Readonly<Record<MoreConstants
   texImage2D(target:number,level:number,internal:number,width:number,height:number,border:number,
              format:number,type:number,pixels:Uint8Array|Uint32Array|Float32Array|null):void
   texSubImage2D(target:number,level:number,x:number,y:number,width:number,height:number,
-                format:number,type:number,pixels:Float32Array):void
+                format:number,type:number,pixels:Float32Array|Uint8Array):void
   getActiveUniform(program:Handle,index:number):{name:string,size:number}|null
   bufferData(target:number,bytes:number|Uint32Array|Float32Array,usage:number):void
   pixelStorei(key:number,value:number|boolean):void
