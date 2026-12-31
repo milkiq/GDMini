@@ -66,8 +66,10 @@ export async function bootSpatial(data,createGame,sdk){
   let stopped=false,hidden=false,lost=false,previous,pending,dismiss,poll,sensors
   function clearSplash(){dismiss?.();dismiss=undefined}
   function unschedule(){
-    if(pending?.id!==undefined&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(pending.id)
+    const request=pending
     pending=undefined
+    if(request?.timer!==undefined)clearTimeout(request.timer)
+    else if(request?.id!==undefined&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(request.id)
   }
   function dispose(){
     if(stopped)return
@@ -148,7 +150,14 @@ export async function bootSpatial(data,createGame,sdk){
     // Some mini-game queues keep an old callback through hide/show and do
     // not expose cancelAnimationFrame. Only the current request may advance.
     const request=pending={}
-    request.id=requestAnimationFrame(now=>{if(pending===request)frame(now)})
+    let registering=true
+    request.id=requestAnimationFrame(now=>{
+      if(pending!==request)return
+      if(!registering){frame(now);return}
+      // A synchronous bridge must unwind before the next registration.
+      request.timer=setTimeout(()=>{if(pending===request)frame(now)},0)
+    })
+    registering=false
   }
   function frame(now){
     pending=undefined
