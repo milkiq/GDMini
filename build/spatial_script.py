@@ -163,6 +163,8 @@ class Compiler:
                     meta[tag] = True
             if spec['base'] == 'Resource':
                 meta['storage'] = spec['exports']
+            if spec.get('constants'):
+                meta['constants'] = {safe(key, path): value for key, value in spec['constants'].items()}
             for key, ref in {**spec.get('inner_classes', {}), **spec.get('script_refs', {})}.items():
                 check(ref in self.index, 'MISSING_SCRIPT', path, ref)
                 meta['refs'][safe(key, path)] = self.index[ref]

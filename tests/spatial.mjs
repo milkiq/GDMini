@@ -117,6 +117,24 @@ for(let i=0;i<30;i++)game.step(1/60)
 near(child.position,new Vector3(.5,2,1))
 assert.equal(simple().frame,0)
 
+{
+  const base={path:'res://base.gd',base:'Node2D',methods:{},static:{},access:{},refs:{},
+    fields:[],variables:[],signals:[],constants:{PRICE:17,FREE:false}}
+  const item={...base,path:'res://item.gd',parent:0,constants:{TINT:{k:'Color',v:[1,0,0,1]}}}
+  const data=simple().project
+  data.lineage.Node2D=['CanvasItem']
+  const world=new SpatialGame(data,{classes:[base,item],bind:()=>[]})
+  for(const owner of [world.scripts[1],world.scripts[1].new()]){
+    assert.equal(world.get(owner,'PRICE'),17)
+    assert.equal(world.get(owner,'FREE'),false)
+    assert.equal(world.get(owner,'TINT').r,1)
+    assert.throws(()=>world.set(owner,'PRICE',0),/Read-only script constant PRICE/)
+    assert.equal(world.get(owner,'PRICE'),17)
+    assert.throws(()=>world.get(owner,'MISSING'),/Unknown property/)
+  }
+  assert.throws(()=>world.get(world.scripts[0].new(),'TINT'),/Unknown property/)
+}
+
 const surface=game.makeNative('SurfaceTool')
 surface.begin(4)
 for(const v of [[0,0],[1,0],[0,1],[1,1]])surface.add_vertex(new Vector3(...v,0))

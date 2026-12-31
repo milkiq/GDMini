@@ -72,6 +72,7 @@ export interface ScriptInfo {
   tool?:boolean
   abstract?:boolean
   refs:Record<string,number>
+  constants?:Record<string,unknown>
   variables:[string,string][]
   access:Record<string,{get?:string,set?:string}>
 }

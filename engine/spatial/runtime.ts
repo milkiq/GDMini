@@ -343,6 +343,10 @@ export class SpatialGame implements World {
       for(const meta of s.$chain){
         for(const [k,i] of Object.entries(meta.static))assignMethod(s,k,this.methods[i])
         for(const [k,i] of Object.entries(meta.refs))s[checked(k)]=this.scripts[i]
+        for(const [key,raw] of Object.entries(meta.constants??{})){
+          const value=this.decode(raw)
+          Object.defineProperty(s,checked(key),{get:()=>value,set(){throw TypeError('Read-only script constant '+key)}})
+        }
       }
       s.$meta.variables.forEach(([name],i)=>{
         Object.defineProperty(s,checked(name),{get:()=>s.$vars[i],set:v=>{s.$vars[i]=v}})
@@ -593,6 +597,10 @@ export class SpatialGame implements World {
       for(const meta of script.$chain){
         for(const [name,i] of Object.entries(meta.methods))assignMethod(p,name,this.methods[i])
         for(const [name,i] of Object.entries(meta.static))if(!name.startsWith('@'))assignMethod(p,name,this.methods[i].bind(script))
+        // Dynamic reads use the actual script's prototype. Share each
+        // session's decoded values and read-only accessors across instances.
+        for(const key of Object.keys(meta.constants??{}))
+          Object.defineProperty(p,key,Object.getOwnPropertyDescriptor(script,key)!)
         for(const k of meta.fields){
           if(own(p,k))continue
           const prop=meta.access[k]
