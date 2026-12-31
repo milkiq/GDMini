@@ -8,10 +8,14 @@ export function douyinAudio(tt,syncLoops=false,managed=false){
   if(!shared&&!tt.createWebAudioContext)
     throw Error('Audio requires a Web Audio context. Audio assets also require packaged file access')
   const ctx=shared?tt.getAudioContext():tt.createWebAudioContext()
-  const hide=()=>audio.suspend(),show=()=>{
-    if(ctx.state==='suspended'||ctx.state==='interrupted')ctx.resume?.()?.catch?.(()=>{})
-    audio.resume()
+  // Some hosts require a gesture. Calling resume outside that gesture may
+  // throw or reject, so leave the next foreground press free to try again.
+  function unlock(){
+    try{
+      if(ctx.state==='suspended'||ctx.state==='interrupted')ctx.resume?.()?.catch?.(()=>{})
+    }catch{/* Access is still restricted. */}
   }
+  const hide=()=>audio.suspend(),show=()=>{unlock();audio.resume()}
   const audio=webAudio(ctx,path=>new Promise((resolve,reject)=>{
     fs??=tt.getFileSystemManager?.()
     if(!fs?.readFile)throw Error('Audio assets require packaged file access')
@@ -21,7 +25,7 @@ export function douyinAudio(tt,syncLoops=false,managed=false){
     if(!managed){tt.offHide?.(hide);tt.offShow?.(show)}
     if(!shared)ctx.close?.()
   },!shared,syncLoops)
-  if(managed)return {...audio,resume:show}
+  if(managed)return {...audio,resume:show,unlock}
   tt.onHide?.(hide);tt.onShow?.(show)
   return audio
 }

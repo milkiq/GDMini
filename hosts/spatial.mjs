@@ -222,6 +222,7 @@ export async function bootSpatial(data,createGame,sdk){
     })
     if(stopped)return
     sound?.pause(hidden||lost)
+    sound?.unlock()
     // Preserve the font family getter as late packages are mounted or evicted.
     host=Object.assign(assets,options,{storage:saveStorage(sdk,true),audio:sound?.audio,
       log:(level,...args)=>console[level](...args),
@@ -274,7 +275,11 @@ export async function bootSpatial(data,createGame,sdk){
       }
     }
     function listenInput(target,name,fn){
-      on(target,name,event=>{if(!hidden&&!lost)fn(event)})
+      on(target,name,event=>{
+        if(hidden||lost)return
+        if(name==='TouchStart')sound?.unlock()
+        fn(event)
+      })
     }
     const dispatch=typeof GDMINI_BUFFERED_INPUT!=='undefined'&&GDMINI_BUFFERED_INPUT?
       bufferMotion(game.tree.input,event=>game.dispatch(event)):event=>game.dispatch(event)
