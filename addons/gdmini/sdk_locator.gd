@@ -61,7 +61,8 @@ static func _find_recorder_in(path: String) -> String:
         return ""
     if FileAccess.file_exists(path):
         return path
-    for name in RECORDER_NAMES:
+    var names := ["godot.macos.template_debug.arm64"] if OS.get_name() == "macOS" else RECORDER_NAMES
+    for name in names:
         var cand := path.path_join(name)
         if FileAccess.file_exists(cand):
             return cand
@@ -87,7 +88,8 @@ static func resolve_recorder() -> Dictionary:
     if not env_bin.is_empty():
         return {"path": env_bin, "source": "环境变量 GDMINI_RECORDER"}
     if not root.is_empty():
-        for folder in ["4.8-p6-v6-web-projection", "4.8-p6-v6-spatial"]:
+        var folders := ["4.8-p6-v6-macos-arm64"] if OS.get_name() == "macOS" else ["4.8-p6-v6-web-projection", "4.8-p6-v6-spatial"]
+        for folder in folders:
             var dev_bin := _find_recorder_in(root.path_join(".local/recorders").path_join(folder))
             if not dev_bin.is_empty():
                 return {"path": dev_bin, "source": "开发仓库 (.local)"}

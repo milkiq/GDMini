@@ -71,12 +71,26 @@ func on_right_description(kind: String, sdp: String):
     if kind != "answer" or right.set_local_description(kind, sdp) != OK or left.set_remote_description(kind, sdp) != OK:
         fail("local_answer")
 
+# Both peers share one machine. Some adapters cannot reach their own
+# address, so also try loopback on the same browser-assigned ICE port.
+func forward_candidate(peer: WebRTCPeerConnection, media: String, index: int, candidate: String) -> int:
+    var status := peer.add_ice_candidate(media, index, candidate)
+    if status != OK:
+        return status
+    var fields := candidate.split(" ")
+    if fields.size() >= 8 and fields[7] == "host":
+        var loopback := "::1" if fields[4].contains(":") else "127.0.0.1"
+        if fields[4] != loopback:
+            fields[4] = loopback
+            return peer.add_ice_candidate(media, index, " ".join(fields))
+    return OK
+
 func on_left_candidate(media: String, index: int, candidate: String):
-    if right.add_ice_candidate(media, index, candidate) != OK:
+    if forward_candidate(right, media, index, candidate) != OK:
         fail("ice_right")
 
 func on_right_candidate(media: String, index: int, candidate: String):
-    if left.add_ice_candidate(media, index, candidate) != OK:
+    if forward_candidate(left, media, index, candidate) != OK:
         fail("ice_left")
 
 func on_channel(channel: WebRTCDataChannel):

@@ -292,11 +292,16 @@ def import_assets(src,profile,import_settings=None):
             invoke(STOCK,empty,profile,['--editor','--import'])
     section=b''
     kept=[]
+    # On macOS the headless editor can open the main scene during --import.
+    # Instantiating particle materials there leaks a dummy shader at shutdown.
+    # Only defer this in the disposable import copy, outside plugin imports.
+    defer_scene='platform=macos' in PIN['options'] and not plugins
     for line in original.splitlines(keepends=True):
         stripped=line.strip()
         if stripped.startswith(b'['):
             section=stripped.split(b']',1)[0]
-        if (section==b'[gui' and re.match(rb'theme/custom_font\s*=',stripped) or
+        if (defer_scene and section==b'[application' and re.match(rb'run/main_scene\s*=',stripped) or
+            section==b'[gui' and re.match(rb'theme/custom_font\s*=',stripped) or
             section==b'[internationalization' and re.match(rb'locale/translations(?:\.[^=]+)?\s*=',stripped) or
             section==b'[display' and re.match(rb'mouse_cursor/custom_image\s*=',stripped)):
             continue

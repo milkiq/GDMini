@@ -208,6 +208,15 @@ func sizes(p):
 func state(p,events):
     var c=p.color
     return [[c.r,c.g,c.b,c.a],p.color_mode,p.get_presets().size(),p.get_recent_presets().size(),events.duplicate()]
+func hide_sampler_notice(node):
+    # macOS adds a desktop permission row that changes the entire field's geometry.
+    if node is LinkButton and node.text == "Screen Recording permission missing!":
+        var row = node.get_parent()
+        row.visibility_changed.connect(row.hide)
+        row.hide()
+        return
+    for child in node.get_children(true):
+        hide_sampler_notice(child)
 func run():
     root.size=Vector2i(900,740)
     root.gui_embed_subwindows=true
@@ -215,6 +224,9 @@ func run():
     root.add_child(scene)
     var p=scene.get_node("Clip/Picker")
     var b=scene.get_node("Pick")
+    if OS.has_feature("macos"):
+        hide_sampler_notice(p)
+        b.picker_created.connect(func(): hide_sampler_notice(b.get_picker()))
     for frame in 3:await process_frame
     var rows=[scene.defaults(),scene.prepare(),sizes(p),sizes(scene.get_node("Compact")),scene.events.duplicate()]
     var ops=OPS

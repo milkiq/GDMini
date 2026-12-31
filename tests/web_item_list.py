@@ -131,7 +131,7 @@ func change(i: int):
     list.force_update_list_size()
 """
 
-# x,y,button (or key),ctrl,shift,double click. All points are in viewport coordinates.
+# x,y,button (or key),command or control,shift,double click. All points are in viewport coordinates.
 ACTIONS=[
     [32,28,1,0,0,0], [32,28,1,0,0,0], [32,50,1,0,0,0], [32,28,1,0,0,1],
     [0,0,4194322,0,0,0], [0,0,4194309,0,0,0], [32,28,5,0,0,0],
@@ -187,7 +187,7 @@ func run():
                 ev.button_index = op[2]
                 ev.position = Vector2(op[0],op[1])
                 ev.double_click = op[5] != 0 and down
-            ev.ctrl_pressed = op[3] != 0
+            ev.command_or_control_autoremap = op[3] != 0
             ev.shift_pressed = op[4] != 0
             ev.pressed = down
             if op[2] > 7:
@@ -260,7 +260,7 @@ def run(work,chrome):
     project=work/'project'
     write(project)
     module,ir,raw,events=compile_case(project,work/'out')
-    assert {'ui_item_list','ui_scroll','gui_focus','fonts'} <= {f['id'] for f in ir['features']}
+    assert {'ui_item_list','ui_scroll','gui_focus','fonts','host_features'} <= {f['id'] for f in ir['features']}
     compare(replay(module,JS),oracle(project,NATIVE),tolerance=1e-5)
     for prop in (['item_8/text','outside'],['item_1/disabled',3],['item_0/tag','x']):
         bad=deepcopy(raw)

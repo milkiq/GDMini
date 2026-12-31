@@ -1,6 +1,6 @@
 {
   "id":"ui_item_list",
-  "depends":["ui_scroll","fonts"],
+  "depends":["ui_scroll","fonts","host_features"],
   "types":{
     "ItemList":{
       "constructible":true,
