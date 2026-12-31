@@ -281,6 +281,7 @@ export class CanvasNode extends CanvasPoseBase {
   set_position(p:Vector2){this.position=p}
   set_size(s:Vector2){this.size=s}
   set_scale(s:Vector2){this.scale=s}
+  get_combined_minimum_size(){return this.$minimum()}
   reset_size(){this.size=this.$minimum()}
   queue_redraw(){this.$dirty=true}
   get_canvas_item(){return this}
@@ -309,6 +310,9 @@ export class CanvasNode extends CanvasPoseBase {
       const w=Math.max(0,...lines.map(t=>this.$world.host.measure?.(t,fs)??t.length*fs*.63))
       size=max(size,new Vector2(this.resize_font_to_fit||this.autowrap_mode||this.clip_text?0:w,fs*1.2*lines.length))
     }else if(this.$kind==='TextureRect'&&!this.expand_mode&&this.texture)size=max(size,this.texture.get_size())
+    if(this.$kind==='SubViewportContainer'&&!this.stretch){
+      for(const v of childrenOf(this))if(v instanceof SpatialWindow&&v.$kind==='SubViewport')size=max(size,v.size)
+    }
     if(!boxes.has(this.$kind))return size
     const list=this.$children().map(n=>measured?n.$measured:n.$minimum()),gap=this.$constants.separation??4
     if(!list.length)return size
