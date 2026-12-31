@@ -27,7 +27,7 @@ def verify_editor(src,expected,where,layout=None,renderer='canvas2d'):
         env=dict(os.environ,GDMINI_SDK=str(HOME),GDMINI_RECORDER=str(RECORDER),
                  APPDATA=str(user),LOCALAPPDATA=str(user),PYTHONUTF8='1')
         invoke(STOCK,project,user,['--editor','--import'],env)
-        p=subprocess.run([STOCK,'--headless','--verbose','--log-file',wd/'editor.log','--path',project,'--export-release','GDMini Douyin',zip_path],env=env,cwd=project,capture_output=True,timeout=210,creationflags=subprocess.CREATE_NO_WINDOW)
+        p=subprocess.run([STOCK,'--headless','--verbose','--log-file',wd/'editor.log','--path',project,'--export-release','GDMini Douyin',zip_path],env=env,cwd=project,capture_output=True,timeout=210,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         text=(p.stdout+p.stderr).decode('utf8','replace')
         (CACHE/'editor-check.txt').write_text(text,'utf8')
         errors=[s for s in text.splitlines() if 'ERROR:' in s and not s.startswith('GDMINI_EXPORT_OK ') and not (s.strip()=='ERROR: Failed to read the root certificate store.' and 'Loaded builtin CA certificates' in text)]
