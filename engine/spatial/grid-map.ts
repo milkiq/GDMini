@@ -320,7 +320,7 @@ export class GridMap extends GridBase {
         const offset=lib.get_item_mesh_transform(id)
         let i=0
         for(const k of g.cells)m.$poses[i++]=this.$poseForCell(k,offset)
-        m.$version++
+        m.$changed()
         proxy.mesh=mesh;proxy.cast_shadow=lib.get_item_mesh_cast_shadow(id)
         g.dirty=false
       }
