@@ -73,6 +73,25 @@ class HostProfiles(unittest.TestCase):
             with self.assertRaisesRegex(toolchain.ToolError, 'TOOL_VERSION'):
                 toolchain.verify_recorder(self.mac, root)
 
+    def test_mac_import_defers_the_main_scene_only_until_the_editor_exits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = write(root / 'project.godot', 'config_version=5\n[application]\n'
+                           'run/main_scene="res://particles.tscn"\n[other]\nrun/main_scene="keep"\n')
+            original = config.read_bytes()
+            for pin, plugins, defer in ((self.mac, (), True), (self.mac, ('res://addons/test/',), False),
+                                        (self.win, (), False)):
+                def inspect(exe, project, profile, args, **kwargs):
+                    if project == root:
+                        self.assertEqual(b'particles.tscn' not in config.read_bytes(), defer)
+                        self.assertIn(b'run/main_scene="keep"', config.read_bytes())
+                        raise RuntimeError('fixture import failed')
+
+                with patch.object(source, 'PIN', pin), patch.object(source, '_enabled_plugin_dirs', return_value=plugins), \
+                        patch.object(source, 'invoke', inspect), self.assertRaisesRegex(RuntimeError, 'fixture import'):
+                    source.import_assets(root, root / 'profile')
+                self.assertEqual(config.read_bytes(), original)
+
     def test_mac_setup_uses_verified_app_without_windows_download(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
