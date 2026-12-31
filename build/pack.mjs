@@ -46,6 +46,7 @@ if(spatial){
   if(plan.extendedMath)plan.features.push({id:'math_extended'})
   for(const id of plan.extensions??[])plan.features.push({id})
 }
+const capabilities=defines(work,plan,target,renderer,physics)
 const hasPhysics=plan.features.some(f=>['physics','areas','picking'].includes(f.id))
 const notices=['Godot-MIT.txt']
 const compressedTables=plan.features.some(f=>f.id==='mesh_zlib')
@@ -56,6 +57,8 @@ if(plan.features.some(f=>f.id==='noise'))notices.push('build/FastNoiseLite-MIT.t
 if(plan.features.some(f=>f.id==='color_ok_hsl'))notices.push('build/OkColor-MIT.txt')
 if(plan.features.some(f=>f.id==='joints2d'))notices.push('build/Chipmunk-MIT.txt')
 if(hasPhysics)notices.push(physics==='rapier'?'build/Rapier-Apache-2.0.txt':'build/Planck-MIT.txt')
+const startupZlib=capabilities.GDMINI_STARTUP_ZLIB==='true'
+if(startupZlib&&!usesCompression)notices.push('build/Pako-MIT-Zlib.txt')
 const embedded=path.join(work,'report/image-urls.json')
 const game=path.join(work,'report/generated.mjs')
 const useRapier=physics==='rapier'&&hasPhysics
@@ -98,7 +101,11 @@ const spatialEntry=[
   ]:[
     'import {bootSpatial} from "./hosts/spatial.mjs"',
     ...(target==='browser'?[]:['import {platform} from "./hosts/'+target+'.mjs"']),
-    'bootSpatial(data,createGame'+(target==='browser'?'':',platform()')+')'
+    ...(plan.startupIndex?[
+      'import {bootStartup} from "./hosts/spatial-startup.mjs"',
+      'const sdk=platform()',
+      'bootStartup(data,sdk,()=>bootSpatial(data,createGame,sdk)).catch(error=>console.error("GDMini 3D",error))'
+    ]:['bootSpatial(data,createGame'+(target==='browser'?'':',platform()')+')'])
   ])
 ].join('\n')
 const entry=spatial?spatialEntry:target==='module'?moduleEntry:plan.package_manifest?[
@@ -127,7 +134,7 @@ const result=await build({
   outfile:path.join(work,'payload',target==='module'?'game.mjs':'game.js'),
   treeShaking:true,minify:true,metafile:true,legalComments:'none',
   banner:{js:'/*!\n'+notices.map(name=>fs.readFileSync(path.join(home,name),'utf8').replace(/\r\n/g,'\n')).join('\n')+'\n*/'},
-  define:defines(work,plan,target,renderer,physics)
+  define:capabilities
 })
 if(target==='wechat'){
   // Check final files, including subpackage entries. esbuild's target alone
@@ -140,6 +147,7 @@ if(target==='wechat'){
   // Allow opaque tables only when they were emitted by the shared planner.
   const tables=new Set(Object.values(plan.package_manifest?.assets??{})
     .filter(asset=>asset.kind==='data'&&asset.path.endsWith('.bin')).map(asset=>path.resolve(root,asset.path)))
+  for(const part of plan.startupIndex?.parts??[])tables.add(path.resolve(root,part.path))
   function checkPayload(dir){
     for(const entry of fs.readdirSync(dir,{withFileTypes:true})){
       const file=path.join(dir,entry.name)
@@ -161,7 +169,7 @@ for(const output of Object.values(result.metafile.outputs)){
     if(!item.bytesInOutput)continue
     const name=key==='<define:GDMINI_IMAGES>'&&target==='browser'&&fs.existsSync(embedded)?
       'project/embedded-images':key.endsWith('/generated.mjs')?'project/generated.mjs':key
-    if(!(usesCompression&&name==='node_modules/pako/dist/pako.mjs')&&
+    if(!((usesCompression||startupZlib)&&name==='node_modules/pako/dist/pako.mjs')&&
        !/^(dist\/|hosts\/|project\/|node_modules\/(?:planck|@dimforge\/rapier2d)\/|bootstrap\.mjs$)/.test(name))
       throw Error('Unexpected runtime input '+name)
     summary[name]=item.bytesInOutput

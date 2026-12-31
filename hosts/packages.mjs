@@ -138,3 +138,5 @@ export function packageHost(host,sdk,{timeout=30000,loadVerified}={}){
     }
   }
 }
+
+export {checksum as packageChecksum,parse as parsePackageJSON}

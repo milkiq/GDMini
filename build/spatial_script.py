@@ -516,9 +516,9 @@ class Compiler:
         label = re.sub('[^A-Za-z0-9_]', '_', self.scripts[path].get('global_name', path) + '_' + head['function_name'])
         return 'function gd_' + label + '(' + ','.join(params) + '){' + body + '}'
 
-    def compile(self):
+    def compile(self, *, startup_data=False):
         functions = [self.function(*row) for row in self.rows]
-        values = '[' + ','.join(self.values) + ']'
+        values = 'data.scriptLiterals' if startup_data else '[' + ','.join(self.values) + ']'
         def bind_methods(slot, owners, methods):
             used = sorted({name for ty, name in self.value_calls
                            if ty.split('[', 1)[0] in owners and name in methods})

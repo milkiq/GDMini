@@ -206,5 +206,78 @@ class Graph(unittest.TestCase):
         self.assertFalse(graph[UNUSED]['startup'])
 
 
+class SpatialStartup(unittest.TestCase):
+    def test_compiler_table_and_startup_accounting(self):
+        import json
+        import zlib
+        from unittest.mock import patch
+        from distribution import measure
+        from packages import export_rules
+        from project_config import validate_config
+        from source import PIN
+        from spatial import link_spatial
+        from spatial_media import deliver
+        from spatial_startup import split_startup
+
+        with self.assertRaisesRegex(Unsupported, 'CONFIG'):
+            validate_config({'packages': {'startup_data': 'yes'}})
+        for target, spatial in [('wechat', False), ('browser', True)]:
+            with self.assertRaisesRegex(Unsupported, 'PACKAGE_RULE'):
+                export_rules({'startup_data': True}, target, spatial=spatial)
+        raw = dict(project=dict(entry=MAIN, width=360, height=720, fps=60),
+                   catalog={}, textures={}, autoloads=[], aliases={}, actions={},
+                   scripts={SCRIPT: dict(base='Node3D', fields=[], signals=[])},
+                   scenes={MAIN: dict(nodes=[dict(name='Home', type='Node3D', path='.', script=SCRIPT, props=[])],
+                                      connections=[]),
+                           LATE: dict(nodes=[dict(name='Room', type='Node3D', path='.', props=[])], connections=[])})
+        events = [dict(op='write_start', function_name='prices', static=False), dict(op='set_initial_line', line=1),
+                  dict(op='add_or_get_constant', out=0, constant=dict(t='Array', v=[dict(t='int', v=17)])),
+                  dict(op='write_return', return_value=dict(m='const', i=0), use_conversion=False),
+                  dict(op='write_end', serial=1)]
+        records = [dict(path=SCRIPT, owner=SCRIPT, format=PIN['protocol'], events=events)]
+        graph = spatial_dependencies(raw, records)
+        rules = export_rules(dict(startup_data=True, startup_pack_bytes=40000,
+                                  packages=[dict(name='room', roots=[LATE])]), 'wechat', spatial=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'project.godot').write_text('[application]\n', 'utf8')
+            with patch('spatial.native_lineage', return_value={'Node3D': ['Node']}):
+                ir, script, _ = link_spatial(root, raw, records, startup_data=True)
+            self.assertIn('data.scriptLiterals.map', script)
+            self.assertIn('return c[0]', script)
+            self.assertNotIn('[17]', script)
+            ir['dataFiles']['res://levels.json'] = json.dumps(list(range(35000)))
+            files, report = deliver(ir, script, graph, {}, 'wechat', rules, False)
+            inline = split_startup(ir, files, report)
+            index = inline['startupIndex']
+            self.assertTrue(index['packaged'])
+            self.assertEqual(report['startup'], report['startup_data']['packages'])
+            self.assertGreater(len(report['startup']), 1)
+            self.assertNotIn('startup', ir['package_manifest'])
+            self.assertTrue(any(item.get('encoding') == 'zlib' for item in index['parts']))
+            pieces = []
+            for item in index['parts']:
+                content = files[item['path']]
+                self.assertEqual((len(content), zlib.crc32(content)), (item['bytes'], item['crc32']))
+                pieces.append(zlib.decompress(content) if 'encoding' in item else content)
+            plain = b''.join(pieces)
+            self.assertEqual((len(plain), zlib.crc32(plain)), (index['plainBytes'], index['crc32']))
+            table = json.loads(plain)
+            self.assertEqual(table['scriptLiterals'], [dict(k='Array', v=[17])])
+            self.assertEqual(table['package_manifest']['resources'][LATE], 'room')
+            for key, value in table.items():
+                self.assertNotIn(key, inline)
+                self.assertEqual(value, ir[key])
+            files['game.js'] = b'start()'
+            for path, body in files.items():
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_bytes(body)
+            measure(report, root, {path: dict(bytes=len(content)) for path, content in files.items()})
+            self.assertEqual(report['main_bytes'], len(files['game.js']))
+            self.assertEqual(report['deferred_bytes'], len(files['packs/room/game.js']))
+            self.assertEqual(report['startup_bytes'], sum(map(len, files.values())) - report['deferred_bytes'])
+            self.assertTrue(all(p['bytes'] <= rules['startup_pack_bytes'] for p in report['packages'].values()))
+
+
 if __name__ == '__main__':
     unittest.main()

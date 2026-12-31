@@ -26,6 +26,9 @@ def export_rules(rules, target, *, spatial=False, single=False, strategy=None, p
         return None
     check(rules is None or isinstance(rules, dict), 'PACKAGE_RULE', 'packages', 'expected a JSON object')
     policy = dict(rules or {})
+    check(type(policy.get('startup_data', False)) is bool and
+          (not policy.get('startup_data') or (spatial and target == 'wechat')),
+          'PACKAGE_RULE', 'startup_data', 'expected a boolean for WeChat webgl3d')
     if spatial or strategy is not None or 'strategy' in policy or prefetch is not None:
         policy.setdefault('version', 1)
         policy.setdefault('packages', [])
@@ -70,7 +73,7 @@ def _groups(ir, rules):
     check(isinstance(rules, dict) and type(rules.get('version')) is int and rules['version'] == 1
           and isinstance(rules.get('packages'), list) and isinstance(rules.get('strict', True), bool)
           and not set(rules) - {'version', 'packages', 'strict', 'main_budget', 'total_budget', 'startup_pack_bytes',
-                                'media', 'strategy', 'prefetch'},
+                                'media', 'strategy', 'prefetch', 'startup_data'},
           'PACKAGE_RULE', 'packages', 'expected version 1 and a packages array')
     check('strategy' not in rules or rules['strategy'] in ('auto', 'startup'),
           'PACKAGE_RULE', 'strategy', 'expected auto or startup')

@@ -71,7 +71,7 @@ def _validate_platforms(platforms):
 
 
 def _validate_packages(rules):
-    _fields(rules, 'packages.', ('strict',), bool)
+    _fields(rules, 'packages.', ('strict', 'startup_data'), bool)
     _fields(rules, 'packages.', ('strategy', 'prefetch'), str)
     check('strategy' not in rules or rules['strategy'] in ('auto', 'startup'),
           'CONFIG', 'packages.strategy', 'expected auto or startup')
