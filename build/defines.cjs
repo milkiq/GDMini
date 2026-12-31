@@ -10,6 +10,7 @@ module.exports=function defines(work,plan,target,renderer,physics='planck'){
   return {
     GDMINI_SPATIAL:JSON.stringify(renderer==='webgl3d'),
     GDMINI_SPATIAL_OS:JSON.stringify(!!plan.singletons?.includes('OS')),
+    GDMINI_WECHAT_MENU:JSON.stringify(target==='wechat'&&renderer==='webgl3d'&&plan.project?.avoid_wechat_menu===true),
     GDMINI_SPATIAL_DISPLAY:JSON.stringify(!!plan.singletons?.includes('DisplayServer')),
     GDMINI_SPATIAL_PHYSICS:JSON.stringify(renderer==='webgl3d'&&!!plan.project?.physics3d),
     GDMINI_SPATIAL_ASTAR_3D:JSON.stringify(renderer==='webgl3d'&&!!plan.lineage?.AStar3D),

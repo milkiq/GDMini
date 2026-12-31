@@ -16,6 +16,26 @@ import {networkPort} from './network.mjs'
 import {saveStorage} from './storage.mjs'
 
 
+// The system safe area already uses framebuffer pixels. Some SDK versions
+// expose only a bottom coordinate while the full menu rectangle is pending.
+function avoidMenu(sdk,area,canvas,rect){
+  try{
+    const menu=sdk.getMenuButtonBoundingClientRect?.()
+    if(!menu)return area
+    const {top,bottom,left,right,width,height}=menu
+    if(!Number.isFinite(bottom)||bottom<=0||bottom>rect.height||
+       top!=null&&!(Number.isFinite(top)&&top>=0&&top<bottom)||
+       left!=null&&!(Number.isFinite(left)&&left>=0&&left<rect.width)||
+       right!=null&&!(Number.isFinite(right)&&right>(left??0)&&right<=rect.width)||
+       width!=null&&!(Number.isFinite(width)&&width>0&&width<=rect.width)||
+       height!=null&&!(Number.isFinite(height)&&height>0&&height<=bottom))return area
+    const y=Math.round(bottom*canvas.height/rect.height)
+    const end=area.top+area.height
+    if(y>area.top&&y<end)return {...area,top:y,height:end-y}
+  }catch{/* Menu geometry can be unavailable until the next resize or show. */}
+  return area
+}
+
 function context(canvas){
   let gl
   try{
@@ -129,6 +149,8 @@ export async function bootSpatial(data,createGame,sdk){
     const size={width,height}
     if(typeof GDMINI_HANDHELD==='undefined'||GDMINI_HANDHELD){
       host.safeArea=sdk?safePixels(size,rect,event.safeArea??info.safeArea):browserArea(window,size,rect)
+      if(sdk&&(typeof GDMINI_WECHAT_MENU==='undefined'?config.avoid_wechat_menu:GDMINI_WECHAT_MENU))
+        host.safeArea=avoidMenu(sdk,host.safeArea,size,rect)
       const dpi=event.dpi??info?.dpi
       host.dpi=sdk?Math.round(Number.isFinite(dpi)&&dpi>0?dpi:160*ratio):Math.max(96,Math.round(96*ratio))
     }
